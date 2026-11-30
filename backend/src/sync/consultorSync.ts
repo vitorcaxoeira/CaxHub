@@ -9,7 +9,9 @@ import { upsertEmLote, ColunaUpsert, LinhaUpsert } from "./upsertEmLote";
 import { tamanhoLoteConfigurado } from "./politicaLote";
 
 export const JOB_NAME = "consultores-sync";
-export const CRON_EXPR = "0 3 * * *";
+// A cada 15 min (fora dos minutos 0/15/30/45 da fila de envio ao Senior): o conhab desta tabela decide quem continua com acesso ao
+// CaxHub (auth/statusUsuario.ts), então este intervalo é o atraso máximo para desconectar quem foi desabilitado no ERP.
+export const CRON_EXPR = "5,20,35,50 * * * *";
 // USU_VBI00Cons é uma view sem coluna de data de geração/alteração — não dá pra
 // sincronizar só os alterados, só o job completo.
 export const CAMPO_DATA: string | null = null;
@@ -122,7 +124,6 @@ export async function runConsultorSync(): Promise<void> {
   }
 }
 
-// Cadastro de consultores muda raramente — roda 1x por dia às 3h.
 export function scheduleConsultorSync(): void {
   cron.schedule(CRON_EXPR, runConsultorSync);
 }

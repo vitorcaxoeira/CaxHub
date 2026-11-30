@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "crypto";
 import { Router } from "express";
 import { requireAuth, AuthenticatedRequest } from "../auth/middleware";
 import { signToken } from "../auth/jwt";
+import { consultorDesabilitadoNoLogin } from "../auth/acessoConsultor";
+import { invalidarStatusUsuario } from "../auth/statusUsuario";
 import { prisma } from "../db/prisma";
 import { resolverContextoConsultor } from "../domain/contextoProjeto";
 import { periodosDoDia } from "../domain/jornadaConsultor";
@@ -48,6 +50,13 @@ desktopRouter.post("/sessao", async (req, res) => {
     });
     // Mesma resposta pra todo motivo de recusa: não diz se o token existiu, venceu ou foi revogado.
     if (!dispositivo || dispositivo.revogadoEm || dispositivo.expiraEm <= agora || dispositivo.user.status !== "ativo") {
+      res.status(401).json({ error: "Dispositivo não autorizado" });
+      return;
+    }
+    // Consultor desabilitado no ERP: o app é recusado como nas demais recusas.
+    const desabilitado = await consultorDesabilitadoNoLogin(dispositivo.user.email);
+    invalidarStatusUsuario(dispositivo.user.id);
+    if (desabilitado) {
       res.status(401).json({ error: "Dispositivo não autorizado" });
       return;
     }

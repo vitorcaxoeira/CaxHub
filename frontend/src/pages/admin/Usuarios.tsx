@@ -27,6 +27,10 @@ interface Usuario {
   status: string;
   // Computadores com o CaxHub Desktop conectados (só conta usuário ativo) — ver GET /users.
   desktopConectados: number;
+  // Consultor associado pelo e-mail (null = não é consultor), com a mesma regra do login: conhab 0 = sem acesso ao CaxHub.
+  consultorCodusu: number | null;
+  consultorConhab: 0 | 1 | null;
+  consultorCodusus: number[];
 }
 
 interface FormState {
@@ -83,6 +87,9 @@ interface AcoesUsuario {
 // Tabela de usuários com filtro e ordem por coluna, colunas configuráveis e resumo no rodapé (TabelaLocal, 03/11/2026): a lista já vem
 // inteira do servidor (filtrada pela busca, papel e situação do topo).
 const COLUNAS_LOCAIS: ColunaLocal[] = [
+  { nome: "id", tipo: "inteiro", obrigatoria: true },
+  { nome: "consultorCodusu", tipo: "inteiro" },
+  { nome: "consultorConhab", tipo: "inteiro" },
   { nome: "nome", tipo: "texto", obrigatoria: true },
   { nome: "email", tipo: "texto", obrigatoria: true },
   { nome: "roleName", tipo: "texto", obrigatoria: true },
@@ -91,6 +98,15 @@ const COLUNAS_LOCAIS: ColunaLocal[] = [
 ];
 
 const COLUNAS_USUARIOS: DefColuna<Usuario, AcoesUsuario>[] = [
+  {
+    nome: "id",
+    titulo: "ID",
+    direita: true,
+    largura: 70,
+    classe: "font-mono text-sm tabular-nums text-muted",
+    resumos: ["contagem", "distintos"],
+    render: (u) => u.id,
+  },
   { nome: "nome", titulo: "Nome", fixa: true, largura: 220, classe: "text-sm font-semibold text-foreground", texto: (u) => u.nome, render: (u) => u.nome },
   { nome: "email", titulo: "E-mail", largura: 260, classe: "text-sm text-muted", texto: (u) => u.email, render: (u) => u.email },
   {
@@ -100,6 +116,36 @@ const COLUNAS_USUARIOS: DefColuna<Usuario, AcoesUsuario>[] = [
     render: (u) => (
       <span className="inline-block rounded bg-muted/15 px-2 py-1 font-mono text-[10.5px] font-medium uppercase tracking-wide text-muted">{u.roleName}</span>
     ),
+  },
+  {
+    nome: "consultorCodusu",
+    titulo: "Codusu",
+    dica: "Código do consultor no ERP, associado pelo e-mail do usuário",
+    direita: true,
+    largura: 100,
+    classe: "font-mono text-sm tabular-nums text-muted",
+    resumos: ["contagem", "distintos"],
+    title: (u) => (u.consultorCodusus.length > 1 ? `Este e-mail tem os códigos ${u.consultorCodusus.join(", ")}` : undefined),
+    render: (u) => (u.consultorCodusu == null ? "—" : `${u.consultorCodusu}${u.consultorCodusus.length > 1 ? " +" : ""}`),
+  },
+  {
+    nome: "consultorConhab",
+    titulo: "ConHab",
+    dica: "Conta habilitada no ERP (USU_VBI00Cons): 0 = sem acesso ao CaxHub",
+    centro: true,
+    largura: 100,
+    resumos: ["contagem", "distintos"],
+    title: (u) => (u.consultorConhab === 0 ? "Desabilitado no ERP: sem acesso ao CaxHub" : u.consultorConhab === 1 ? "Habilitado no ERP" : undefined),
+    render: (u) =>
+      u.consultorConhab == null ? (
+        <span className="text-sm text-muted">—</span>
+      ) : (
+        <span
+          className={`inline-block rounded px-2 py-1 font-mono text-[10.5px] font-medium ${u.consultorConhab === 1 ? "bg-success/15 text-success" : "bg-destructive/10 text-destructive"}`}
+        >
+          {u.consultorConhab}
+        </span>
+      ),
   },
   {
     nome: "situacao",
