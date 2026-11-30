@@ -11,13 +11,27 @@ const numeroOuNulo = (v: unknown): number | null => (v == null || v === "" || !N
 
 // Mesmo critério de associação de resolverContextoConsultor (e-mail, sem diferenciar maiúsculas). A conferência exata em memória
 // existe porque o "insensitive" vira ILIKE, e aqui um casamento a mais decidiria o acesso de outra pessoa.
+const chaveDoEmail = (email: string) => email.trim().toLowerCase();
+const CAMPOS = { codemp: true, codusu: true, conhab: true, email: true } as const;
+
 async function consultoresDoEmail(email: string) {
-  const alvo = email.trim().toLowerCase();
+  const alvo = chaveDoEmail(email);
   const linhas = await prisma.consultor.findMany({
     where: { email: { equals: email.trim(), mode: "insensitive" }, removidoEmSenior: null },
-    select: { codemp: true, codusu: true, conhab: true, email: true },
+    select: CAMPOS,
   });
-  return linhas.filter((l) => l.email?.trim().toLowerCase() === alvo);
+  return linhas.filter((l) => l.email?.toLowerCase() === alvo);
+}
+
+/** A mesma associação para uma lista de usuários (tela de Usuários), com uma consulta só. A chave da resposta é o e-mail recebido. */
+export async function consultoresPorEmail(emails: string[]) {
+  const linhas = await prisma.consultor.findMany({ where: { email: { not: null }, removidoEmSenior: null }, select: CAMPOS });
+  const porChave = new Map<string, typeof linhas>();
+  for (const l of linhas) {
+    const chave = l.email!.toLowerCase();
+    porChave.set(chave, [...(porChave.get(chave) ?? []), l]);
+  }
+  return new Map(emails.map((e) => [e, porChave.get(chaveDoEmail(e)) ?? []]));
 }
 
 /** Decide só pela tabela local (o último conhab conhecido). Usada a cada requisição, via statusUsuario. */

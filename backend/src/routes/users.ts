@@ -5,6 +5,8 @@ import crypto from "crypto";
 import { requireAuth, requireRole, AuthenticatedRequest } from "../auth/middleware";
 import { signToken } from "../auth/jwt";
 import { invalidarStatusUsuario } from "../auth/statusUsuario";
+import { consultoresPorEmail } from "../auth/acessoConsultor";
+import { resumoDoConsultor } from "../domain/acessoConsultor";
 import { prisma } from "../db/prisma";
 import { papelSugeridoPorTipusurat } from "../domain/usuariosDominio";
 import { parseIntListParam } from "../lib/queryParams";
@@ -345,7 +347,19 @@ usersRouter.get("/", async (req, res) => {
         })
       : [];
     const porUsuario = new Map(contagens.map((c) => [c.userId, c._count]));
-    res.json({ users: users.map((u) => toPublicUser(u, porUsuario.get(u.id) ?? 0)) });
+    // Consultor associado e acesso pelo ERP, com a mesma associação e a mesma decisão do login (lido da tabela local de consultores).
+    const consultores = await consultoresPorEmail(users.map((u) => u.email));
+    res.json({
+      users: users.map((u) => {
+        const consultor = resumoDoConsultor(consultores.get(u.email) ?? []);
+        return {
+          ...toPublicUser(u, porUsuario.get(u.id) ?? 0),
+          consultorCodusu: consultor?.codusu ?? null,
+          consultorConhab: consultor?.conhab ?? null,
+          consultorCodusus: consultor?.codusus ?? [],
+        };
+      }),
+    });
   } catch (error) {
     handleError(res, error, "list");
   }
