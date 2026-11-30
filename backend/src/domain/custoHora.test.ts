@@ -7,6 +7,7 @@ import {
   competenciasDoPeriodo,
   escolherCusto,
   mesSeguinte,
+  naturezaDasContas,
   precoEhMensal,
   validarParametro,
   validarPeriodoMensal,
@@ -87,16 +88,19 @@ test("período mensal: valida e descarta o período quando não é mensal", () =
 // Os valores abaixo são de TESTE (não são regra de negócio): servem só para conferir a conta.
 
 const C = (ctared: number) => chaveConta(1, ctared);
+/** Movimento só a débito (o caso de sempre) e com os dois lados. */
+const D = (ctared: number, opcctb: number, debito: number, credito = 0) => ({ conta: C(ctared), opcctb, debito, credito });
+const emDebito = (...contas: number[]) => new Map(contas.map((c) => [C(c), "debito" as const]));
 
 test("CLT: o débito só das contas escolhidas, dividido pelas horas da escala", () => {
   const r = calcularCustoClt({
     lancamentos: [
-      { conta: C(224), opcctb: 1, valor: 5000 }, // salários (débito)
-      { conta: C(226), opcctb: 1, valor: 1200 }, // INSS (débito)
-      { conta: C(120), opcctb: 3, valor: 600 }, // provisão de 13º
-      { conta: C(235), opcctb: 1, valor: 300 }, // desconto do plano — conta que o teste NÃO escolhe
+      D(224, 1, 5000), // salários
+      D(226, 1, 1200, 400), // INSS: o crédito não conta na opção débito
+      D(120, 3, 600), // provisão de 13º
+      D(235, 1, 300), // desconto do plano — conta que o teste NÃO escolhe
     ],
-    contas: new Set([C(224), C(226), C(120)]),
+    naturezas: emDebito(224, 226, 120),
     horasMes: 200,
   })!;
   assert.equal(r.detalhe.custoMensal, 6800);
@@ -106,31 +110,106 @@ test("CLT: o débito só das contas escolhidas, dividido pelas horas da escala",
   assert.deepEqual(r.detalhe.porConta.map((c) => c.conta), [C(224), C(226), C(120)]);
 });
 
+test("CLT: débito, crédito (soma) e saldo (débito − crédito), cada conta pela sua opção", () => {
+  const r = calcularCustoClt({
+    lancamentos: [D(1, 1, 1000, 100), D(2, 1, 50, 300), D(3, 1, 900, 200), D(3, 3, 0, 80)],
+    naturezas: new Map([
+      [C(1), "debito"],
+      [C(2), "credito"],
+      [C(3), "saldo"],
+    ]),
+    horasMes: 100,
+  })!;
+  // 1000 (débito) + 300 (crédito) + (900 − 200) + (0 − 80) = 1920
+  assert.equal(r.detalhe.custoMensal, 1920);
+  assert.equal(r.detalhe.folha, 2000);
+  assert.equal(r.detalhe.provisoes, -80);
+  assert.deepEqual(r.detalhe.porConta, [
+    { conta: C(1), valor: 1000, natureza: "debito" },
+    { conta: C(3), valor: 620, natureza: "saldo" },
+    { conta: C(2), valor: 300, natureza: "credito" },
+  ]);
+});
+
+test("CLT: conta sem movimento no lado da opção não compõe; saldo que se anula compõe com zero", () => {
+  const r = calcularCustoClt({
+    lancamentos: [D(1, 1, 500), D(2, 1, 0, 70), D(3, 1, 40, 40)],
+    naturezas: new Map([
+      [C(1), "debito"],
+      [C(2), "debito"],
+      [C(3), "saldo"],
+    ]),
+    horasMes: 100,
+  })!;
+  assert.deepEqual(r.detalhe.porConta.map((c) => [c.conta, c.valor]), [[C(1), 500], [C(3), 0]]);
+});
+
 test("CLT: lançamentos da mesma conta (folha e provisão) somam", () => {
-  const r = calcularCustoClt({ lancamentos: [{ conta: C(224), opcctb: 1, valor: 1000 }, { conta: C(224), opcctb: 3, valor: 250 }], contas: new Set([C(224)]), horasMes: 100 })!;
+  const r = calcularCustoClt({ lancamentos: [D(224, 1, 1000), D(224, 3, 250)], naturezas: emDebito(224), horasMes: 100 })!;
   assert.equal(r.detalhe.custoMensal, 1250);
   assert.equal(r.detalhe.provisoes, 250);
   assert.equal(r.custoHora, 12.5);
 });
 
-test("CLT: sem horas, sem lançamento nas contas escolhidas ou total zero = sem custo", () => {
-  const um = [{ conta: C(224), opcctb: 1, valor: 1000 }];
-  assert.equal(calcularCustoClt({ lancamentos: um, contas: new Set([C(224)]), horasMes: 0 }), null);
-  assert.equal(calcularCustoClt({ lancamentos: um, contas: new Set([C(999)]), horasMes: 200 }), null);
-  assert.equal(calcularCustoClt({ lancamentos: [], contas: new Set([C(224)]), horasMes: 200 }), null);
-  assert.equal(calcularCustoClt({ lancamentos: [{ conta: C(224), opcctb: 1, valor: 0 }], contas: new Set([C(224)]), horasMes: 200 }), null);
+test("CLT: sem horas, sem lançamento nas contas escolhidas, total zero ou saldo negativo = sem custo", () => {
+  const um = [D(224, 1, 1000)];
+  assert.equal(calcularCustoClt({ lancamentos: um, naturezas: emDebito(224), horasMes: 0 }), null);
+  assert.equal(calcularCustoClt({ lancamentos: um, naturezas: emDebito(999), horasMes: 200 }), null);
+  assert.equal(calcularCustoClt({ lancamentos: [], naturezas: emDebito(224), horasMes: 200 }), null);
+  assert.equal(calcularCustoClt({ lancamentos: [D(224, 1, 0)], naturezas: emDebito(224), horasMes: 200 }), null);
+  assert.equal(calcularCustoClt({ lancamentos: [D(224, 1, 100, 900)], naturezas: new Map([[C(224), "saldo"]]), horasMes: 200 }), null);
 });
 
 test("CLT: arredonda o custo mensal a centavos e o custo-hora a 4 casas", () => {
-  const r = calcularCustoClt({ lancamentos: [{ conta: C(1), opcctb: 1, valor: 1000.005 }], contas: new Set([C(1)]), horasMes: 220 })!;
+  const r = calcularCustoClt({ lancamentos: [D(1, 1, 1000.005)], naturezas: emDebito(1), horasMes: 220 })!;
   assert.equal(r.detalhe.custoMensal, 1000.01);
   assert.equal(r.custoHora, 4.5455);
+});
+
+// Plano de teste: 10 (sintética) > 11 (sintética) > 111, 112 (analíticas); 10 > 12 (analítica).
+const conta = (ctared: number, paiCtared: number | null, anasin: "A" | "S") => ({ codemp: 1, ctared, paiCtared, anasin });
+const PLANO = [conta(10, null, "S"), conta(11, 10, "S"), conta(111, 11, "A"), conta(112, 11, "A"), conta(12, 10, "A")];
+const opcoes = (regras: Parameters<typeof naturezaDasContas>[0]) => Object.fromEntries([...naturezaDasContas(regras, PLANO)].sort());
+
+test("opção das contas: a sintética vale para tudo abaixo e a regra mais específica vence", () => {
+  assert.deepEqual(opcoes([{ codemp: 1, ctared: 10, acao: "incluir", natureza: "saldo" }]), { "1:111": "saldo", "1:112": "saldo", "1:12": "saldo" });
+  assert.deepEqual(
+    opcoes([
+      { codemp: 1, ctared: 112, acao: "incluir", natureza: "debito" },
+      { codemp: 1, ctared: 10, acao: "incluir", natureza: "saldo" },
+      { codemp: 1, ctared: 11, acao: "incluir", natureza: "credito" },
+    ]),
+    { "1:111": "credito", "1:112": "debito", "1:12": "saldo" }
+  );
+});
+
+test("opção das contas: a exclusão continua vencendo, mesmo sobre uma inclusão mais específica", () => {
+  assert.deepEqual(
+    opcoes([
+      { codemp: 1, ctared: 10, acao: "incluir", natureza: "saldo" },
+      { codemp: 1, ctared: 11, acao: "excluir", natureza: "debito" },
+      { codemp: 1, ctared: 111, acao: "incluir", natureza: "credito" },
+    ]),
+    { "1:12": "saldo" }
+  );
+});
+
+test("regras de contas da folha: sem a opção vale débito (JSON antigo); opção inválida é recusada; exclusão ignora a opção", () => {
+  assert.deepEqual(validarRegrasContasFolha([{ codemp: 1, ctared: 1, acao: "incluir" }, { codemp: 1, ctared: 2, acao: "incluir", natureza: "saldo" }, { codemp: 1, ctared: 3, acao: "excluir", natureza: "credito" }]), {
+    ok: true,
+    valor: [
+      { codemp: 1, ctared: 1, acao: "incluir", natureza: "debito" },
+      { codemp: 1, ctared: 2, acao: "incluir", natureza: "saldo" },
+      { codemp: 1, ctared: 3, acao: "excluir", natureza: "debito" },
+    ],
+  });
+  assert.equal(validarRegrasContasFolha([{ codemp: 1, ctared: 1, acao: "incluir", natureza: "liquido" }]).ok, false);
 });
 
 test("regras de contas da folha: valida lista, ação e repetição", () => {
   assert.deepEqual(validarRegrasContasFolha([{ codemp: 1, ctared: 224, acao: "incluir" }, { codemp: 1, ctared: 235, acao: "excluir" }]), {
     ok: true,
-    valor: [{ codemp: 1, ctared: 224, acao: "incluir" }, { codemp: 1, ctared: 235, acao: "excluir" }],
+    valor: [{ codemp: 1, ctared: 224, acao: "incluir", natureza: "debito" }, { codemp: 1, ctared: 235, acao: "excluir", natureza: "debito" }],
   });
   assert.equal(validarRegrasContasFolha([]).ok, true);
   assert.equal(validarRegrasContasFolha("x").ok, false);

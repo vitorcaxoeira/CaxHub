@@ -45,7 +45,9 @@ export function descreverDetalhe(origem: string | null, detalhe: unknown): strin
   const reais = (v: unknown) => (typeof v === "number" ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—");
   if (origem === "clt_folha" && typeof d.custoMensal === "number") {
     const partes = typeof d.provisoes === "number" && d.provisoes !== 0 ? ` (folha ${reais(d.folha)} + provisões ${reais(d.provisoes)})` : "";
-    return `${reais(d.custoMensal)} contabilizado a débito no mês${partes} ÷ ${d.horasMes} h`;
+    // "a débito" só quando é verdade para todas as contas do cálculo (cálculo antigo não gravava a opção e era só débito).
+    const soDebito = !((d.porConta as { natureza?: string }[] | undefined) ?? []).some((c) => (c.natureza ?? "debito") !== "debito");
+    return `${reais(d.custoMensal)} contabilizado ${soDebito ? "a débito" : "nas contas do custo"} no mês${partes} ÷ ${d.horasMes} h`;
   }
   const fixo = d.fixo as { qtd?: number; valorMensal?: number } | null | undefined;
   if (origem === "pj_contrato" && fixo && typeof d.precoContrato === "number") return `${reais(d.precoContrato)} por hora · contrato fixo (${fixo.qtd} h = ${reais(fixo.valorMensal)}/mês)`;
@@ -101,8 +103,12 @@ export interface LancamentoOrigem {
   historico: string | null;
   debcre: string;
   valor: number;
-  /** Entrou na conta do custo-hora: lançamento a DÉBITO numa das contas gravadas pelo cálculo (crédito nunca entra). */
+  /** Opção da conta no cálculo (débito, crédito ou saldo); `null` se a conta não entrou. */
+  natureza?: "debito" | "credito" | "saldo" | null;
+  /** Entrou na conta do custo-hora: o lado que a opção da conta olha. */
   considerado: boolean;
+  /** Crédito de uma conta pelo saldo: entrou subtraindo. */
+  abate?: boolean;
 }
 
 /** Os que entraram na conta vêm primeiro (cada grupo por classificação da conta e código do lançamento): o que a pessoa quer ver é o que formou o valor. */

@@ -7,7 +7,10 @@ import {
   contasComFilhos,
   contasVisiveis,
   planoComAncestrais,
+  ROTULO_NATUREZA_FOLHA,
+  trocarNatureza,
   type ContaDoPlano,
+  type NaturezaContaFolha,
   type RegraConta,
 } from "../../lib/rentabilidade";
 import { CaixaMarcacaoFiltro } from "../ui/ControlesFiltro";
@@ -34,8 +37,29 @@ interface Props {
   rotuloBusca?: string;
   /** Esconde o texto de ajuda do rodapé (telas que preferem só mensagens do que foi feito). */
   semAjuda?: boolean;
+  /** Custo-hora real: cada conta incluída escolhe o que entra (débito, crédito ou saldo). Sem isto, o seletor fica como sempre. */
+  escolherNatureza?: boolean;
   /** Recorte opcional do plano, ligado por uma caixa de marcação (ex.: as contas que a folha contabiliza). Só muda o que se vê; as regras ficam. */
   recorte?: { rotulo: string; contas: ReadonlySet<string> };
+}
+
+/** Opção de uma conta incluída no custo (Custo-hora real): usada no seletor, no acordeão e na tabela do movimento da folha. */
+export function SelecaoNatureza({ conta, valor, onChange }: { conta: number; valor: NaturezaContaFolha; onChange: (n: NaturezaContaFolha) => void }) {
+  return (
+    <select
+      aria-label={`O que da conta ${conta} entra no custo`}
+      title="O que desta conta entra no custo"
+      value={valor}
+      onChange={(e) => onChange(e.target.value as NaturezaContaFolha)}
+      className="rounded border border-primary bg-surface px-1.5 py-0.5 text-[11.5px] text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {Object.entries(ROTULO_NATUREZA_FOLHA).map(([v, rotulo]) => (
+        <option key={v} value={v}>
+          {rotulo}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 /** Seta de expandir/recolher (a mesma da MatrizContabil). */
@@ -47,12 +71,12 @@ function Seta({ aberta }: { aberta: boolean }) {
   );
 }
 
-export function SeletorContas({ plano, regras, onChange, rotuloBusca = "Contas do plano (qualquer nível)", semAjuda = false, recorte }: Props) {
+export function SeletorContas({ plano, regras, onChange, rotuloBusca = "Contas do plano (qualquer nível)", semAjuda = false, escolherNatureza = false, recorte }: Props) {
   const [busca, setBusca] = useState("");
   const [expandidos, setExpandidos] = useState<ReadonlySet<string>>(new Set());
   const [acordeaoAberto, setAcordeaoAberto] = useState(false);
   const [soRecorte, setSoRecorte] = useState(false);
-  const acaoDe = useMemo(() => new Map(regras.map((r) => [r.ctared, r.acao])), [regras]);
+  const regraDe = useMemo(() => new Map(regras.map((r) => [r.ctared, r])), [regras]);
   const porCtared = useMemo(() => new Map((plano ?? []).map((c) => [c.ctared, c])), [plano]);
 
   // O plano que a árvore e a busca enxergam: inteiro, ou só o recorte (com as sintéticas acima dele).
@@ -70,7 +94,8 @@ export function SeletorContas({ plano, regras, onChange, rotuloBusca = "Contas d
   }, [base, q, expandidos]);
   const resultadosBusca = q ? base.filter((c) => normalizar(`${c.clacta} ${c.descta} ${c.ctared}`).includes(q)).length : 0;
 
-  const alternar = (c: ContaDoPlano, acao: "incluir" | "excluir") => onChange(alternarRegra(regras, { codemp: c.codemp || CODEMP, ctared: c.ctared }, acao));
+  const alternar = (c: ContaDoPlano, acao: "incluir" | "excluir") =>
+    onChange(alternarRegra(regras, { codemp: c.codemp || CODEMP, ctared: c.ctared }, acao, escolherNatureza && acao === "incluir" ? "debito" : undefined));
   function alternarExpandir(chave: string) {
     setExpandidos((atual) => {
       const proximo = new Set(atual);
@@ -118,7 +143,8 @@ export function SeletorContas({ plano, regras, onChange, rotuloBusca = "Contas d
           {plano && lista.length === 0 && <p className="px-3 py-4 text-sm text-muted">Nenhuma conta encontrada.</p>}
           {lista.map((c) => {
             const chave = chaveDaConta(c);
-            const acao = acaoDe.get(c.ctared);
+            const regra = regraDe.get(c.ctared);
+            const acao = regra?.acao;
             const podeExpandir = !q && temFilhos.has(chave);
             return (
               <div
@@ -148,6 +174,9 @@ export function SeletorContas({ plano, regras, onChange, rotuloBusca = "Contas d
                   </span>
                 </span>
                 <span className="flex shrink-0 gap-1">
+                  {escolherNatureza && acao === "incluir" && (
+                    <SelecaoNatureza conta={c.ctared} valor={regra?.natureza ?? "debito"} onChange={(n) => onChange(trocarNatureza(regras, c.ctared, n))} />
+                  )}
                   <button type="button" aria-pressed={acao === "incluir"} className={cn(CHIP, acao === "incluir" && "border-primary bg-primary/10 text-primary")} onClick={() => alternar(c, "incluir")}>
                     Incluir
                   </button>
@@ -198,9 +227,14 @@ export function SeletorContas({ plano, regras, onChange, rotuloBusca = "Contas d
                       )}
                       <span className="text-xs text-muted">({r.ctared})</span>
                     </span>
-                    <button type="button" className={CHIP} onClick={() => onChange(regras.filter((x) => x.ctared !== r.ctared))}>
-                      Remover
-                    </button>
+                    <span className="flex shrink-0 gap-1">
+                      {escolherNatureza && r.acao === "incluir" && (
+                        <SelecaoNatureza conta={r.ctared} valor={r.natureza ?? "debito"} onChange={(n) => onChange(trocarNatureza(regras, r.ctared, n))} />
+                      )}
+                      <button type="button" className={CHIP} onClick={() => onChange(regras.filter((x) => x.ctared !== r.ctared))}>
+                        Remover
+                      </button>
+                    </span>
                   </div>
                 );
               })}

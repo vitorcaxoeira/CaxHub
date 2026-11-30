@@ -6,20 +6,22 @@ import {
   competenciasDoPeriodo,
   ehChaveParametro,
   mesSeguinte,
+  naturezaDasContas,
   ORIGENS_CUSTO,
   PARAMETROS_CUSTO,
   validarParametro,
   validarRegrasContasFolha,
   validarValorManual,
+  valorPelaNatureza,
   vigenciaManualEm,
   type ChaveParametro,
+  type NaturezaContaFolha,
   type RegraContaFolha,
 } from "../domain/custoHora";
 import { executarJobCustoHora, JOB_NAME as JOB_CUSTO_HORA } from "../domain/custoHoraJob";
 import { carregarPlano } from "../domain/rentabilidade/calculo";
 import { vigenciaEm } from "../domain/valorHoraConsultor";
 import { historicoValorHoraDoConsultor } from "./consultoresVinculos";
-import { contasSelecionadas } from "../domain/rentabilidade/indicadores";
 
 // Administração > Custo-hora real (18-19/11/2026): a configuração do cálculo (horas da escala e as CONTAS do plano que compõem o custo do CLT na
 // contabilização da folha, R048CTB), o valor-hora manual por consultor e o resultado mensal do job. Só administrador: o resultado do CLT deriva da folha
@@ -51,7 +53,7 @@ async function lerConfig() {
     parametros: Object.fromEntries(parametros.map((p) => [p.chave, p.valor])),
     definicoesParametros: PARAMETROS_CUSTO,
     origens: ORIGENS_CUSTO,
-    contasFolha: contas.map((c) => ({ codemp: c.codemp, ctared: c.ctared, acao: c.acao })),
+    contasFolha: contas.map((c) => ({ codemp: c.codemp, ctared: c.ctared, acao: c.acao, natureza: c.natureza })),
     contabilizacaoFolha: { linhas: folhaImportada[0]?.linhas ?? 0, ate: folhaImportada[0]?.ate ? ISO(folhaImportada[0].ate) : null },
     ultimaExecucao,
   };
@@ -143,7 +145,7 @@ custoHoraRouter.get("/contas-folha/usadas", async (_req, res) => {
 });
 
 // O que a folha contabilizou no mês, por conta do plano (débito, crédito e quantos colaboradores): é o que a pessoa olha para decidir quais contas entram
-// no custo — e vê, na hora, o efeito das regras já gravadas (`selecionada`). O custo usa só o DÉBITO (decisão da diretoria, 19/11/2026); o crédito é informativo.
+// no custo — e vê, na hora, o efeito das regras já gravadas (`selecionada`, a opção efetiva em `natureza` e o que entra em `valorNoCusto`).
 custoHoraRouter.get("/contas-folha/movimento", async (req, res) => {
   try {
     let competencia = competenciaDia1(String(req.query.competencia ?? ""));
@@ -152,7 +154,7 @@ custoHoraRouter.get("/contas-folha/movimento", async (req, res) => {
       competencia = ultimo[0]?.m ? ISO(ultimo[0].m) : null;
     }
     if (!competencia) {
-      res.json({ competencia: null, contas: [], totais: { debito: 0, credito: 0, debitoSelecionado: 0 } });
+      res.json({ competencia: null, contas: [], totais: { debito: 0, credito: 0, noCusto: 0 } });
       return;
     }
     const [linhas, regras, plano] = await Promise.all([
@@ -169,22 +171,30 @@ custoHoraRouter.get("/contas-folha/movimento", async (req, res) => {
       prisma.custoContaFolha.findMany(),
       carregarPlano(),
     ]);
-    const selecionadas = contasSelecionadas(regras.map((r) => ({ codemp: r.codemp, ctared: r.ctared, acao: r.acao as "incluir" | "excluir" })), plano);
-    const contas = linhas.map((l) => ({
-      codemp: l.numemp,
-      ctared: l.ctared,
-      clacta: l.clacta,
-      descta: l.descta,
-      debito: l.debito,
-      credito: l.credito,
-      colaboradores: l.colaboradores,
-      selecionada: selecionadas.has(`${l.numemp}:${l.ctared}`),
-    }));
+    const naturezas = naturezaDasContas(
+      regras.map((r) => ({ codemp: r.codemp, ctared: r.ctared, acao: r.acao as "incluir" | "excluir", natureza: r.natureza as NaturezaContaFolha })),
+      plano
+    );
+    const contas = linhas.map((l) => {
+      const natureza = naturezas.get(`${l.numemp}:${l.ctared}`) ?? null;
+      return {
+        codemp: l.numemp,
+        ctared: l.ctared,
+        clacta: l.clacta,
+        descta: l.descta,
+        debito: l.debito,
+        credito: l.credito,
+        colaboradores: l.colaboradores,
+        selecionada: natureza != null,
+        natureza,
+        valorNoCusto: natureza ? Math.round(valorPelaNatureza(l, natureza) * 100) / 100 : 0,
+      };
+    });
     const soma = (f: (c: (typeof contas)[number]) => number) => Math.round(contas.reduce((s, c) => s + f(c), 0) * 100) / 100;
     res.json({
       competencia,
       contas,
-      totais: { debito: soma((c) => c.debito), credito: soma((c) => c.credito), debitoSelecionado: soma((c) => (c.selecionada ? c.debito : 0)) },
+      totais: { debito: soma((c) => c.debito), credito: soma((c) => c.credito), noCusto: soma((c) => c.valorNoCusto) },
     });
   } catch (error) {
     handleError(res, error, "contas-folha-movimento");
@@ -236,7 +246,7 @@ custoHoraRouter.post("/importar", async (req, res) => {
     await prisma.$transaction([
       ...(substituir ? [prisma.custoContaFolha.deleteMany({})] : []),
       ...parametros.map(([chave, valor]) => prisma.custoParametro.upsert({ where: { chave }, create: { chave, valor }, update: { valor } })),
-      ...regras.map((r) => prisma.custoContaFolha.upsert({ where: { codemp_ctared: { codemp: r.codemp, ctared: r.ctared } }, create: r, update: { acao: r.acao } })),
+      ...regras.map((r) => prisma.custoContaFolha.upsert({ where: { codemp_ctared: { codemp: r.codemp, ctared: r.ctared } }, create: r, update: { acao: r.acao, natureza: r.natureza } })),
     ]);
     res.json({ ok: true, parametros: parametros.length, contasFolha: regras.length });
   } catch (error) {
@@ -377,7 +387,10 @@ custoHoraRouter.get("/origem/:codemp/:codusu", async (req, res) => {
     if (linha.origem === "clt_folha") {
       const vinculo = await prisma.consultorVinculo.findUnique({ where: { codemp_codusu: { codemp, codusu } }, include: { colaborador: { select: { nomfun: true, numcad: true } } } });
       const h = vinculo && vinculo.hcmNumemp != null && vinculo.hcmTipcol != null && vinculo.hcmNumcad != null ? { numemp: vinculo.hcmNumemp, tipcol: vinculo.hcmTipcol, numcad: vinculo.hcmNumcad } : null;
-      const doCalculo = new Set<string>(((linha.detalhe as { porConta?: { conta: string }[] } | null)?.porConta ?? []).map((c) => c.conta));
+      // A opção de cada conta é a GRAVADA no cálculo; cálculo anterior a 30/11/2026 não a gravava e usava só o débito.
+      const doCalculo = new Map<string, NaturezaContaFolha>(
+        ((linha.detalhe as { porConta?: { conta: string; natureza?: NaturezaContaFolha }[] } | null)?.porConta ?? []).map((c) => [c.conta, c.natureza ?? "debito"])
+      );
       const lancamentos = h
         ? await prisma.$queryRaw<LancamentoOrigem[]>`
             SELECT c.ctared, btrim(pc.clacta) AS clacta, btrim(pc.descta) AS descta, c.opcctb, c.codclc, btrim(c.cplhis) AS historico, c.debcre, c.vallan::float8 AS valor
@@ -387,18 +400,21 @@ custoHoraRouter.get("/origem/:codemp/:codusu", async (req, res) => {
               AND c.datlan >= ${competencia}::date AND c.datlan < ${mesSeguinte(competencia)}::date AND c.ctared IS NOT NULL
             ORDER BY pc.clacta NULLS LAST, c.codclc, c.debcre`
         : [];
-      // Só o débito compõe o custo: o crédito aparece na lista, mas nunca é "considerado" nem entra nos totais.
-      const itens = lancamentos.map((l) => ({
-        ...l,
-        considerado: !!h && l.debcre === "D" && doCalculo.has(`${h.numemp}:${l.ctared}`),
-      }));
-      const soma = (f: (i: (typeof itens)[number]) => boolean) => Math.round(itens.filter((i) => i.debcre === "D" && f(i)).reduce((s, i) => s + i.valor, 0) * 100) / 100;
+      // "Considerado" = o lado que a opção da conta olha (no saldo, os dois, com o crédito subtraindo). "Fora" segue sendo o DÉBITO que não entrou.
+      const itens = lancamentos.map((l) => {
+        const natureza = (h ? doCalculo.get(`${h.numemp}:${l.ctared}`) : undefined) ?? null;
+        const considerado = natureza === "saldo" || (natureza === "debito" && l.debcre === "D") || (natureza === "credito" && l.debcre === "C");
+        return { ...l, natureza, considerado, abate: considerado && natureza === "saldo" && l.debcre === "C" };
+      });
+      const arredondar = (v: number) => Math.round(v * 100) / 100;
+      const considerado = arredondar(itens.filter((i) => i.considerado).reduce((s, i) => s + (i.abate ? -i.valor : i.valor), 0));
+      const fora = arredondar(itens.filter((i) => i.debcre === "D" && !i.considerado).reduce((s, i) => s + i.valor, 0));
       res.json({
         ...base,
         clt: {
           colaborador: vinculo?.colaborador ? { nome: vinculo.colaborador.nomfun, matricula: vinculo.colaborador.numcad } : null,
           lancamentos: itens,
-          totais: { considerado: soma((i) => i.considerado), fora: soma((i) => !i.considerado) },
+          totais: { considerado, fora },
         },
       });
       return;

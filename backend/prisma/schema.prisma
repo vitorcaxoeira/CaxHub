@@ -5345,7 +5345,9 @@ model CustoContaFolha {
   codemp Int
   ctared Int
   /// "incluir" | "excluir" (exclusão vence).
-  acao   String @db.VarChar(10)
+  acao     String @db.VarChar(10)
+  /// O que entra no custo numa conta incluída: "debito" | "credito" | "saldo" (débito − crédito). Sem efeito em "excluir".
+  natureza String @default("debito") @db.VarChar(10)
 
   @@id([codemp, ctared])
   @@map("custo_contas_folha")
