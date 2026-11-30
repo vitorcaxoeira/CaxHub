@@ -78,3 +78,16 @@ describe("ordenarLancamentos", () => {
     expect(e[0].considerado).toBe(false);
   });
 });
+
+describe("frase do CLT com a opção das contas", () => {
+  const base = { custoMensal: 1000, folha: 1000, provisoes: 0, horasMes: 200 };
+  const frase = (porConta: unknown) => descreverDetalhe("clt_folha", { ...base, porConta }).replace(/\s/g, " ");
+
+  it("só débito (ou cálculo antigo, sem a opção) continua dizendo 'a débito'", () => {
+    expect(frase([{ conta: "1:224" }, { conta: "1:226", natureza: "debito" }])).toBe("R$ 1.000,00 contabilizado a débito no mês ÷ 200 h");
+  });
+
+  it("com crédito ou saldo em alguma conta não afirma que é só débito", () => {
+    expect(frase([{ conta: "1:224", natureza: "debito" }, { conta: "1:444", natureza: "saldo" }])).toBe("R$ 1.000,00 contabilizado nas contas do custo no mês ÷ 200 h");
+  });
+});

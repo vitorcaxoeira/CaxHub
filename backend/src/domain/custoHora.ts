@@ -4,7 +4,13 @@
 //
 // Regra de decisão do Vitor:
 //   CLT = custo CONTABILIZADO pela folha (R048CTB) nas contas escolhidas por tela ÷ horas da escala (19/11/2026; antes era a classificação dos eventos da
-//   folha + encargos em %) · PJ = valor bruto do contrato (retenções só informativas) · quem não é CLT nem tem contrato = valor-hora manual com vigência.
+//   folha + encargos em %). Cada conta incluída diz o que entra: débito, crédito ou saldo (30/11/2026; de 19/11 até aqui era só o débito) · PJ = valor bruto do contrato (retenções só informativas) · quem não é CLT nem tem contrato = valor-hora manual com vigência.
+
+import { contasSelecionadas, type ContaDoPlano } from "./rentabilidade/indicadores";
+
+export const NATUREZAS_CONTA_FOLHA = ["debito", "credito", "saldo"] as const;
+/** O que de uma conta incluída entra no custo: o débito, o crédito (ambos somando) ou o saldo (débito − crédito). */
+export type NaturezaContaFolha = (typeof NATUREZAS_CONTA_FOLHA)[number];
 
 export const ORIGENS_CUSTO = {
   clt_folha: "CLT — contabilização da folha ÷ horas da escala",
@@ -43,50 +49,61 @@ export { dataIsoValida };
 const centavos = (v: number) => Math.round(v * 100) / 100;
 const quatroCasas = (v: number) => Math.round(v * 10000) / 10000;
 
-/** Um lançamento da contabilização da folha, já somado por conta/opção no mês. Só entra o que foi contabilizado a DÉBITO: o crédito não compõe o custo. */
+/** O valor que entra no custo conforme a opção da conta. */
+export function valorPelaNatureza(l: { debito: number; credito: number }, natureza: NaturezaContaFolha): number {
+  return natureza === "debito" ? l.debito : natureza === "credito" ? l.credito : l.debito - l.credito;
+}
+
+// A conta compõe o custo quando há movimento no lado que a opção olha (no saldo, em qualquer um, mesmo que se anulem).
+const temMovimento = (l: { debito: number; credito: number }, natureza: NaturezaContaFolha): boolean =>
+  natureza === "debito" ? l.debito !== 0 : natureza === "credito" ? l.credito !== 0 : l.debito !== 0 || l.credito !== 0;
+
+/** O movimento da contabilização da folha, já somado por conta/opção no mês, com os dois lados separados. */
 export interface LancamentoFolha {
   /** `codemp:ctared` da conta do plano (ver `chaveConta`). */
   conta: string;
   /** Opção da contabilização na R048CTB: 1 = folha (cálculo), 3 = provisões. */
   opcctb: number | null;
-  /** Valor a débito. */
-  valor: number;
+  debito: number;
+  credito: number;
 }
 
 export const chaveConta = (codemp: number, ctared: number): string => `${codemp}:${ctared}`;
 
 export interface EntradaClt {
   lancamentos: LancamentoFolha[];
-  /** Contas escolhidas por tela para compor o custo (chaves `codemp:ctared`, só analíticas — ver rentabilidade/indicadores.contasSelecionadas). */
-  contas: Set<string>;
+  /** Contas escolhidas por tela para compor o custo, cada uma com a sua opção (chaves `codemp:ctared`, só analíticas — ver `naturezaDasContas`). */
+  naturezas: Map<string, NaturezaContaFolha>;
   horasMes: number;
 }
 
 export interface DetalheClt {
-  /** Custo do mês nas contas escolhidas (só débito). */
+  /** Custo do mês nas contas escolhidas, cada uma pela sua opção. */
   custoMensal: number;
   /** Parte que vem da folha propriamente dita (opção 1) e das provisões de 13º/férias (opção 3). */
   folha: number;
   provisoes: number;
   horasMes: number;
   /** As contas que compuseram o custo, com o valor de cada uma (maiores primeiro). */
-  porConta: { conta: string; valor: number }[];
+  porConta: { conta: string; valor: number; natureza: NaturezaContaFolha }[];
 }
 
 /**
- * CLT: (Σ do que foi contabilizado a DÉBITO nas contas escolhidas, na folha do mês) ÷ horas da escala. `null` se não há o que dividir (sem horas, sem
+ * CLT: (Σ do que a folha do mês contabilizou nas contas escolhidas, cada uma pela sua opção) ÷ horas da escala. `null` se não há o que dividir (sem horas, sem
  * lançamento nas contas escolhidas ou total zero).
  */
 export function calcularCustoClt(e: EntradaClt): { custoHora: number; detalhe: DetalheClt } | null {
   if (!(e.horasMes > 0)) return null;
-  const porConta = new Map<string, number>();
+  const porConta = new Map<string, { valor: number; natureza: NaturezaContaFolha }>();
   let folha = 0;
   let provisoes = 0;
   for (const l of e.lancamentos) {
-    if (!e.contas.has(l.conta)) continue;
-    porConta.set(l.conta, (porConta.get(l.conta) ?? 0) + l.valor);
-    if (l.opcctb === 3) provisoes += l.valor;
-    else folha += l.valor;
+    const natureza = e.naturezas.get(l.conta);
+    if (!natureza || !temMovimento(l, natureza)) continue;
+    const valor = valorPelaNatureza(l, natureza);
+    porConta.set(l.conta, { valor: (porConta.get(l.conta)?.valor ?? 0) + valor, natureza });
+    if (l.opcctb === 3) provisoes += valor;
+    else folha += valor;
   }
   const custoMensal = centavos(folha + provisoes);
   if (custoMensal <= 0) return null;
@@ -97,7 +114,9 @@ export function calcularCustoClt(e: EntradaClt): { custoHora: number; detalhe: D
       folha: centavos(folha),
       provisoes: centavos(provisoes),
       horasMes: e.horasMes,
-      porConta: [...porConta.entries()].map(([conta, valor]) => ({ conta, valor: centavos(valor) })).sort((a, b) => b.valor - a.valor),
+      porConta: [...porConta.entries()]
+        .map(([conta, c]) => ({ conta, valor: centavos(c.valor), natureza: c.natureza }))
+        .sort((a, b) => b.valor - a.valor),
     },
   };
 }
@@ -107,6 +126,33 @@ export interface RegraContaFolha {
   codemp: number;
   ctared: number;
   acao: "incluir" | "excluir";
+  natureza: NaturezaContaFolha;
+}
+
+/**
+ * A opção de cada conta analítica que entra no custo. Quais entram é a seleção de sempre (a exclusão vence); a opção é a da regra de INCLUIR
+ * mais próxima, subindo da própria conta pelas sintéticas: a mais específica vence ("tudo pelo saldo, menos esta pelo débito").
+ */
+export function naturezaDasContas(regras: RegraContaFolha[], plano: ContaDoPlano[]): Map<string, NaturezaContaFolha> {
+  const porChave = new Map(plano.map((c) => [chaveConta(c.codemp, c.ctared), c]));
+  const daRegra = new Map(regras.filter((r) => r.acao === "incluir").map((r) => [chaveConta(r.codemp, r.ctared), r.natureza]));
+  const saida = new Map<string, NaturezaContaFolha>();
+  for (const chave of contasSelecionadas(regras, plano)) {
+    const vistas = new Set<string>();
+    let atual = porChave.get(chave);
+    while (atual) {
+      const k = chaveConta(atual.codemp, atual.ctared);
+      const natureza = daRegra.get(k);
+      if (natureza) {
+        saida.set(chave, natureza);
+        break;
+      }
+      if (vistas.has(k)) break;
+      vistas.add(k);
+      atual = atual.paiCtared == null ? undefined : porChave.get(chaveConta(atual.codemp, atual.paiCtared));
+    }
+  }
+  return saida;
 }
 
 /** Valida a lista de regras do corpo do PUT: inteiros, ação válida, sem conta repetida. */
@@ -119,10 +165,16 @@ export function validarRegrasContasFolha(bruto: unknown): Validacao<RegraContaFo
     const ctared = Number(r?.ctared);
     if (!Number.isInteger(codemp) || !Number.isInteger(ctared) || ctared <= 0 || codemp <= 0) return { ok: false, erro: "Regra inválida: informe codemp e ctared" };
     if (r.acao !== "incluir" && r.acao !== "excluir") return { ok: false, erro: `Regra da conta ${ctared}: ação deve ser "incluir" ou "excluir"` };
+    // Sem a opção (arquivo exportado antes de 30/11/2026) vale o débito, que era a regra. Na exclusão ela não tem efeito.
+    const informada = r.natureza == null || r.natureza === "" ? "debito" : r.natureza;
+    if (!(NATUREZAS_CONTA_FOLHA as readonly unknown[]).includes(informada)) {
+      return { ok: false, erro: `Regra da conta ${ctared}: a opção deve ser "debito", "credito" ou "saldo"` };
+    }
+    const natureza = r.acao === "incluir" ? (informada as NaturezaContaFolha) : "debito";
     const k = chaveConta(codemp, ctared);
     if (vistas.has(k)) return { ok: false, erro: `A conta ${ctared} aparece duas vezes` };
     vistas.add(k);
-    saida.push({ codemp, ctared, acao: r.acao });
+    saida.push({ codemp, ctared, acao: r.acao, natureza });
   }
   return { ok: true, valor: saida };
 }

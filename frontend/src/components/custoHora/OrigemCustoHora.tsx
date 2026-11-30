@@ -3,6 +3,7 @@ import type { ColunaLocal } from "../colunas/aplicarLocal";
 import type { DefColuna } from "../colunas/useColunasConfiguraveis";
 import { cn } from "../../lib/cn";
 import { linhaDaConta, ordenarLancamentos, ROTULO_ORIGEM, rotuloCompetencia, type LancamentoOrigem } from "../../lib/custoHora";
+import { ROTULO_NATUREZA_FOLHA } from "../../lib/rentabilidade";
 import { formatarDia, formatarReais } from "../../lib/vinculoConsultores";
 
 // De onde veio o custo-hora de um consultor num mês (link no valor da aba Resultado de Custo-hora real, 19/11/2026): os dados que o cálculo considerou, para as
@@ -55,14 +56,17 @@ const COLUNAS_LANC_LOCAIS: ColunaLocal[] = [
   { nome: "tipo", tipo: "texto", obrigatoria: true },
   { nome: "debcre", tipo: "texto", obrigatoria: true },
   { nome: "valor", tipo: "decimal", obrigatoria: true },
+  { nome: "natureza", tipo: "texto" },
   { nome: "considerado", tipo: "booleano", obrigatoria: true },
 ];
 
 const rotuloTipo = (l: LancamentoOrigem) => (l.opcctb === 3 ? "Provisão" : "Folha");
+const rotuloOpcao = (l: LancamentoOrigem) => (l.natureza ? ROTULO_NATUREZA_FOLHA[l.natureza] : null);
 
 const lerLancamento = (l: LancamentoOrigem, coluna: string): unknown => {
   if (coluna === "conta") return `${l.clacta ?? ""} ${l.descta ?? ""} ${l.ctared}`;
   if (coluna === "tipo") return rotuloTipo(l);
+  if (coluna === "natureza") return rotuloOpcao(l);
   return (l as unknown as Record<string, unknown>)[coluna];
 };
 
@@ -85,10 +89,18 @@ const COLUNAS_LANC: DefColuna<LancamentoOrigem>[] = [
   {
     nome: "considerado",
     titulo: "No custo",
-    largura: 100,
+    largura: 130,
     formatarValor: (v) => (v === true || v === "true" ? "Sim" : "Não"),
-    render: (l) => (l.considerado ? <span className="rounded bg-success/15 px-2 py-0.5 text-[11.5px] font-medium text-success">Sim</span> : <span className="rounded bg-muted/15 px-2 py-0.5 text-[11.5px] font-medium text-muted">Não</span>),
+    render: (l) =>
+      l.considerado ? (
+        <span className="rounded bg-success/15 px-2 py-0.5 text-[11.5px] font-medium text-success" title={l.abate ? "Crédito de conta pelo saldo: entra subtraindo" : undefined}>
+          {l.abate ? "Sim (subtrai)" : "Sim"}
+        </span>
+      ) : (
+        <span className="rounded bg-muted/15 px-2 py-0.5 text-[11.5px] font-medium text-muted">Não</span>
+      ),
   },
+  { nome: "natureza", titulo: "Opção da conta", largura: 130, classe: "text-sm text-muted", render: (l) => rotuloOpcao(l) ?? "—" },
 ];
 
 function OrigemClt({ dados }: { dados: OrigemResposta }) {

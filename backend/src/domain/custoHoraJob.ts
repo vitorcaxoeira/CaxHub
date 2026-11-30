@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import {
   calcularCustoClt,
+  naturezaDasContas,
+  type NaturezaContaFolha,
   chaveConta,
   competenciaDia1,
   escolherCusto,
@@ -15,7 +17,6 @@ import {
   type RegraContaFolha,
 } from "./custoHora";
 import { carregarPlano } from "./rentabilidade/calculo";
-import { contasSelecionadas } from "./rentabilidade/indicadores";
 import { contratoFixoDe, type ContratoFixo } from "./contratoFixo";
 import { linhaDoTempoDoContrato, valorHoraEm, type VigenciaValorHora } from "./valorHoraConsultor";
 
@@ -67,7 +68,7 @@ export async function carregarConfigCusto(): Promise<ConfigCusto> {
   const horas = Number(p.get("horas_mes"));
   return {
     horasMes: p.has("horas_mes") && Number.isFinite(horas) && horas > 0 ? horas : null,
-    regras: contas.map((c) => ({ codemp: c.codemp, ctared: c.ctared, acao: c.acao as "incluir" | "excluir" })),
+    regras: contas.map((c) => ({ codemp: c.codemp, ctared: c.ctared, acao: c.acao as "incluir" | "excluir", natureza: c.natureza as NaturezaContaFolha })),
   };
 }
 
@@ -79,21 +80,22 @@ interface LancamentosDoMes {
 }
 
 /**
- * Contabilização da folha por consultor VINCULADO ao HCM e mês: só o que foi contabilizado a DÉBITO (decisão da diretoria, 19/11/2026), por conta e opção
- * (folha/provisões). Os créditos não entram no custo. A empresa da conta é a do HCM
- * (`numemp`), que na Soeltech é a mesma do plano do ERP. Só a linha original (perrat = 0) está no espelho.
+ * Contabilização da folha por consultor VINCULADO ao HCM e mês, por conta e opção (folha/provisões), com débito e crédito separados: o que entra no
+ * custo é decidido depois, pela opção de cada conta. A empresa da conta é a do HCM (`numemp`), que na Soeltech é a mesma do plano do ERP. Só a
+ * linha original (perrat = 0) está no espelho.
  */
 async function lancamentosDaFolha(competencias: string[]): Promise<LancamentosDoMes[]> {
   const min = competencias[0];
   const max = mesSeguinte(competencias[competencias.length - 1]);
-  const linhas = await prisma.$queryRaw<{ competencia: Date; codemp: number; codusu: number; numemp: number; ctared: number; opcctb: number | null; valor: number }[]>`
+  const linhas = await prisma.$queryRaw<{ competencia: Date; codemp: number; codusu: number; numemp: number; ctared: number; opcctb: number | null; debito: number; credito: number }[]>`
     SELECT date_trunc('month', c.datlan)::date AS competencia, cv.codemp, cv.codusu, c.numemp, c.ctared, c.opcctb,
-           SUM(c.vallan)::float8 AS valor
+           SUM(CASE WHEN c.debcre = 'D' THEN c.vallan ELSE 0 END)::float8 AS debito,
+           SUM(CASE WHEN c.debcre = 'C' THEN c.vallan ELSE 0 END)::float8 AS credito
     FROM hcm_contabilizacao_folha c
     JOIN consultor_vinculos cv ON cv.hcm_numemp = c.numemp AND cv.hcm_tipcol = c.tipcol AND cv.hcm_numcad = c.numcad
-    WHERE c.debcre = 'D' AND c.ctared IS NOT NULL AND c.datlan >= ${min}::date AND c.datlan < ${max}::date
+    WHERE c.ctared IS NOT NULL AND c.datlan >= ${min}::date AND c.datlan < ${max}::date
     GROUP BY 1, 2, 3, 4, 5, 6`;
-  return linhas.map((l) => ({ competencia: ISO(l.competencia), codemp: l.codemp, codusu: l.codusu, lancamento: { conta: chaveConta(l.numemp, l.ctared), opcctb: l.opcctb, valor: l.valor } }));
+  return linhas.map((l) => ({ competencia: ISO(l.competencia), codemp: l.codemp, codusu: l.codusu, lancamento: { conta: chaveConta(l.numemp, l.ctared), opcctb: l.opcctb, debito: l.debito, credito: l.credito } }));
 }
 
 interface ContratoPj {
@@ -157,7 +159,7 @@ export async function recalcularCustoHora(competenciasBrutas: string[]): Promise
   if (competencias.length === 0) return { competencias, gravados: 0, porOrigem, semCusto: 0, avisos: ["Nenhuma competência válida informada."] };
 
   const config = await carregarConfigCusto();
-  const contasEscolhidas = config.regras.length > 0 ? contasSelecionadas(config.regras, await carregarPlano()) : new Set<string>();
+  const contasEscolhidas = config.regras.length > 0 ? naturezaDasContas(config.regras, await carregarPlano()) : new Map<string, NaturezaContaFolha>();
   const folhaConfigurada = config.horasMes != null && contasEscolhidas.size > 0;
   if (!folhaConfigurada) {
     const faltas = [config.horasMes == null ? "horas da escala" : null, config.regras.length === 0 ? "contas da folha" : contasEscolhidas.size === 0 ? "contas da folha (nenhuma conta analítica selecionada)" : null].filter(Boolean);
@@ -198,7 +200,7 @@ export async function recalcularCustoHora(competenciasBrutas: string[]): Promise
       let detalheClt: object | null = null;
       const doMes = folhaPor.get(`${competencia}|${chave}`);
       if (folhaConfigurada && doMes) {
-        const r = calcularCustoClt({ lancamentos: doMes, contas: contasEscolhidas, horasMes: config.horasMes as number });
+        const r = calcularCustoClt({ lancamentos: doMes, naturezas: contasEscolhidas, horasMes: config.horasMes as number });
         if (r) {
           clt = r.custoHora;
           detalheClt = r.detalhe;

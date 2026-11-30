@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alternarRegra, contasComFilhos, contasVisiveis, planoComAncestrais, type ContaDoPlano, type RegraConta } from "./rentabilidade";
+import { alternarRegra, assinaturaDasRegras, contasComFilhos, contasVisiveis, planoComAncestrais, trocarNatureza, type ContaDoPlano, type RegraConta } from "./rentabilidade";
 
 const conta = { codemp: 1, ctared: 224 };
 
@@ -61,5 +61,28 @@ describe("árvore do plano no seletor de contas", () => {
   });
   it("recorte: conta fora do plano é ignorada", () => {
     expect(ids(planoComAncestrais(PLANO, new Set(["1:999"])))).toEqual([]);
+  });
+});
+
+describe("opção da conta (débito, crédito ou saldo)", () => {
+  const regras: RegraConta[] = [
+    { codemp: 1, ctared: 224, acao: "incluir", natureza: "debito" },
+    { codemp: 1, ctared: 235, acao: "excluir" },
+  ];
+
+  it("alternarRegra grava a opção só quando a tela a informa", () => {
+    expect(alternarRegra([], { codemp: 1, ctared: 1 }, "incluir", "debito")).toEqual([{ codemp: 1, ctared: 1, acao: "incluir", natureza: "debito" }]);
+    expect(alternarRegra([], { codemp: 1, ctared: 1 }, "incluir")).toEqual([{ codemp: 1, ctared: 1, acao: "incluir" }]);
+  });
+
+  it("trocarNatureza muda só a conta pedida e mantém a ordem", () => {
+    expect(trocarNatureza(regras, 224, "saldo")).toEqual([{ codemp: 1, ctared: 224, acao: "incluir", natureza: "saldo" }, regras[1]]);
+    expect(regras[0].natureza).toBe("debito");
+  });
+
+  it("assinaturaDasRegras: ordem e opção de exclusão não contam; opção ausente é débito; trocar a opção conta", () => {
+    expect(assinaturaDasRegras([regras[1], regras[0]])).toBe(assinaturaDasRegras(regras));
+    expect(assinaturaDasRegras([{ codemp: 1, ctared: 224, acao: "incluir" }, { ...regras[1], natureza: "saldo" }])).toBe(assinaturaDasRegras(regras));
+    expect(assinaturaDasRegras(trocarNatureza(regras, 224, "credito"))).not.toBe(assinaturaDasRegras(regras));
   });
 });

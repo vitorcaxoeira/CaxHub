@@ -10,20 +10,43 @@ export const ROTULO_FORMATO: Record<FormatoIndicador, string> = { moeda: "Moeda 
 export const ROTULO_NATUREZA: Record<NaturezaIndicador, string> = { ambos: "Débito e crédito", debito: "Só débito", credito: "Só crédito" };
 export const ROTULO_BASE: Record<BaseIndicador, string> = { realizado: "Realizado", orcado: "Orçado" };
 
+/** Só no Custo-hora real: o que de uma conta incluída entra no custo (os Indicadores de Rentabilidade não usam). */
+export type NaturezaContaFolha = "debito" | "credito" | "saldo";
+export const ROTULO_NATUREZA_FOLHA: Record<NaturezaContaFolha, string> = { debito: "Débito", credito: "Crédito", saldo: "Saldo (D − C)" };
+
 export interface RegraConta {
   codemp: number;
   ctared: number;
   acao: "incluir" | "excluir";
+  natureza?: NaturezaContaFolha;
 }
 
 /**
  * Alterna a regra de UMA conta numa lista de regras (incluir/excluir): sem regra para a conta → acrescenta com `acao`; já com a MESMA ação → remove
  * (clicar de novo desfaz); com a OUTRA ação → troca. Nunca duplica a conta. Usada pelo seletor de contas e pela ação "Entra no custo" do movimento da folha.
  */
-export function alternarRegra(regras: RegraConta[], conta: { codemp: number; ctared: number }, acao: "incluir" | "excluir"): RegraConta[] {
+export function alternarRegra(
+  regras: RegraConta[],
+  conta: { codemp: number; ctared: number },
+  acao: "incluir" | "excluir",
+  natureza?: NaturezaContaFolha
+): RegraConta[] {
   const atual = regras.find((r) => r.ctared === conta.ctared)?.acao;
   const resto = regras.filter((r) => r.ctared !== conta.ctared);
-  return atual === acao ? resto : [...resto, { codemp: conta.codemp, ctared: conta.ctared, acao }];
+  return atual === acao ? resto : [...resto, { codemp: conta.codemp, ctared: conta.ctared, acao, ...(natureza ? { natureza } : {}) }];
+}
+
+/** Troca a opção (débito, crédito ou saldo) da regra de uma conta, sem mudar a ordem da lista. */
+export function trocarNatureza(regras: RegraConta[], ctared: number, natureza: NaturezaContaFolha): RegraConta[] {
+  return regras.map((r) => (r.ctared === ctared ? { ...r, natureza } : r));
+}
+
+/** Retrato das regras para saber se há alteração por salvar: a ordem não importa e a opção só conta nas contas incluídas. */
+export function assinaturaDasRegras(regras: RegraConta[]): string {
+  return regras
+    .map((r) => `${r.codemp}:${r.ctared}:${r.acao}:${r.acao === "incluir" ? (r.natureza ?? "debito") : ""}`)
+    .sort()
+    .join("|");
 }
 
 // ---------- Árvore do plano (seletor de contas, 24/11/2026) ----------

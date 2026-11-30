@@ -4,19 +4,28 @@ import { TabelaLocal } from "../../components/colunas/TabelaLocal";
 import type { ColunaLocal } from "../../components/colunas/aplicarLocal";
 import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
 import { OrigemCustoHora, type OrigemResposta } from "../../components/custoHora/OrigemCustoHora";
-import { SeletorContas } from "../../components/rentabilidade/SeletorContas";
+import { SelecaoNatureza, SeletorContas } from "../../components/rentabilidade/SeletorContas";
 import { Modal } from "../../components/ui/Modal";
 import { useToast } from "../../components/ui/Toast";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { cn } from "../../lib/cn";
 import { descreverDetalhe, mesAnterior, resumirResultado, ROTULO_ORIGEM, rotuloCompetencia } from "../../lib/custoHora";
-import { alternarRegra, chaveDaConta, type ContaDoPlano, type RegraConta } from "../../lib/rentabilidade";
+import {
+  alternarRegra,
+  assinaturaDasRegras,
+  chaveDaConta,
+  ROTULO_NATUREZA_FOLHA,
+  trocarNatureza,
+  type ContaDoPlano,
+  type NaturezaContaFolha,
+  type RegraConta,
+} from "../../lib/rentabilidade";
 import { formatarReais } from "../../lib/vinculoConsultores";
 
 interface Config {
   parametros: Record<string, string>;
   definicoesParametros: Record<string, string>;
-  contasFolha: { codemp: number; ctared: number; acao: string }[];
+  contasFolha: { codemp: number; ctared: number; acao: string; natureza: NaturezaContaFolha }[];
   contabilizacaoFolha: { linhas: number; ate: string | null };
   ultimaExecucao: { status: string; message: string | null; runAt: string } | null;
 }
@@ -347,7 +356,7 @@ function AbaResultado({ aoRecalcular }: { aoRecalcular: () => Promise<void> }) {
         }}
         title={origemDe ? `Origem do custo-hora — ${origemDe.nome}` : "Origem do custo-hora"}
         subtitulo={rotuloCompetencia(`${competencia}-01`)}
-        className="max-w-5xl"
+        className="max-w-7xl"
       >
         {origem ? <OrigemCustoHora dados={origem} /> : <Skeleton className="h-40 w-full" />}
       </Modal>
@@ -366,12 +375,15 @@ interface MovimentoConta {
   credito: number;
   colaboradores: number;
   selecionada: boolean;
+  /** Opção efetiva (pelas regras gravadas) e o valor que entra no custo; `null` / 0 quando a conta não entra. */
+  natureza: NaturezaContaFolha | null;
+  valorNoCusto: number;
 }
 
 interface Movimento {
   competencia: string | null;
   contas: MovimentoConta[];
-  totais: { debito: number; credito: number; debitoSelecionado: number };
+  totais: { debito: number; credito: number; noCusto: number };
 }
 
 const COLUNAS_MOVIMENTO_LOCAIS: ColunaLocal[] = [
@@ -380,15 +392,22 @@ const COLUNAS_MOVIMENTO_LOCAIS: ColunaLocal[] = [
   { nome: "credito", tipo: "decimal", obrigatoria: true },
   { nome: "colaboradores", tipo: "inteiro", obrigatoria: true },
   { nome: "selecionada", tipo: "booleano", obrigatoria: true },
+  { nome: "natureza", tipo: "texto" },
+  { nome: "valorNoCusto", tipo: "decimal", obrigatoria: true },
 ];
 
-const lerMovimento = (c: MovimentoConta, coluna: string): unknown => (coluna === "conta" ? `${c.clacta ?? ""} ${c.descta ?? "(fora do plano)"} ${c.ctared}` : (c as unknown as Record<string, unknown>)[coluna]);
+const lerMovimento = (c: MovimentoConta, coluna: string): unknown => {
+  if (coluna === "conta") return `${c.clacta ?? ""} ${c.descta ?? "(fora do plano)"} ${c.ctared}`;
+  if (coluna === "natureza") return c.natureza ? ROTULO_NATUREZA_FOLHA[c.natureza] : null;
+  return (c as unknown as Record<string, unknown>)[coluna];
+};
 
 /** Liga a coluna "Ação" do movimento às regras ainda não salvas da aba (as mesmas do seletor de contas acima). */
 interface AcoesMovimento {
-  /** Regra DIRETA de cada conta (ctared → ação), como está agora na lista de regras. */
-  regraDe: Map<number, "incluir" | "excluir">;
+  /** Regra DIRETA de cada conta (ctared → regra), como está agora na lista de regras. */
+  regraDe: Map<number, RegraConta>;
   alternar: (c: MovimentoConta, acao: "incluir" | "excluir") => void;
+  trocar: (ctared: number, natureza: NaturezaContaFolha) => void;
 }
 
 const COLUNAS_MOVIMENTO: DefColuna<MovimentoConta, AcoesMovimento>[] = [
@@ -396,36 +415,48 @@ const COLUNAS_MOVIMENTO: DefColuna<MovimentoConta, AcoesMovimento>[] = [
     nome: "conta",
     titulo: "Conta contabilizada pela folha",
     fixa: true,
-    largura: 380,
+    largura: 300,
     render: (c) => (
-      <span className="text-sm text-foreground" title={`${c.clacta ?? ""} · ${c.descta ?? ""}`}>
+      // Largura limitada: com as colunas Opção e No custo, o nome inteiro empurrava a Ação para fora da tela. O texto completo fica no title.
+      <span className="block max-w-[330px] truncate text-sm text-foreground" title={`${c.clacta ?? ""} · ${c.descta ?? ""} (${c.ctared})`}>
         <span className="font-mono text-xs text-muted">{c.clacta ?? "—"}</span> {c.descta ?? "(fora do plano)"} <span className="text-xs text-muted">({c.ctared})</span>
       </span>
     ),
   },
-  { nome: "debito", titulo: "Débito", direita: true, largura: 130, classe: "font-mono text-sm tabular-nums text-muted", render: (c) => formatarReais(c.debito) },
-  { nome: "credito", titulo: "Crédito", direita: true, largura: 130, classe: "font-mono text-sm tabular-nums text-muted", render: (c) => formatarReais(c.credito) },
-  { nome: "colaboradores", titulo: "Colaboradores", direita: true, largura: 120, classe: "font-mono text-sm tabular-nums text-muted", render: (c) => c.colaboradores.toLocaleString("pt-BR") },
+  { nome: "debito", titulo: "Débito", direita: true, largura: 115, classe: "font-mono text-sm tabular-nums text-muted", render: (c) => formatarReais(c.debito) },
+  { nome: "credito", titulo: "Crédito", direita: true, largura: 115, classe: "font-mono text-sm tabular-nums text-muted", render: (c) => formatarReais(c.credito) },
+  { nome: "colaboradores", titulo: "Colaboradores", direita: true, largura: 100, classe: "font-mono text-sm tabular-nums text-muted", render: (c) => c.colaboradores.toLocaleString("pt-BR") },
   {
     nome: "selecionada",
     titulo: "Entra no custo",
-    largura: 120,
+    largura: 105,
     formatarValor: (v) => (v === true || v === "true" ? "Sim" : "Não"),
     render: (c) =>
       c.selecionada ? <span className="rounded bg-success/15 px-2 py-0.5 text-[11.5px] font-medium text-success">Sim</span> : <span className="rounded bg-muted/15 px-2 py-0.5 text-[11.5px] font-medium text-muted">Não</span>,
   },
   {
+    nome: "natureza",
+    titulo: "Opção",
+    largura: 110,
+    dica: "O que desta conta entra no custo, pelas regras salvas",
+    classe: "text-sm text-muted",
+    render: (c) => (c.natureza ? ROTULO_NATUREZA_FOLHA[c.natureza] : "—"),
+  },
+  { nome: "valorNoCusto", titulo: "No custo", direita: true, largura: 115, classe: "font-mono text-sm tabular-nums text-foreground", render: (c) => (c.selecionada ? formatarReais(c.valorNoCusto) : "—") },
+  {
     nome: "acao",
     titulo: "Ação",
     semOrdenar: true,
-    largura: 230,
+    largura: 280,
     dica: "Adiciona a conta à lista de regras (acima) como \"entra no custo\". Vale depois de Salvar regras.",
     render: (c, a) => {
-      const regra = a.regraDe.get(c.ctared);
+      const direta = a.regraDe.get(c.ctared);
+      const regra = direta?.acao;
       if (regra) {
         return (
-          <span className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5 whitespace-nowrap">
             <span className={cn("rounded px-2 py-0.5 text-[11.5px] font-medium", regra === "incluir" ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive")}>{regra === "incluir" ? "Na lista" : "Excluída"}</span>
+            {regra === "incluir" && <SelecaoNatureza conta={c.ctared} valor={direta?.natureza ?? "debito"} onChange={(n) => a.trocar(c.ctared, n)} />}
             <button type="button" className="text-[12px] text-destructive underline-offset-2 hover:underline" onClick={() => a.alternar(c, regra)}>
               Remover
             </button>
@@ -446,7 +477,10 @@ const COLUNAS_MOVIMENTO: DefColuna<MovimentoConta, AcoesMovimento>[] = [
 function AbaContas({ config, recarregar, setErro, setAviso }: { config: Config; recarregar: () => Promise<void>; setErro: (e: string | null) => void; setAviso: (a: string | null) => void }) {
   const [plano, setPlano] = useState<ContaDoPlano[] | null>(null);
   const [usadas, setUsadas] = useState<ReadonlySet<string>>(new Set());
-  const salvas = useMemo<RegraConta[]>(() => config.contasFolha.map((c) => ({ codemp: c.codemp, ctared: c.ctared, acao: c.acao as "incluir" | "excluir" })), [config.contasFolha]);
+  const salvas = useMemo<RegraConta[]>(
+    () => config.contasFolha.map((c) => ({ codemp: c.codemp, ctared: c.ctared, acao: c.acao as "incluir" | "excluir", natureza: c.natureza })),
+    [config.contasFolha]
+  );
   const [regras, setRegras] = useState<RegraConta[]>(salvas);
   const [competencia, setCompetencia] = useState(mesAnterior());
   const [movimento, setMovimento] = useState<Movimento | null>(null);
@@ -480,7 +514,7 @@ function AbaContas({ config, recarregar, setErro, setAviso }: { config: Config; 
     void carregarMovimento();
   }, [carregarMovimento, config.contasFolha]);
 
-  const mudou = JSON.stringify([...regras].sort((a, b) => a.ctared - b.ctared)) !== JSON.stringify([...salvas].sort((a, b) => a.ctared - b.ctared));
+  const mudou = assinaturaDasRegras(regras) !== assinaturaDasRegras(salvas);
 
   async function salvar() {
     setSalvando(true);
@@ -497,14 +531,15 @@ function AbaContas({ config, recarregar, setErro, setAviso }: { config: Config; 
 
   const linhas = movimento?.contas ?? [];
   const acoesMovimento: AcoesMovimento = {
-    regraDe: new Map(regras.map((r) => [r.ctared, r.acao])),
-    alternar: (c, acao) => setRegras((atual) => alternarRegra(atual, { codemp: c.codemp, ctared: c.ctared }, acao)),
+    regraDe: new Map(regras.map((r) => [r.ctared, r])),
+    alternar: (c, acao) => setRegras((atual) => alternarRegra(atual, { codemp: c.codemp, ctared: c.ctared }, acao, acao === "incluir" ? "debito" : undefined)),
+    trocar: (ctared, natureza) => setRegras((atual) => trocarNatureza(atual, ctared, natureza)),
   };
 
   return (
     <div className="space-y-5">
       <div className="rounded-lg border border-border bg-surface p-4">
-        <SeletorContas plano={plano} regras={regras} onChange={setRegras} rotuloBusca="Contas do plano (qualquer nível)" semAjuda recorte={recorte} />
+        <SeletorContas plano={plano} regras={regras} onChange={setRegras} rotuloBusca="Contas do plano (qualquer nível)" semAjuda escolherNatureza recorte={recorte} />
         <div className="mt-3 flex items-center justify-end gap-3">
           {mudou && <span className="text-[12px] text-warning">Regras alteradas e ainda não salvas.</span>}
           <button type="button" className={BOTAO} disabled={!mudou || salvando} onClick={() => setRegras(salvas)}>
@@ -527,7 +562,10 @@ function AbaContas({ config, recarregar, setErro, setAviso }: { config: Config; 
               Débito contabilizado: <b className="text-foreground">{formatarReais(movimento.totais.debito)}</b>
             </span>
             <span>
-              Débito nas contas que entram no custo: <b className="text-foreground">{formatarReais(movimento.totais.debitoSelecionado)}</b>
+              Crédito contabilizado: <b className="text-foreground">{formatarReais(movimento.totais.credito)}</b>
+            </span>
+            <span>
+              Valor nas contas que entram no custo: <b className="text-foreground">{formatarReais(movimento.totais.noCusto)}</b>
             </span>
           </>
         )}

@@ -82,7 +82,7 @@ async function main() {
     const mov0 = await chamar("GET", "/custo-hora/contas-folha/movimento?competencia=2026-07", tokenAdmin);
     const contasMov: { codemp: number; ctared: number; clacta: string | null; descta: string | null; debito: number; selecionada: boolean; colaboradores: number }[] = mov0.json.contas;
     ok("movimento do mês: contas contabilizadas pela folha, com débito, crédito e colaboradores", mov0.status === 200 && contasMov.length > 20 && contasMov.every((c) => c.colaboradores > 0), `${contasMov.length} contas`);
-    ok("sem regras, nenhuma conta aparece como selecionada", contasMov.every((c) => !c.selecionada) && mov0.json.totais.debitoSelecionado === 0);
+    ok("sem regras, nenhuma conta aparece como selecionada", contasMov.every((c) => !c.selecionada) && mov0.json.totais.noCusto === 0);
     ok("movimento de competência sem dado volta vazio", (await chamar("GET", "/custo-hora/contas-folha/movimento?competencia=2019-01", tokenAdmin)).json.contas.length === 0);
     ok("regra com ação inválida = 400", (await chamar("PUT", "/custo-hora/contas-folha", tokenAdmin, { regras: [{ codemp: 1, ctared: 224, acao: "somar" }] })).status === 400);
     ok("conta fora do plano = 400", (await chamar("PUT", "/custo-hora/contas-folha", tokenAdmin, { regras: [{ codemp: 1, ctared: 9999999, acao: "incluir" }] })).status === 400);
@@ -99,7 +99,7 @@ async function main() {
     const selecionadas = new Set<number>(mov1.json.contas.filter((c: any) => c.selecionada).map((c: any) => c.ctared));
     ok("o movimento passa a marcar as selecionadas (as de Assistência Médica ficam de fora)", selecionadas.size === resultado4.length - assistencia.length && assistencia.every((a) => !selecionadas.has(a.ctared)), `${selecionadas.size} selecionadas`);
     const somaSel = mov1.json.contas.filter((c: any) => c.selecionada).reduce((s: number, c: any) => s + c.debito, 0);
-    ok("o débito selecionado do mês = soma das contas marcadas", perto(somaSel, mov1.json.totais.debitoSelecionado, 0.02) && mov1.json.totais.debitoSelecionado > 0, `R$ ${mov1.json.totais.debitoSelecionado}`);
+    ok("regra sem a opção vale Débito: o valor no custo do mês = débito das contas marcadas", perto(somaSel, mov1.json.totais.noCusto, 0.02) && mov1.json.totais.noCusto > 0 && mov1.json.contas.every((c: any) => (c.selecionada ? c.natureza === "debito" && perto(c.valorNoCusto, c.debito, 0.01) : c.natureza === null && c.valorNoCusto === 0)), `R$ ${mov1.json.totais.noCusto}`);
 
     console.log("\n== exportar / importar ==");
     const exp = await chamar("GET", "/custo-hora/exportar", tokenAdmin);
@@ -174,6 +174,52 @@ async function main() {
     const todasContas = [...selecionadas, ...assistencia.map((a) => a.ctared)];
     const esperadoTodas = await esperadoClt(fe, ft, fc, "2026-10-01", todasContas);
     ok("incluir as contas de Assistência Médica: o custo acompanha as contas escolhidas (a folha só credita essas contas, então o débito não muda)", !!semExcluir && perto(Number(semExcluir.custoHora), esperadoTodas, 0.0002) && perto(Number(semExcluir.custoHora), Number(lc?.custoHora), 0.0002), `${semExcluir ? Number(semExcluir.custoHora) : "—"} x ${esperadoTodas.toFixed(4)}`);
+    await chamar("PUT", "/custo-hora/contas-folha", tokenAdmin, { regras });
+
+    console.log("\n== opção da conta: Débito, Crédito e Saldo (30/11/2026) ==");
+    // Soma independente de um lado (ou do saldo) direto na tabela.
+    const somaDoLado = async (lado: "D" | "C" | "S", contas: number[]) => {
+      const r = await prisma.$queryRaw<{ d: number; c: number }[]>`
+        SELECT COALESCE(SUM(vallan) FILTER (WHERE debcre = 'D'), 0)::float8 AS d, COALESCE(SUM(vallan) FILTER (WHERE debcre = 'C'), 0)::float8 AS c FROM hcm_contabilizacao_folha
+        WHERE numemp = ${fe} AND tipcol = ${ft} AND numcad = ${fc} AND date_trunc('month', datlan)::date = '2026-10-01'::date AND ctared = ANY(${contas}::int[])`;
+      return Math.round((lado === "D" ? r[0].d : lado === "C" ? r[0].c : r[0].d - r[0].c) * 100) / 100;
+    };
+    const chaveOut = { codemp_codusu_competencia: { codemp: consClt.codemp, codusu: consClt.codusu, competencia: new Date("2026-10-01T00:00:00Z") } };
+    ok("opção inválida = 400", (await chamar("PUT", "/custo-hora/contas-folha", tokenAdmin, { regras: [{ codemp: 1, ctared: regras[0].ctared, acao: "incluir", natureza: "liquido" }] })).status === 400);
+    for (const [natureza, lado] of [["saldo", "S"], ["credito", "C"]] as const) {
+      const comOpcao = regras.map((r) => ({ ...r, natureza }));
+      ok(`grava as regras com a opção ${natureza}`, (await chamar("PUT", "/custo-hora/contas-folha", tokenAdmin, { regras: comOpcao })).status === 200);
+      const cfg = await chamar("GET", "/custo-hora/exportar", tokenAdmin);
+      ok(`${natureza}: a opção persiste e sai no export`, cfg.json.contasFolha.filter((c: any) => c.acao === "incluir").every((c: any) => c.natureza === natureza));
+      const mov = await chamar("GET", "/custo-hora/contas-folha/movimento?competencia=2026-10", tokenAdmin);
+      const marcadas = mov.json.contas.filter((c: any) => c.selecionada);
+      ok(`${natureza}: o movimento mostra a opção e o valor no custo de cada conta`, marcadas.length > 0 && marcadas.every((c: any) => c.natureza === natureza && perto(c.valorNoCusto, lado === "C" ? c.credito : c.debito - c.credito, 0.01)));
+      await chamar("POST", "/custo-hora/recalcular", tokenAdmin, { de: "2026-10", ate: "2026-10" });
+      const gravado = await prisma.consultorCustoHora.findUnique({ where: chaveOut });
+      const esperado = await somaDoLado(lado, [...selecionadas]);
+      const veioDaFolha = gravado?.origem === "clt_folha";
+      ok(`${natureza}: custo do mês gravado = soma independente`, esperado > 0 ? veioDaFolha && perto((gravado!.detalhe as any).custoMensal, esperado, 0.011) : !veioDaFolha, `${veioDaFolha ? (gravado!.detalhe as any).custoMensal : "sem CLT"} x ${esperado}`);
+      if (veioDaFolha) {
+        const o = (await chamar("GET", `/custo-hora/origem/${consClt.codemp}/${consClt.codusu}?competencia=2026-10`, tokenAdmin)).json;
+        ok(`${natureza}: no modal de origem o total considerado = custo mensal gravado`, perto(o.clt.totais.considerado, o.detalhe.custoMensal, 0.02), `${o.clt.totais.considerado} x ${o.detalhe.custoMensal}`);
+        const doCalc = new Set<string>(o.detalhe.porConta.map((c: any) => c.conta));
+        ok(`${natureza}: considerado e 'subtrai' seguem a opção da conta`, o.clt.lancamentos.every((l: any) => {
+          const entra = doCalc.has(`1:${l.ctared}`) && (lado === "S" || l.debcre === "C");
+          return l.considerado === entra && l.abate === (entra && lado === "S" && l.debcre === "C");
+        }));
+      }
+    }
+    // Misto: as contas de Assistência Médica (a folha só as credita) por Crédito somam; por Saldo subtraem; o resto segue em Débito.
+    for (const natureza of ["credito", "saldo"] as const) {
+      const mistas = regrasSemExclusao.map((r) => ({ ...r, natureza: assistencia.some((a) => a.ctared === r.ctared) ? natureza : "debito" }));
+      await chamar("PUT", "/custo-hora/contas-folha", tokenAdmin, { regras: mistas });
+      await chamar("POST", "/custo-hora/recalcular", tokenAdmin, { de: "2026-10", ate: "2026-10" });
+      const gravado = await prisma.consultorCustoHora.findUnique({ where: chaveOut });
+      const assist = assistencia.map((a) => a.ctared);
+      const efeito = natureza === "credito" ? await somaDoLado("C", assist) : await somaDoLado("S", assist);
+      const esperado = Math.round(((await somaDoLado("D", [...selecionadas])) + efeito) * 100) / 100;
+      ok(`misto: Assistência Médica por ${natureza} ${natureza === "credito" ? "soma" : "subtrai"} no custo`, !!gravado && perto((gravado.detalhe as any).custoMensal, esperado, 0.011), `${(gravado?.detalhe as any)?.custoMensal} x ${esperado} (efeito ${efeito})`);
+    }
     await chamar("PUT", "/custo-hora/contas-folha", tokenAdmin, { regras });
 
     // Mês ainda sem contabilização (o corrente): sem CLT, o consultor fica sem custo naquele mês.
