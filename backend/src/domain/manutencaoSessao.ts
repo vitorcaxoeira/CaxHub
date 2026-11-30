@@ -1,7 +1,7 @@
-// Regras puras da manutenção de uma sessão já confirmada (PATCH /apontamentos/:id/sessao, só admin).
-// Ficam à parte do router para serem testáveis sem Prisma nem rede.
+// Regras puras da manutenção de sessão: a já confirmada (PATCH /apontamentos/:id/sessao, só admin) e a ainda pendente de
+// confirmação (PATCH /apontamentos/:id/sessao-pendente, admin e gestor do consultor). Ficam à parte do router para serem testáveis sem Prisma nem rede.
 
-import { paraHoraBrasil } from "./fusoBrasil";
+import { doDiaBrasil, paraHoraBrasil } from "./fusoBrasil";
 
 export const MENSAGEM_DURACAO_ABAIXO_DE_UM_MINUTO =
   "Sessão dura menos de 1 minuto — o Senior só registra por minuto cheio. Ajuste o horário antes de confirmar.";
@@ -53,4 +53,39 @@ export function motivoBloqueioManutencao(ctx: {
   if (ctx.removidaNoSenior) return "A RAT deste apontamento foi excluída no Senior — não é possível alterar.";
   if (ctx.sitrat !== 9) return "Só é possível alterar a sessão enquanto a RAT está com a situação Digitado.";
   return null;
+}
+
+// Sessão ainda NÃO confirmada: o admin mantém qualquer uma; o gestor, as dos consultores do time dele — nunca a própria, que
+// segue pelo "Pedir ajuste de horário" para ninguém aprovar o próprio horário. Mesma função na listagem e no PATCH. `null` = pode.
+export function motivoBloqueioManutencaoPendente(ctx: { souAdmin: boolean; souDono: boolean; consultorNoMeuTime: boolean }): string | null {
+  if (ctx.souAdmin) return null;
+  if (ctx.souDono) return "Na sua própria sessão, use \"Pedir ajuste de horário\".";
+  if (!ctx.consultorNoMeuTime) return "Somente o administrador ou o gestor do consultor pode alterar a sessão.";
+  return null;
+}
+
+export function mesmoDiaBrasil(a: Date, b: Date): boolean {
+  const x = paraHoraBrasil(a);
+  const y = paraHoraBrasil(b);
+  return x.ano === y.ano && x.mes === y.mes && x.dia === y.dia;
+}
+
+// A tela devolve só HH:MM e a sessão rastreada tem segundos. Se o minuto não mudou, vale o instante gravado: truncar alteraria o
+// horário sem ninguém pedir e poderia acusar conflito com a sessão vizinha que terminou no mesmo minuto.
+export function preservarSegundos(novo: Date, atual: Date): Date {
+  return Math.floor(novo.getTime() / 60_000) === Math.floor(atual.getTime() / 60_000) ? atual : novo;
+}
+
+// O Senior aceita um dia por apontamento: um trecho por dia de Brasília. O trecho que acaba na virada termina às 23:59, porque o
+// horfim não chega a 24:00 (a divisão perde esse minuto). Trecho sem 1 minuto cheio é descartado (ex.: fim às 00:00).
+export function dividirNaMeiaNoite(inicio: Date, fim: Date): { inicio: Date; fim: Date }[] {
+  if (!(fim.getTime() > inicio.getTime())) return [];
+  const trechos: { inicio: Date; fim: Date }[] = [];
+  let atual = inicio;
+  while (!mesmoDiaBrasil(atual, fim)) {
+    trechos.push({ inicio: atual, fim: doDiaBrasil(atual, 24 * 60 - 1) });
+    atual = doDiaBrasil(atual, 24 * 60);
+  }
+  trechos.push({ inicio: atual, fim });
+  return trechos.filter((t) => horariosDoSenior(t.inicio, t.fim).ok);
 }

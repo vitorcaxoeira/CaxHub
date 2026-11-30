@@ -15,7 +15,16 @@ import {
 } from "../sync/outboxSenior";
 import { FILTRO_SEM_EDICAO_SUBSTITUIDA } from "../sync/regrasFilaSenior";
 import { conflitosDoIntervalo, mensagemDeConflito } from "../domain/conflitoApontamento";
-import { camposQueMudaram, horariosDoSenior, motivoBloqueioManutencao } from "../domain/manutencaoSessao";
+import {
+  camposQueMudaram,
+  dividirNaMeiaNoite,
+  horariosDoSenior,
+  MENSAGEM_DURACAO_ABAIXO_DE_UM_MINUTO,
+  mesmoDiaBrasil,
+  motivoBloqueioManutencao,
+  motivoBloqueioManutencaoPendente,
+  preservarSegundos,
+} from "../domain/manutencaoSessao";
 import { calcularIntegracaoErp, integracaoErpLabel, integracaoErpTone } from "../domain/ratDominio";
 import { randomUUID } from "crypto";
 import { criarEventoAuditoria } from "../audit/registrarEvento";
@@ -871,6 +880,13 @@ apontamentosRouter.get("/sessoes-pendentes", async (req: AuthenticatedRequest, r
           // /:id abaixo aceita isso) — diferente de pedir ajuste, que continua "só o dono"
           // mesmo pro admin.
           podeExcluir: role === "admin" || !mostrarConsultor || s.atividade.codfor === meuCodfor,
+          // Link no ID da sessão: abre a manutenção (PATCH /:id/sessao-pendente, que confere a mesma regra).
+          podeManterSessao:
+            motivoBloqueioManutencaoPendente({
+              souAdmin: role === "admin",
+              souDono: s.atividade.codfor === meuCodfor,
+              consultorNoMeuTime: codforsPermitidos?.has(s.atividade.codfor) ?? false,
+            }) === null,
           // Mesma previsão de erro acima, agora pro bloqueio de apontamento — confirmar essa
           // sessão vai recusar 409 (ver confirmarSessao).
           bloqueadoApontamentoEfetivo: resolverBloqueioComConfig(
@@ -1630,6 +1646,205 @@ apontamentosRouter.patch("/:id/sessao", requireRole("admin"), async (req: Authen
     });
   } catch (error) {
     handleError(res, error, "manter-sessao");
+  }
+});
+
+// PATCH /:id/sessao-pendente — manutenção de uma sessão AINDA NÃO confirmada, pelo admin ou pelo gestor do consultor (nunca na
+// própria sessão, ver motivoBloqueioManutencaoPendente). Dois modos: alterar data/início/fim/descrição, ou
+// `dividirNaMeiaNoite` — o Senior aceita um dia por apontamento, então a sessão fica com o 1º dia (até 23:59) e cada dia seguinte
+// vira outra sessão pendente da mesma atividade. Nada vai ao Senior aqui: quem envia é a confirmação, que também é quem exige a
+// descrição — por isso ela é opcional nesta rota (em branco mantém a atual).
+//
+// Como na manutenção do admin, a janela de dias retroativos e o bloqueio de apontamento não valem: é correção de gestão.
+apontamentosRouter.patch("/:id/sessao-pendente", async (req: AuthenticatedRequest, res) => {
+  try {
+    const sessaoId = Number(req.params.id);
+    if (!Number.isInteger(sessaoId)) {
+      res.status(400).json({ error: "Id inválido" });
+      return;
+    }
+    const ctx = await contextoDoUsuario(req);
+    if (!ctx) {
+      res.status(404).json({ error: "Usuário não encontrado" });
+      return;
+    }
+
+    const sessao = await prisma.atividadeSessaoExecucao.findUnique({ where: { id: sessaoId }, include: { atividade: true } });
+    // 404, e não 403: quem não pode também não descobre que o apontamento existe.
+    const bloqueio =
+      sessao &&
+      motivoBloqueioManutencaoPendente({
+        souAdmin: ctx.role === "admin",
+        souDono: ctx.contexto.consultor?.codfor === sessao.atividade.codfor,
+        consultorNoMeuTime: (await codforsDoTime(ctx.role, ctx.contexto))?.has(sessao.atividade.codfor) ?? false,
+      });
+    if (!sessao || sessao.excluidaEm != null || bloqueio) {
+      res.status(404).json({ error: "Apontamento não encontrado" });
+      return;
+    }
+    if (sessao.fim == null) {
+      res.status(400).json({ error: "Sessão ainda em andamento" });
+      return;
+    }
+    if (sessao.confirmada) {
+      res.status(409).json({ error: "Sessão já confirmada — a alteração é feita pela coluna Sessão, dentro da RAT." });
+      return;
+    }
+    const fimAtual = sessao.fim;
+    // Não atropela uma decisão que o gestor ainda vai tomar.
+    const ajustePendente = await prisma.solicitacaoAjusteApontamento.findFirst({
+      where: { sessaoId, status: "pendente" },
+      select: { id: true },
+    });
+    if (ajustePendente) {
+      res.status(409).json({
+        error: `Há um ajuste de horário aguardando o gestor (solicitação ${ajustePendente.id}) — decida o pedido antes de alterar a sessão`,
+      });
+      return;
+    }
+
+    const dividir = req.body?.dividirNaMeiaNoite === true;
+    let trechos: { inicio: Date; fim: Date }[];
+    if (dividir) {
+      // Divide o horário GRAVADO: o corpo não manda horário neste modo.
+      if (mesmoDiaBrasil(sessao.inicio, fimAtual)) {
+        res.status(400).json({ error: "Esta sessão começa e termina no mesmo dia — não há o que dividir." });
+        return;
+      }
+      trechos = dividirNaMeiaNoite(sessao.inicio, fimAtual);
+      if (trechos.length === 0) {
+        res.status(400).json({ error: MENSAGEM_DURACAO_ABAIXO_DE_UM_MINUTO });
+        return;
+      }
+    } else {
+      const inicioInformado = new Date(String(req.body?.inicio ?? ""));
+      const fimInformado = new Date(String(req.body?.fim ?? ""));
+      if (Number.isNaN(inicioInformado.getTime()) || Number.isNaN(fimInformado.getTime())) {
+        res.status(400).json({ error: "Informe a data, a hora inicial e a hora final." });
+        return;
+      }
+      trechos = [{ inicio: preservarSegundos(inicioInformado, sessao.inicio), fim: preservarSegundos(fimInformado, fimAtual) }];
+    }
+    const [primeiro, ...demais] = trechos;
+    const horarioMudou =
+      demais.length > 0 || primeiro.inicio.getTime() !== sessao.inicio.getTime() || primeiro.fim.getTime() !== fimAtual.getTime();
+
+    // Descrição: só é conferida quando muda. Sessão antiga com texto curto pode ter o horário corrigido sem reescrever.
+    const atividade = sessao.atividade;
+    const descricaoInformada = typeof req.body?.descricao === "string" ? req.body.descricao.trim() : "";
+    const descricaoMudou = descricaoInformada !== "" && descricaoInformada !== (sessao.observacao ?? "").trim();
+    if (descricaoMudou) {
+      const erroDescricao = erroDaDescricao(descricaoInformada, await referenciasDaAtividade(atividade));
+      if (erroDescricao) {
+        res.status(400).json({ codigo: "descricao_invalida", error: erroDescricao });
+        return;
+      }
+    }
+    const observacao = descricaoMudou ? descricaoInformada : sessao.observacao;
+    if (!horarioMudou && !descricaoMudou) {
+      res.json({ ok: true, alterado: false, sessoesCriadas: [] });
+      return;
+    }
+
+    if (horarioMudou) {
+      if (!dividir) {
+        if (!(primeiro.fim.getTime() > primeiro.inicio.getTime())) {
+          res.status(400).json({ error: "O fim precisa ser depois do início" });
+          return;
+        }
+        if (!mesmoDiaBrasil(primeiro.inicio, primeiro.fim)) {
+          res.status(400).json({ error: "Início e fim precisam estar no mesmo dia." });
+          return;
+        }
+        const horarios = horariosDoSenior(primeiro.inicio, primeiro.fim);
+        if (!horarios.ok) {
+          res.status(400).json({ error: horarios.erro });
+          return;
+        }
+      }
+      // Conflito com outro apontamento do MESMO consultor, ignorando a própria sessão.
+      for (const trecho of trechos) {
+        const conflitos = await conflitosDoIntervalo(atividade.codemp, atividade.codfor, trecho.inicio, trecho.fim, {
+          ignorarSessaoId: sessao.id,
+        });
+        if (conflitos.length > 0) {
+          res.status(409).json({ error: mensagemDeConflito(conflitos) });
+          return;
+        }
+      }
+      // Teto só na alteração de horário: dividir nunca aumenta a duração. Mesma conta da manutenção de sessão confirmada.
+      if (!dividir) {
+        const duracaoAtual = Math.round((fimAtual.getTime() - sessao.inicio.getTime()) / 60000);
+        const toleranciaMin = await toleranciaTetoDoConsultor(atividade.codemp, atividade.codfor);
+        const recusaTeto = await recusarSeEstourarTeto(atividade, primeiro.inicio, primeiro.fim, duracaoAtual, { toleranciaMin });
+        if (recusaTeto) {
+          res.status(recusaTeto.status).json(recusaTeto.body);
+          return;
+        }
+      }
+    }
+
+    const de = descreverIntervaloSessao(sessao.inicio, fimAtual);
+    const para = trechos.map((t) => descreverIntervaloSessao(t.inicio, t.fim)).join(" e ");
+    const fato = dividir
+      ? `dividiu na meia-noite o apontamento de ${de} em ${para}`
+      : horarioMudou
+        ? `alterou o apontamento de ${de} para ${para}`
+        : `alterou a descrição do apontamento de ${de}`;
+
+    const sessoesCriadas = await prisma.$transaction(async (tx) => {
+      // Condicional ao estado lido: clique duplo ou confirmação no meio do caminho não duplicam trecho nem mexem em sessão confirmada.
+      const { count } = await tx.atividadeSessaoExecucao.updateMany({
+        where: { id: sessaoId, confirmada: false, excluidaEm: null, inicio: sessao.inicio, fim: fimAtual },
+        data: { inicio: primeiro.inicio, fim: primeiro.fim, observacao },
+      });
+      if (count === 0) return null;
+      const criadas: number[] = [];
+      for (const trecho of demais) {
+        const nova = await tx.atividadeSessaoExecucao.create({
+          data: {
+            atividadeId: sessao.atividadeId,
+            colunaId: sessao.colunaId,
+            origem: sessao.origem,
+            inicio: trecho.inicio,
+            fim: trecho.fim,
+            observacao,
+          },
+        });
+        criadas.push(nova.id);
+      }
+      await tx.atividadeHistoricoMovimentacao.create({
+        data: { atividadeId: sessao.atividadeId, tipo: "apontamento_alterado", descricao: fato.slice(0, 300), userId: ctx.user.id },
+      });
+      await criarEventoAuditoria(
+        {
+          origem: "tela",
+          usuarioId: ctx.user.id,
+          codemp: atividade.codemp,
+          codpro: atividade.codpro,
+          entidadeTipo: ENTIDADES_AUDITORIA.ATIVIDADE,
+          entidadeId: entidadeIdAtividade(sessao.atividadeId),
+          entidadeRotulo: `Atividade — Proposta ${atividade.codpro}`,
+          eventoTipo: EVENTOS_AUDITORIA.APONTAMENTO_SESSAO_ALTERADA,
+          alteracoes: {
+            ...(horarioMudou ? { horario: { de, para, rotulo: "Data e horário" } } : {}),
+            ...(descricaoMudou ? { descricao: { de: sessao.observacao, para: descricaoInformada, rotulo: "Descrição" } } : {}),
+          },
+          metadata: { sessaoId, pendente: true, dividida: dividir, sessoesCriadas: criadas, codforDoConsultor: atividade.codfor },
+          correlationId: req.correlationId!,
+        },
+        tx
+      );
+      return criadas;
+    });
+    if (sessoesCriadas == null) {
+      res.status(409).json({ error: "A sessão mudou enquanto você editava — recarregue a tela." });
+      return;
+    }
+
+    res.json({ ok: true, alterado: true, sessoesCriadas });
+  } catch (error) {
+    handleError(res, error, "manter-sessao-pendente");
   }
 });
 

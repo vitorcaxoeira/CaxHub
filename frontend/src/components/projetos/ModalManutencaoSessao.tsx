@@ -11,6 +11,8 @@ export interface DadosManutencaoSessao {
   /** HH:MM */
   fim: string;
   descricao: string;
+  /** Só na sessão pendente que atravessa a meia-noite: o servidor divide o horário gravado (data e horas acima são ignoradas). */
+  dividirNaMeiaNoite?: boolean;
 }
 
 interface ModalManutencaoSessaoProps {
@@ -28,6 +30,10 @@ interface ModalManutencaoSessaoProps {
   descricaoAtividade?: string | null;
   interna?: boolean;
   itemDescricao?: string | null;
+  /** A sessão atravessa a meia-noite: oferece dividir, mostrando como cada trecho vai ficar. */
+  divisao?: { partes: string[] } | null;
+  /** `false` na sessão pendente: a descrição só é conferida se for alterada (quem a exige é a confirmação). */
+  descricaoObrigatoria?: boolean;
   salvando: boolean;
   erro: string | null;
   onSalvar: (dados: DadosManutencaoSessao) => void;
@@ -37,9 +43,9 @@ interface ModalManutencaoSessaoProps {
 const classeCampo =
   "rounded-md border border-border bg-surface px-2 py-1 text-[13px] text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-surface-2";
 
-// Manutenção dos dados de uma sessão já confirmada (Meus Apontamentos › RATs › Sessão). Os 4 campos são exatamente os
-// que viajam no apontamento da RAT e no Senior (data, início, fim, descrição). Quem decide se pode salvar é o servidor — a
-// tela só reflete (`somenteLeitura`). Esc/clique fora ficam desligados na edição para não perder o que foi digitado.
+// Manutenção dos dados de uma sessão (Meus Apontamentos): a já confirmada (RATs › Sessão) e a pendente de confirmação. Os 4
+// campos são exatamente os que viajam no apontamento da RAT e no Senior (data, início, fim, descrição). Quem decide se pode
+// salvar é o servidor — a tela só reflete (`somenteLeitura`). Esc/clique fora ficam desligados na edição para não perder o que foi digitado.
 export function ModalManutencaoSessao({
   titulo,
   contexto,
@@ -54,31 +60,38 @@ export function ModalManutencaoSessao({
   descricaoAtividade,
   itemDescricao,
   interna = false,
+  divisao,
+  descricaoObrigatoria = true,
 }: ModalManutencaoSessaoProps) {
   const [dados, setDados] = useState(() =>
     somenteLeitura
       ? inicial
       : { ...inicial, descricao: textoInicialDaDescricao(inicial.descricao, [descricaoAtividade, itemDescricao], interna) }
   );
+  // Como o campo abriu: sem descrição obrigatória, o texto intocado não é regravado.
+  const [descricaoAoAbrir] = useState(dados.descricao);
+  const [dividir, setDividir] = useState(Boolean(divisao));
+  const dividindo = Boolean(divisao) && dividir;
   const [erroLocal, setErroLocal] = useState<string | null>(null);
   const atualizar = (parcial: Partial<DadosManutencaoSessao>) => setDados((d) => ({ ...d, ...parcial }));
 
   function salvar() {
-    if (!dados.data || !dados.inicio || !dados.fim) {
+    if (!dividindo && (!dados.data || !dados.inicio || !dados.fim)) {
       setErroLocal("Informe a data, a hora inicial e a hora final.");
       return;
     }
-    if (dados.fim <= dados.inicio) {
+    if (!dividindo && dados.fim <= dados.inicio) {
       setErroLocal("A hora final precisa ser depois da inicial.");
       return;
     }
-    const erroDescricao = erroDeDescricao(dados.descricao, [descricaoAtividade, itemDescricao], interna);
+    const manterDescricao = !descricaoObrigatoria && (!dados.descricao.trim() || dados.descricao === descricaoAoAbrir);
+    const erroDescricao = manterDescricao ? null : erroDeDescricao(dados.descricao, [descricaoAtividade, itemDescricao], interna);
     if (erroDescricao) {
       setErroLocal(erroDescricao);
       return;
     }
     setErroLocal(null);
-    onSalvar({ ...dados, descricao: dados.descricao.trim() });
+    onSalvar({ ...dados, descricao: manterDescricao ? "" : dados.descricao.trim(), dividirNaMeiaNoite: dividindo });
   }
 
   const mensagemErro = erroLocal ?? erro;
@@ -110,6 +123,29 @@ export function ModalManutencaoSessao({
           </p>
         )}
 
+        {!somenteLeitura && divisao && (
+          <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-2 text-[12.5px] text-warning">
+            <p>Esta sessão atravessa a meia-noite, e o Senior aceita um dia por apontamento.</p>
+            <label className="flex items-center gap-2 font-medium text-foreground">
+              <input type="checkbox" checked={dividir} onChange={(e) => setDividir(e.target.checked)} disabled={salvando} />
+              Dividir na meia-noite
+            </label>
+            {dividir && (
+              <>
+                <ul className="font-mono text-[12px] text-foreground">
+                  {divisao.partes.map((parte) => (
+                    <li key={parte}>{parte}</li>
+                  ))}
+                </ul>
+                <p>
+                  {divisao.partes.length > 1 ? "Cada trecho vira uma sessão pendente, a confirmar. " : ""}O dia que vira termina às 23:59: o
+                  Senior não aceita 24:00.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="ms-data" className="text-[12px] text-muted">
             Data
@@ -119,7 +155,7 @@ export function ModalManutencaoSessao({
             type="date"
             value={dados.data}
             onChange={(e) => atualizar({ data: e.target.value })}
-            disabled={somenteLeitura || salvando}
+            disabled={somenteLeitura || salvando || dividindo}
             className={classeCampo}
           />
           <label htmlFor="ms-ini" className="text-[12px] text-muted">
@@ -130,7 +166,7 @@ export function ModalManutencaoSessao({
             type="time"
             value={dados.inicio}
             onChange={(e) => atualizar({ inicio: e.target.value })}
-            disabled={somenteLeitura || salvando}
+            disabled={somenteLeitura || salvando || dividindo}
             className={classeCampo}
           />
           <label htmlFor="ms-fim" className="text-[12px] text-muted">
@@ -141,7 +177,7 @@ export function ModalManutencaoSessao({
             type="time"
             value={dados.fim}
             onChange={(e) => atualizar({ fim: e.target.value })}
-            disabled={somenteLeitura || salvando}
+            disabled={somenteLeitura || salvando || dividindo}
             className={classeCampo}
           />
         </div>
@@ -186,7 +222,7 @@ export function ModalManutencaoSessao({
               disabled={salvando}
               className="rounded-md bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
-              {salvando ? "Salvando..." : registradoNoSenior ? "Salvar e enviar ao Senior" : "Salvar"}
+              {salvando ? "Salvando..." : registradoNoSenior ? "Salvar e enviar ao Senior" : dividindo ? "Dividir e salvar" : "Salvar"}
             </button>
           )}
         </div>

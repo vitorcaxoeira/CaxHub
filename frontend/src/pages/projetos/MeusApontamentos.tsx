@@ -81,6 +81,8 @@ interface SessaoPendente {
   // Exclusão também libera pro admin sobre sessão de qualquer consultor — diferente de
   // pedir ajuste, que continua "só o dono" (ver souDono acima).
   podeExcluir: boolean;
+  // Admin ou gestor do consultor (nunca na própria): o ID vira link para a manutenção da sessão.
+  podeManterSessao: boolean;
   ajustePendente: AjustePendente | null;
   // Previsão de "vai dar erro ao confirmar" (ver GET /sessoes-pendentes) — as duas causas
   // que hoje só o clique em "Confirmar" descobre: status de sincronização da alocação por
@@ -273,6 +275,39 @@ const dateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
 
 function formatHorario(inicioIso: string, fimIso: string): string {
   return `${horaCurtaFormatter.format(new Date(inicioIso))}–${horaCurtaFormatter.format(new Date(fimIso))}`;
+}
+
+// Como a sessão que atravessa a meia-noite fica depois de dividida, um trecho por dia. Só prévia: quem divide é o servidor
+// (dividirNaMeiaNoite, backend/src/domain/manutencaoSessao.ts). `null` = começa e termina no mesmo dia.
+function trechosPorDia(inicioIso: string, fimIso: string): string[] | null {
+  const fim = new Date(fimIso);
+  let atual = new Date(inicioIso);
+  if (atual.toDateString() === fim.toDateString()) return null;
+  const trechos: { de: Date; ate: Date }[] = [];
+  while (atual.toDateString() !== fim.toDateString() && atual < fim) {
+    const ate = new Date(atual);
+    ate.setHours(23, 59, 0, 0);
+    trechos.push({ de: atual, ate });
+    atual = new Date(ate);
+    atual.setHours(24, 0, 0, 0);
+  }
+  trechos.push({ de: atual, ate: fim });
+  const minutoDoDia = (d: Date) => d.getHours() * 60 + d.getMinutes();
+  return trechos
+    .filter((t) => minutoDoDia(t.ate) > minutoDoDia(t.de))
+    .map(
+      (t) =>
+        `${dataCurtaFormatter.format(t.de)} ${formatHorario(t.de.toISOString(), t.ate.toISOString())} (${formatMinutos(
+          Math.round((t.ate.getTime() - t.de.getTime()) / 60000)
+        )})`
+    );
+}
+
+// Instante ISO -> valores dos campos <input type="date"> e <input type="time">, na hora local do navegador.
+function camposDeDataHora(iso: string): { data: string; hora: string } {
+  const d = new Date(iso);
+  const dois = (n: number) => String(n).padStart(2, "0");
+  return { data: `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`, hora: `${dois(d.getHours())}:${dois(d.getMinutes())}` };
 }
 
 function formatMinutos(minutos: number): string {
@@ -1080,6 +1115,8 @@ export function MeusApontamentos() {
   } | null>(null);
   // Sessão aberta na manutenção (admin edita, os demais leem). Guarda a RAT junto: o contexto do cabeçalho e o recarregamento vêm dela.
   const [mantendoSessao, setMantendoSessao] = useState<{ item: RatItemRow; rat: RatRow } | null>(null);
+  // A mesma manutenção, sobre uma sessão ainda não confirmada (admin ou gestor do consultor). Divide salvando/erro com a de cima.
+  const [mantendoPendente, setMantendoPendente] = useState<SessaoPendente | null>(null);
   const [salvandoSessao, setSalvandoSessao] = useState(false);
   const [erroSessao, setErroSessao] = useState<string | null>(null);
   // Item com "falha no envio" cujo erro completo está sendo visualizado — mesmo modal (só
@@ -1545,6 +1582,36 @@ export function MeusApontamentos() {
     }
   }
 
+  async function salvarManutencaoPendente(dados: DadosManutencaoSessao) {
+    if (!mantendoPendente) return;
+    const { id } = mantendoPendente;
+    setSalvandoSessao(true);
+    setErroSessao(null);
+    try {
+      await axios.patch(
+        `/api/apontamentos/${id}/sessao-pendente`,
+        dados.dividirNaMeiaNoite
+          ? { dividirNaMeiaNoite: true, descricao: dados.descricao }
+          : {
+              inicio: new Date(`${dados.data}T${dados.inicio}`).toISOString(),
+              fim: new Date(`${dados.data}T${dados.fim}`).toISOString(),
+              descricao: dados.descricao,
+            }
+      );
+      setMantendoPendente(null);
+      // O texto digitado antes nesta tela não pode encobrir o que o servidor gravou.
+      setDescricoes((atual) => {
+        const { [id]: _remove, ...resto } = atual;
+        return resto;
+      });
+      carregar();
+    } catch (err: any) {
+      setErroSessao(err.response?.data?.error ?? "Falha ao salvar a sessão");
+    } finally {
+      setSalvandoSessao(false);
+    }
+  }
+
   async function sincronizarErp(rat: RatRow) {
     setSincronizando(rat.id);
     setAvisoSincPorRat((a) => {
@@ -1925,6 +1992,23 @@ export function MeusApontamentos() {
     return undefined;
   }
 
+  // O ID da sessão pendente é link para quem pode mantê-la (mesmo padrão da coluna Sessão das RATs).
+  function idDaSessaoPendente(s: SessaoPendente) {
+    if (!s.podeManterSessao) return s.id;
+    return (
+      <button
+        onClick={() => {
+          setErroSessao(null);
+          setMantendoPendente(s);
+        }}
+        className="text-primary hover:underline"
+        title="Manter os dados da sessão"
+      >
+        {s.id}
+      </button>
+    );
+  }
+
   // Linha de uma sessão pendente na lista plana (consultor comum, sem acordeon) — mesmas
   // colunas responsivas do <thead> de fora.
   function renderLinhaSessao(s: SessaoPendente) {
@@ -1935,7 +2019,7 @@ export function MeusApontamentos() {
         key={s.id}
         className={`border-t border-border/60 ${s.ajustePendente ? "border-l-2 border-l-warning bg-warning/5" : ""}`}
       >
-        <td className="hidden px-2.5 py-3.5 font-mono text-sm text-muted sm:table-cell">{s.id}</td>
+        <td className="hidden px-2.5 py-3.5 font-mono text-sm text-muted sm:table-cell">{idDaSessaoPendente(s)}</td>
         <td className="px-2.5 py-3.5 text-sm font-semibold text-foreground">{s.codpro}</td>
         {/* O próprio id abre a atividade — mesmo padrão da tabela de itens de RAT logo abaixo. */}
         <td className="hidden px-2.5 py-3.5 font-mono text-sm text-muted sm:table-cell">
@@ -2055,7 +2139,7 @@ export function MeusApontamentos() {
   function renderLinhaSessaoAgrupada(s: SessaoPendente) {
     return (
       <tr key={s.id} className={`border-t border-border/40 ${s.ajustePendente ? "border-l-2 border-l-warning bg-warning/5" : ""}`}>
-        <td className="py-1.5 pr-3 font-mono text-[12.5px] text-muted">{s.id}</td>
+        <td className="py-1.5 pr-3 font-mono text-[12.5px] text-muted">{idDaSessaoPendente(s)}</td>
         <td className="py-1.5 pr-3 text-[12.5px] font-semibold text-foreground">{s.codpro}</td>
         <td className="py-1.5 pr-3 font-mono text-[12.5px] text-muted">
           <button
@@ -2639,6 +2723,44 @@ export function MeusApontamentos() {
           onFechar={() => setMantendoSessao(null)}
         />
       )}
+
+      {/* Manutenção de sessão pendente (ID na lista de pendentes): admin ou gestor do consultor. */}
+      {mantendoPendente &&
+        (() => {
+          const s = mantendoPendente;
+          const inicio = camposDeDataHora(s.inicio);
+          const partes = trechosPorDia(s.inicio, s.fim);
+          return (
+            <ModalManutencaoSessao
+              titulo={`Sessão ${s.id}`}
+              contexto={[
+                `Consultor: ${s.consultorNome ?? "—"}`,
+                `Proposta ${s.codpro} · ${s.cliente ?? "—"}`,
+                `Pendente de confirmação: ${dataCurtaFormatter.format(new Date(s.inicio))} ${formatHorario(s.inicio, s.fim)}${
+                  partes ? ` (termina em ${dataCurtaFormatter.format(new Date(s.fim))})` : ""
+                }`,
+                `Item: ${rotuloItem(s)}`,
+              ]}
+              inicial={{
+                data: inicio.data,
+                inicio: inicio.hora,
+                fim: camposDeDataHora(s.fim).hora,
+                descricao: descricoes[s.id] ?? s.observacao ?? "",
+              }}
+              divisao={partes ? { partes } : null}
+              descricaoObrigatoria={false}
+              descricaoAtividade={s.descricaoAtividade}
+              interna={s.interna === true}
+              itemDescricao={s.itemDescricao}
+              somenteLeitura={false}
+              registradoNoSenior={false}
+              salvando={salvandoSessao}
+              erro={erroSessao}
+              onSalvar={salvarManutencaoPendente}
+              onFechar={() => setMantendoPendente(null)}
+            />
+          );
+        })()}
 
       {/* Erro completo de "falha no envio" — mesmo modal da observação, só leitura, só
           trocando o título e o texto mostrado (o erro do Senior, não a observação do item). */}
