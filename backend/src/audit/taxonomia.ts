@@ -115,6 +115,7 @@ export const EVENTOS_AUDITORIA = {
   APONTAMENTO_EXCLUIDO: "APONTAMENTO_EXCLUIDO",
   // Manutenção, pelo admin, de uma sessão já confirmada (data, horário, descrição) com a RAT Digitada. O envio
   // ao Senior (tipEve A) é registrado à parte por ATIVIDADE_ENVIADA_SENIOR. Ver PATCH /apontamentos/:id/sessao.
+  // Também a manutenção de sessão PENDENTE, por admin ou gestor, com ou sem divisão na meia-noite (PATCH /apontamentos/:id/sessao-pendente).
   APONTAMENTO_SESSAO_ALTERADA: "APONTAMENTO_SESSAO_ALTERADA",
   // Descrição incluída ou alterada por quem NÃO executou o apontamento (gestor/admin), em Meus Apontamentos. Ver PATCH /apontamentos/:id.
   APONTAMENTO_DESCRICAO_ALTERADA: "APONTAMENTO_DESCRICAO_ALTERADA",
