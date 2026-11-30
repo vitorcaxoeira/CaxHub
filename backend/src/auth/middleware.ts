@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { verifyToken, talvezRenovar, TokenPayload } from "./jwt";
-import { usuarioInativo } from "./statusUsuario";
+import { motivoDoBloqueio } from "./statusUsuario";
+import { MENSAGEM_ACESSO_DESABILITADO } from "../domain/acessoConsultor";
 
 export interface AuthenticatedRequest extends Request {
   // Sempre Required (iat/exp inclusos) na prática — vem só de verifyToken, que já devolve assim.
@@ -30,11 +31,12 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     return;
   }
 
-  // Usuário inativado por um admin perde o acesso na hora, mesmo com token ainda válido. 401 (não
+  // Usuário inativado por um admin, ou consultor desabilitado no ERP, perde o acesso mesmo com token ainda válido. 401 (não
   // 403) de propósito: o interceptor do frontend (AuthContext.tsx) só desloga em 401.
   try {
-    if (await usuarioInativo(req.user.userId)) {
-      res.status(401).json({ error: "Usuário inativo — procure um administrador" });
+    const motivo = await motivoDoBloqueio(req.user.userId);
+    if (motivo) {
+      res.status(401).json({ error: motivo === "inativo" ? "Usuário inativo — procure um administrador" : MENSAGEM_ACESSO_DESABILITADO });
       return;
     }
   } catch (error) {

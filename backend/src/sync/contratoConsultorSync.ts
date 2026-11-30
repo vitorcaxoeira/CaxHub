@@ -117,7 +117,7 @@ export async function runContratoConsultorSync(): Promise<void> {
   }
 }
 
-// Cadastro/contrato muda raramente — roda 1x por dia às 3h20 (logo após consultores-sync, às 3h).
+// Cadastro/contrato muda raramente — roda 1x por dia às 3h20 (consultores-sync roda a cada 15 min, ver consultorSync.ts).
 export function scheduleContratoConsultorSync(): void {
   cron.schedule(CRON_EXPR, runContratoConsultorSync);
 }

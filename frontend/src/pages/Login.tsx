@@ -21,8 +21,10 @@ export function Login() {
       login(data.token, data.user);
       // No CaxHub Desktop a janela é só a flutuante: o sistema completo abre no navegador. Fora dele, o destino depende do papel (conta de TV vai ao painel).
       navigate(estaNoApp() ? "/flutuante" : destinoInicial(data.user?.role));
-    } catch {
-      setError("Credenciais inválidas");
+    } catch (err: any) {
+      // 403 = a senha não é o problema (inativo, convite pendente, acesso desabilitado no ERP): mostra o motivo do servidor.
+      const motivo = err.response?.status === 403 ? err.response.data?.error : null;
+      setError(motivo ?? "Credenciais inválidas");
     }
   }
 

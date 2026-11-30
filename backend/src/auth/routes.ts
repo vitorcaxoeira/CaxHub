@@ -3,6 +3,9 @@ import bcrypt from "bcrypt";
 import { prisma } from "../db/prisma";
 import { signToken } from "./jwt";
 import { AuthenticatedRequest, requireAuth } from "./middleware";
+import { consultorDesabilitadoNoLogin } from "./acessoConsultor";
+import { invalidarStatusUsuario } from "./statusUsuario";
+import { MENSAGEM_ACESSO_DESABILITADO } from "../domain/acessoConsultor";
 import { preferenciasPublicas } from "../domain/preferenciasTela";
 
 export const authRouter = Router();
@@ -56,6 +59,15 @@ authRouter.post("/login", async (req, res) => {
     return;
   }
 
+  // Só depois da senha: quem não a tem não descobre a situação da conta no ERP, nem faz o CaxHub consultá-lo.
+  if (await consultorDesabilitadoNoLogin(user.email)) {
+    invalidarStatusUsuario(user.id);
+    res.status(403).json({ error: MENSAGEM_ACESSO_DESABILITADO });
+    return;
+  }
+  // O cache de 30 s pode ainda dizer "bloqueado" para quem acabou de ser reabilitado no ERP.
+  invalidarStatusUsuario(user.id);
+
   const token = signToken({ userId: user.id, role: user.role.name });
   res.json({ token, user: toPublicUser(user) });
 });
@@ -87,6 +99,12 @@ authRouter.post("/convite/:token/aceitar", async (req, res) => {
     res.status(404).json({ error: "Convite inválido ou expirado" });
     return;
   }
+
+  if (await consultorDesabilitadoNoLogin(user.email)) {
+    res.status(403).json({ error: MENSAGEM_ACESSO_DESABILITADO });
+    return;
+  }
+  invalidarStatusUsuario(user.id);
 
   const passwordHash = await bcrypt.hash(password, 10);
   const atualizado = await prisma.user.update({

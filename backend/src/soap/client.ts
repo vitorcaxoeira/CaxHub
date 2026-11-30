@@ -63,6 +63,8 @@ export interface RunSqlOptions {
   offSet?: number;
   /** Sistema Senior que recebe a consulta; omitido = ERP (comportamento de sempre). */
   sistema?: SistemaSenior;
+  /** Prazo da chamada em ms; omitido = 20 s. Quem tem alguém esperando na tela (login) pede menos. */
+  timeoutMs?: number;
 }
 
 /**
@@ -103,7 +105,7 @@ export async function runSqlViaSoap(query: string, options: RunSqlOptions = {}):
         "Content-Type": "text/xml; charset=utf-8",
         SOAPAction: '""',
       },
-      timeout: 20000,
+      timeout: options.timeoutMs ?? 20000,
     })
     .catch((erro) => {
       throw new Error(mensagemDeFalhaSoap(erro, "getData"));
