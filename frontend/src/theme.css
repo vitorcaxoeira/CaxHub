@@ -88,6 +88,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* iPhone: focar um campo com fonte menor que 16px faz o navegador dar zoom, e a página continua
+   ampliada mesmo navegando pelo app (parece layout quebrado). Vale pra todas as telas em largura de
+   celular. Fica fora de @layer de propósito, pra vencer o `text-sm`/`text-[13px]` dos campos. Não
+   usar `maximum-scale=1` no viewport: tiraria o zoom com os dedos. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 /* O ícone que abre o calendário/relógio dos inputs nativos é preto por padrão e some no fundo
    escuro. Só o ícone é invertido (não `color-scheme: dark`, que mexeria também em scrollbars e
    demais controles nativos do app inteiro). */

@@ -373,6 +373,21 @@ export function larguraColunaHorasPx(larguraHoras: number, minimo: number): numb
   return Math.max(minimo, (larguraHoras + 4) * 8);
 }
 
+// Tudo que a linha da árvore ocupa FORA da coluna Estrutura: as 4 colunas de horas, as fixas
+// que quem chama informa (Depto./Resp., os dois bloqueios e o "⋯"), os espaços entre elas e a
+// margem direita. No celular a árvore rola na horizontal, e é essa soma (mais o mínimo da
+// Estrutura) que define a largura dela — sem isso as colunas espremeriam o nome até sumir.
+// `espacoPx`/`margemDireitaPx` correspondem às classes de CLASSES_ESPACAMENTO_LINHA, e a folga
+// cobre as bordas das caixas de acordeão aninhadas, que comem alguns pixels por nível.
+export function larguraColunasFixasArvorePx(larguraHoras: number, outrasColunasPx: number[]): number {
+  const espacoPx = 6;
+  const margemDireitaPx = 8;
+  const folgaBordasPx = 12;
+  const colunas = [...Object.values(COLUNA_HORAS_MIN_PX).map((minimo) => larguraColunaHorasPx(larguraHoras, minimo)), ...outrasColunasPx];
+  // Há um espaço antes de cada coluna, inclusive entre a Estrutura e a primeira delas.
+  return colunas.reduce((soma, largura) => soma + largura + espacoPx, margemDireitaPx + folgaBordasPx);
+}
+
 // Orçado = horas contratadas do item da proposta (PropostaItem.qtdhor, que chega no nó
 // como `horasPrevistas`). Sobe na hierarquia: pasta raiz mostra a soma dos itens que
 // agrupa.
