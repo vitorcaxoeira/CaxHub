@@ -665,9 +665,9 @@ dashboardRouter.get("/produtividade", requireAuth, async (req: AuthenticatedRequ
       return;
     }
 
-    const valorHora = (await valorHoraVigente(alvo.codemp, alvo.codfor))?.vlrhor ?? null;
+    const contrato = await valorHoraVigente(alvo.codemp, alvo.codfor);
     const meses = [];
-    for (const { ano, mes } of periodo.combos) meses.push(await produtividadeDoMes(alvo.codemp, alvo.codfor, ano, mes, valorHora));
+    for (const { ano, mes } of periodo.combos) meses.push(await produtividadeDoMes(alvo.codemp, alvo.codfor, ano, mes, contrato));
 
     res.json({ consultor: { codfor: alvo.codfor, nome: alvo.nomcom ?? alvo.nomfor ?? `Fornecedor ${alvo.codfor}` }, meses });
   } catch (error) {

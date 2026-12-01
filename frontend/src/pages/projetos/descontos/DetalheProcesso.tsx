@@ -29,6 +29,7 @@ const ROTULO_EVENTO: Record<string, string> = {
   DESCONTO_PARCELA_DESCONTADA: "Parcela descontada",
   DESCONTO_PARCELA_PARCIAL: "Parcela descontada em parte",
   DESCONTO_PARCELA_TRANSPORTADA: "Parcela transportada",
+  DESCONTO_PARCELA_REABERTA: "Parcela reaberta (fechamento refeito)",
 };
 
 function valorDoHistorico(v: unknown): string {

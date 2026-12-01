@@ -48,6 +48,8 @@ export interface MesProdutividade {
     valorFerias?: number;
     /** Bonificação fechada na competência de processos que compõem a nota (já somada em valorNota). */
     valorBonificacao?: number;
+    /** Contrato de valor fixo: o fixo mensal entra em valorNota no lugar das horas trabalhadas. Null no contrato por hora. */
+    contratoFixo?: { qtd: number; valorMensal: number } | null;
     valorNota: number | null;
   };
 }
