@@ -64,6 +64,14 @@ export const LARGURA_COLUNA_BLOQ_APTO_PX = 84;
 // classes — com gap/padding diferentes dos da linha, o rótulo de cada coluna descolava do valor
 // (2px por coluna, acumulando da direita pra esquerda, até ~18px em Depto./Resp.).
 export const CLASSES_ESPACAMENTO_LINHA = "gap-1.5 pr-2";
+export const LARGURA_COLUNA_MENU_PX = 24; // w-6, a coluna do "⋯"
+// Abaixo de `lg` a árvore rola na horizontal com a Estrutura parada à esquerda e o "⋯" à direita
+// (é por ele que se chega a "Alocar consultores…"). `bg-inherit` repete o fundo da linha, que por
+// isso precisa ser OPACO nessa largura (ver classeFundoEBordaEsquerda), senão as colunas apareceriam
+// por baixo da célula parada. De `lg` pra cima nada disso vale e a linha fica como sempre foi.
+export const CLASSES_CONGELADA_ESQUERDA = "max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:self-stretch max-lg:bg-inherit";
+export const CLASSES_CONGELADA_DIREITA =
+  "max-lg:sticky max-lg:right-0 max-lg:z-10 max-lg:flex max-lg:items-center max-lg:self-stretch max-lg:bg-inherit";
 
 export function IconeStatusAtividade({ status }: { status: StatusNo }) {
   return (
@@ -276,11 +284,18 @@ export function LinhaNo({
   // só na esquerda); 3) fallback de sempre.
   let classeFundoEBordaEsquerda: string;
   if (alerta === "estouro_realizado") {
-    classeFundoEBordaEsquerda = "border-l-[3px] border-l-destructive bg-destructive/10";
+    classeFundoEBordaEsquerda =
+      "border-l-[3px] border-l-destructive bg-destructive/10 max-lg:bg-[color-mix(in_srgb,var(--destructive)_10%,var(--surface))]";
   } else if (alerta === "real_acima_previsto") {
-    classeFundoEBordaEsquerda = "border-l-[3px] border-l-warning bg-warning/10";
+    classeFundoEBordaEsquerda =
+      "border-l-[3px] border-l-warning bg-warning/10 max-lg:bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))]";
   } else {
-    const fundo = no.tipo === "pasta" ? (caixaAbreAqui ? "bg-primary/5" : "bg-surface-2") : "bg-surface hover:bg-surface-2";
+    const fundo =
+      no.tipo === "pasta"
+        ? caixaAbreAqui
+          ? "bg-primary/5 max-lg:bg-[color-mix(in_srgb,var(--primary)_5%,var(--surface))]"
+          : "bg-surface-2"
+        : "bg-surface hover:bg-surface-2";
     const bordaEsquerda = caixaAbreAqui
       ? "border-l border-primary"
       : no.tipo === "item"
@@ -322,7 +337,7 @@ export function LinhaNo({
             empurrava tudo pra direita e o departamento aparecia num x diferente a cada
             nível. Agora a indentação é consumida aqui e as colunas seguintes não sentem. */}
         <div
-          className="flex min-w-0 flex-1 items-center gap-1.5"
+          className={`flex min-w-0 flex-1 items-center gap-1.5 ${CLASSES_CONGELADA_ESQUERDA}`}
           style={{ paddingLeft: paddingEsquerda }}
         >
           <button
@@ -366,7 +381,9 @@ export function LinhaNo({
                   estrutura, que é a única flexível da linha. Quem garante que ela não
                   empurra ninguém é o `truncate` com `min-w-0`. */}
               <span
-                className={`min-w-0 flex-1 truncate text-sm ${
+                // Na coluna estreita do celular o nome quebra em até 2 linhas: numa só, "Implantação
+                // Controladoria" e "Implantação Custos" viravam o mesmo "Implantação C…".
+                className={`min-w-0 flex-1 truncate text-sm max-lg:line-clamp-2 max-lg:whitespace-normal max-lg:break-words max-lg:leading-tight ${
                   no.tipo === "item" ? "font-medium text-foreground" : "text-foreground"
                 }`}
                 title={no.nome}
@@ -419,7 +436,7 @@ export function LinhaNo({
                 mesmo tempo sem relação causal entre eles. */}
             {no.tipo === "atividade" && no.integracaoErpLabel != null && (
               <span
-                className={`hidden h-4 w-4 flex-none items-center justify-center rounded-full sm:inline-flex ${
+                className={`inline-flex h-4 w-4 flex-none items-center justify-center rounded-full ${
                   toneBadge[no.integracaoErpTone ?? "neutral"]
                 }`}
                 title={tituloIntegracaoErp}
@@ -443,7 +460,7 @@ export function LinhaNo({
             mesmo x — antes o responsável vivia dentro da coluna flexível, encostado à
             direita da descrição, e por isso a borda esquerda dele variava com o tamanho de
             cada nome. */}
-        <div className="hidden flex-none sm:block" style={{ width: LARGURA_COLUNA_RESP_PX }}>
+        <div className="flex-none" style={{ width: LARGURA_COLUNA_RESP_PX }}>
           {no.tipo === "item" && no.depexeLabel && (
             <span
               className="block truncate rounded bg-surface-2 px-1.5 py-0.5 text-center font-mono text-[9.5px] font-medium text-muted"
@@ -478,7 +495,7 @@ export function LinhaNo({
             tem é distribuição, e isso já vive na coluna Alocado. Pasta abaixo de um item
             também fica, porque somaria zero e "000:00" ali sugeriria contrato zerado. */}
         <div
-          className="hidden flex-none text-right font-mono text-[12px] tabular-nums text-muted md:block"
+          className="flex-none text-right font-mono text-[12px] tabular-nums text-muted"
           style={{ width: larguraOrcado }}
           title="Orçado"
         >
@@ -486,7 +503,7 @@ export function LinhaNo({
         </div>
 
         <div
-          className={`hidden flex-none text-right font-mono text-[12px] tabular-nums md:block ${
+          className={`flex-none text-right font-mono text-[12px] tabular-nums ${
             agregado.horasRealizadas > agregado.horasPrevistas ? "text-warning" : "text-primary"
           }`}
           style={{ width: larguraRealizado }}
@@ -496,7 +513,7 @@ export function LinhaNo({
         </div>
 
         <div
-          className="hidden flex-none text-right font-mono text-[12px] tabular-nums text-muted md:block"
+          className="flex-none text-right font-mono text-[12px] tabular-nums text-muted"
           style={{ width: larguraAlocado }}
           title={tituloAlocado(agregado.horasPrevistas, agregado.horasExcedentes, larguraHoras)}
         >
@@ -506,7 +523,7 @@ export function LinhaNo({
         {/* Blq. Excedente — checkbox por alocação, só quando há exatamente 1 (ver
             alocacaoUnica acima); nó com 0 ou >1 alocações fica em branco, mesma convenção
             de "vazio = não aplicável" das colunas numéricas. */}
-        <div className="hidden flex-none text-center md:block" style={{ width: LARGURA_COLUNA_BLOQ_EXCE_PX }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex-none text-center" style={{ width: LARGURA_COLUNA_BLOQ_EXCE_PX }} onClick={(e) => e.stopPropagation()}>
           {podeConfigurarInline && (
             <input
               type="checkbox"
@@ -525,7 +542,7 @@ export function LinhaNo({
             pode mexer NESTA alocação e ela não está com o excedente bloqueado
             (bloqueadoExcedenteEfetivo já resolvido no servidor, proposta+atividade). */}
         <div
-          className="hidden flex-none text-right font-mono text-[12px] tabular-nums text-warning md:block"
+          className="flex-none text-right font-mono text-[12px] tabular-nums text-warning"
           style={{ width: larguraExcedente }}
           title="Horas excedentes"
         >
@@ -576,7 +593,7 @@ export function LinhaNo({
         </div>
 
         {/* Bloq. Apto. — mesmo padrão do Blq. Excedente acima, logo depois do Excedente. */}
-        <div className="hidden flex-none text-center md:block" style={{ width: LARGURA_COLUNA_BLOQ_APTO_PX }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex-none text-center" style={{ width: LARGURA_COLUNA_BLOQ_APTO_PX }} onClick={(e) => e.stopPropagation()}>
           {podeConfigurarInline && (
             <input
               type="checkbox"
@@ -587,7 +604,7 @@ export function LinhaNo({
           )}
         </div>
 
-        <div className="w-6 flex-none" onClick={(e) => e.stopPropagation()}>
+        <div className={`w-6 flex-none ${CLASSES_CONGELADA_DIREITA}`} onClick={(e) => e.stopPropagation()}>
           {no.podeEditarItem && (
             <MenuAcoesNo
               no={no}

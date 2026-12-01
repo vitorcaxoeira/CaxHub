@@ -55,14 +55,16 @@ export function LinhaNovaAtividade({ pastaNome, profundidade, onCriar, abrirAuto
         className="flex min-h-7 w-full items-center gap-2 border-b border-border/50 py-1 pr-3 text-left text-[13px] text-muted hover:bg-surface-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         style={{ paddingLeft: paddingEsquerda }}
       >
-        ＋ Nova atividade em {pastaNome}…
+        {/* Com a árvore rolada na horizontal (abaixo de `lg`), o texto continua à vista. */}
+        <span className="max-lg:sticky max-lg:left-3">＋ Nova atividade em {pastaNome}…</span>
       </button>
     );
   }
 
   return (
     <div className="border-b border-border/50 py-1 pr-3" style={{ paddingLeft: paddingEsquerda }}>
-      <div className="flex items-center gap-2">
+      {/* Abaixo de `lg` a linha é mais larga que a tela: o campo fica preso à esquerda e cabe nela. */}
+      <div className="flex items-center gap-2 max-lg:sticky max-lg:left-3 max-lg:w-[min(24rem,calc(100vw-10rem))]">
         <input
           ref={inputRef}
           autoFocus

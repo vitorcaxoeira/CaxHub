@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { CSSProperties, useEffect, useMemo, useState } from "react";
 import { DndContext, DragEndEvent, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import {
   achatarArvore,
@@ -12,15 +12,19 @@ import {
   filtrarPreservandoAncestrais,
   COLUNA_HORAS_MIN_PX,
   larguraColunaHorasPx,
+  larguraColunasFixasArvorePx,
   OrcamentoItem,
   StatusNo,
 } from "../../lib/cronograma";
 import { ErroDatasForaDoPai, ImpactoDatas, NoCronogramaCompleto, PatchNo, NovoNo } from "../../hooks/useCronograma";
 import { BarraFerramentas, FiltrosCronograma } from "./BarraFerramentas";
 import {
+  CLASSES_CONGELADA_DIREITA,
+  CLASSES_CONGELADA_ESQUERDA,
   CLASSES_ESPACAMENTO_LINHA,
   LARGURA_COLUNA_BLOQ_APTO_PX,
   LARGURA_COLUNA_BLOQ_EXCE_PX,
+  LARGURA_COLUNA_MENU_PX,
   LARGURA_COLUNA_RESP_PX,
   LinhaNo,
 } from "./LinhaNo";
@@ -796,6 +800,13 @@ export function ArvoreCronograma({
     </div>
   ));
 
+  const larguraColunasFixas = larguraColunasFixasArvorePx(larguraHoras, [
+    LARGURA_COLUNA_RESP_PX,
+    LARGURA_COLUNA_BLOQ_EXCE_PX,
+    LARGURA_COLUNA_BLOQ_APTO_PX,
+    LARGURA_COLUNA_MENU_PX,
+  ]);
+
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
@@ -837,64 +848,76 @@ export function ArvoreCronograma({
             ))}
           </div>
         ) : (
-          <div>
-            {/* Cabeçalho com o MESMO espaçamento (gap/pr) e as MESMAS larguras da linha (LinhaNo.tsx):
-                qualquer diferença aqui desloca o rótulo de cada coluna em relação ao valor. */}
-            <div className={`flex items-center ${CLASSES_ESPACAMENTO_LINHA} border-b border-border bg-surface-2 py-2 pl-[14px]`}>
-              <span className="w-4 flex-none" />
-              <span className="flex-1 font-mono text-[11px] font-medium uppercase tracking-wider text-muted">Estrutura</span>
-              {/* Um rótulo pra vaga compartilhada: item mostra o departamento executor,
-                  atividade mostra o responsável. */}
-              <span
-                className="hidden flex-none font-mono text-[11px] font-medium uppercase tracking-wider text-muted sm:block"
-                style={{ width: LARGURA_COLUNA_RESP_PX }}
-              >
-                Depto. / Resp.
-              </span>
-              {(
-                [
-                  ["Orçado", COLUNA_HORAS_MIN_PX.orcado],
-                  ["Realizado", COLUNA_HORAS_MIN_PX.realizado],
-                  ["Alocado", COLUNA_HORAS_MIN_PX.alocado],
-                ] as const
-              ).map(([rotulo, minimo]) => (
-                <span
-                  key={rotulo}
-                  className="hidden flex-none text-right font-mono text-[11px] font-medium uppercase tracking-wider text-muted md:block"
-                  style={{ width: larguraColunaHorasPx(larguraHoras, minimo) }}
-                >
-                  {rotulo}
+          // Abaixo de `lg` é esta caixa que rola na horizontal (a barra de ferramentas e a página
+          // ficam paradas). De `lg` pra cima não há rolagem: a Estrutura absorve a largura, como sempre.
+          <div className="max-lg:overflow-x-auto max-lg:overscroll-x-contain">
+            {/* `--estrutura-min`: o que a coluna parada ocupa quando há rolagem. 200px deixa uma
+                janela de ~125px num celular de 390px pras demais colunas deslizarem. */}
+            <div
+              className="[--estrutura-min:200px] sm:[--estrutura-min:320px] max-lg:min-w-[calc(var(--estrutura-min)+var(--largura-colunas))]"
+              style={{ "--largura-colunas": `${larguraColunasFixas}px` } as CSSProperties}
+            >
+              {/* Cabeçalho com o MESMO espaçamento (gap/pr) e as MESMAS larguras da linha (LinhaNo.tsx):
+                  qualquer diferença aqui desloca o rótulo de cada coluna em relação ao valor. */}
+              <div className={`flex items-center ${CLASSES_ESPACAMENTO_LINHA} border-b border-border bg-surface-2 py-2`}>
+                <span className={`flex min-w-0 flex-1 items-center gap-1.5 pl-[14px] ${CLASSES_CONGELADA_ESQUERDA}`}>
+                  <span className="w-4 flex-none" />
+                  <span className="flex-1 font-mono text-[11px] font-medium uppercase tracking-wider text-muted">Estrutura</span>
                 </span>
-              ))}
-              {/* Bloq. Exce. / Hrs. Exce. / Bloq. Apto. — trio fixo, nesta ordem exata (ver
-                  LinhaNo: checkbox, valor/input, checkbox, todos operando na mesma alocação
-                  quando o nó tem exatamente 1). */}
-              <span
-                className="hidden flex-none text-center font-mono text-[11px] font-medium uppercase tracking-wider text-muted md:block"
-                style={{ width: LARGURA_COLUNA_BLOQ_EXCE_PX }}
-              >
-                Bloq. Exce.
-              </span>
-              <span
-                className="hidden flex-none text-right font-mono text-[11px] font-medium uppercase tracking-wider text-muted md:block"
-                style={{ width: larguraColunaHorasPx(larguraHoras, COLUNA_HORAS_MIN_PX.excedente) }}
-              >
-                Hrs. Exce.
-              </span>
-              <span
-                className="hidden flex-none text-center font-mono text-[11px] font-medium uppercase tracking-wider text-muted md:block"
-                style={{ width: LARGURA_COLUNA_BLOQ_APTO_PX }}
-              >
-                Bloq. Apto.
-              </span>
-              <span className="w-6 flex-none" />
-            </div>
+                {/* Um rótulo pra vaga compartilhada: item mostra o departamento executor,
+                    atividade mostra o responsável. */}
+                <span
+                  className="flex-none font-mono text-[11px] font-medium uppercase tracking-wider text-muted"
+                  style={{ width: LARGURA_COLUNA_RESP_PX }}
+                >
+                  Depto. / Resp.
+                </span>
+                {(
+                  [
+                    ["Orçado", COLUNA_HORAS_MIN_PX.orcado],
+                    ["Realizado", COLUNA_HORAS_MIN_PX.realizado],
+                    ["Alocado", COLUNA_HORAS_MIN_PX.alocado],
+                  ] as const
+                ).map(([rotulo, minimo]) => (
+                  <span
+                    key={rotulo}
+                    className="flex-none text-right font-mono text-[11px] font-medium uppercase tracking-wider text-muted"
+                    style={{ width: larguraColunaHorasPx(larguraHoras, minimo) }}
+                  >
+                    {rotulo}
+                  </span>
+                ))}
+                {/* Bloq. Exce. / Hrs. Exce. / Bloq. Apto. — trio fixo, nesta ordem exata (ver
+                    LinhaNo: checkbox, valor/input, checkbox, todos operando na mesma alocação
+                    quando o nó tem exatamente 1). */}
+                <span
+                  className="flex-none text-center font-mono text-[11px] font-medium uppercase tracking-wider text-muted"
+                  style={{ width: LARGURA_COLUNA_BLOQ_EXCE_PX }}
+                >
+                  Bloq. Exce.
+                </span>
+                <span
+                  className="flex-none text-right font-mono text-[11px] font-medium uppercase tracking-wider text-muted"
+                  style={{ width: larguraColunaHorasPx(larguraHoras, COLUNA_HORAS_MIN_PX.excedente) }}
+                >
+                  Hrs. Exce.
+                </span>
+                <span
+                  className="flex-none text-center font-mono text-[11px] font-medium uppercase tracking-wider text-muted"
+                  style={{ width: LARGURA_COLUNA_BLOQ_APTO_PX }}
+                >
+                  Bloq. Apto.
+                </span>
+                <span className={`w-6 flex-none ${CLASSES_CONGELADA_DIREITA}`} />
+              </div>
 
-            {linhas.length === 0 ? (
-              <p className="p-8 text-center text-sm text-muted">Nenhum resultado com os filtros atuais.</p>
-            ) : (
-              elementosComCaixas
-            )}
+              {linhas.length === 0 ? (
+                // Com rolagem, centralizar jogaria o aviso pra fora da tela.
+                <p className="p-8 text-center text-sm text-muted max-lg:text-left">Nenhum resultado com os filtros atuais.</p>
+              ) : (
+                elementosComCaixas
+              )}
+            </div>
           </div>
         )}
       </div>
