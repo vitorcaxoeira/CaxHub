@@ -111,12 +111,17 @@ function TabelaDoMes({ mes }: { mes: Mes }) {
 function Rodape({ mes }: { mes: Mes }) {
   const t = mes.totais;
   const temValor = t.valorHora != null;
+  // Valor fixo: a nota parte do fixo do mês, então as horas trabalhadas aparecem sem R$.
+  const fixo = temValor ? t.contratoFixo ?? null : null;
   return (
     <div className="mt-2 break-inside-avoid border-t-2 border-border pt-2">
       {temValor && (
         <p className="text-right text-[11px] text-muted">
-          Valor Mínimo Contrato: <span className="tabular-nums">1,00 X {reais(t.valorHora!)}</span>{" "}
-          <span className="ml-3 font-medium tabular-nums text-foreground">{reais(t.valorHora!)}</span>
+          {fixo ? "Valor Fixo do Contrato" : "Valor Mínimo Contrato"}:{" "}
+          <span className="tabular-nums">
+            {reais(fixo?.qtd ?? 1)} X {reais(t.valorHora!)}
+          </span>{" "}
+          <span className="ml-3 font-medium tabular-nums text-foreground">{reais(fixo?.valorMensal ?? t.valorHora!)}</span>
         </p>
       )}
       <div className="mt-1 flex flex-wrap items-stretch gap-x-6 gap-y-2">
@@ -128,9 +133,15 @@ function Rodape({ mes }: { mes: Mes }) {
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Trabalhadas</p>
           <p className="font-mono text-sm font-semibold tabular-nums text-foreground">
             {formatHorasCompacto(t.minutosTrabalhados, 3)}
-            {temValor && <span className="ml-2">R$ {reais(t.valorTrabalhadas!)}</span>}
+            {temValor && !fixo && <span className="ml-2">R$ {reais(t.valorTrabalhadas!)}</span>}
           </p>
         </div>
+        {fixo && (
+          <div title="Contrato de valor fixo: a nota parte do valor fixo do mês, independentemente das horas trabalhadas.">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Valor fixo</p>
+            <p className="font-mono text-sm font-semibold tabular-nums text-foreground">R$ {reais(fixo.valorMensal)}</p>
+          </div>
+        )}
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Deslocamento (50%)</p>
           <p className="font-mono text-sm font-semibold tabular-nums text-foreground">

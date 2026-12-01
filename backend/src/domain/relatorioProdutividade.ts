@@ -2,11 +2,15 @@ import { prisma } from "../db/prisma";
 import { feriasPagasNasCompetencias } from "./feriasNota";
 import { bonificacoesNasCompetencias } from "./bonificacaoNota";
 import { SITRAT_CANCELADO, sitratLabel } from "./ratDominio";
-import { FATOR_HORA_DESLOCAMENTO, deslocamentoNoPeriodo } from "./resumoConsultor";
+import { FATOR_HORA_DESLOCAMENTO, deslocamentoNoPeriodo, type ValorHoraConsultor } from "./resumoConsultor";
+import { totalDoContratoFixo, type ContratoFixo } from "./contratoFixo";
 
 // Relatório "Produtividade por Fornecedor" (FJPO910 do Senior) de um consultor num mês, impresso a partir da
 // Home. Conferido contra o PDF da Eli Venturi (set/2026, codfor 232): 105 itens = 164:14, deslocamento 01:30
 // (RAT 993562), valor-hora 105,39 → R$ 17.308,86 + R$ 79,04 = Valor Nota R$ 17.387,90.
+//
+// Contrato de VALOR FIXO (domain/contratoFixo.ts): as horas seguem listadas, mas a nota é o fixo do mês + deslocamento (+ férias e bonificação),
+// a mesma conta da Home. Esse Valor Nota também é a base do fechamento dos descontos.
 //
 // Entram todos os itens de RAT do mês, menos os de RAT cancelada e os excluídos no Senior (decisão do Vitor,
 // 05/10/2026): RAT ainda Digitada aparece, com a situação da linha visível, então o mês em aberto é uma prévia.
@@ -55,6 +59,8 @@ export interface TotaisProdutividade {
   valorFerias: number;
   /** Bonificação fechada na competência de processos que compõem a nota (Gestão de Bonificação); 0 quando não há. */
   valorBonificacao: number;
+  /** Contrato de VALOR FIXO: o fixo mensal entra na nota no lugar das horas trabalhadas (`valorTrabalhadas` fica só informativo). Null no contrato por hora. */
+  contratoFixo: ContratoFixo | null;
   valorNota: number | null;
 }
 
@@ -69,6 +75,15 @@ export interface MesProdutividade {
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const centavos = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Valor Nota do mês, a mesma composição da Home (domain/financeiroConsultorMes.ts). Por hora: trabalhadas + deslocamento. Valor fixo: o fixo cheio do mês
+ * (sem proporcional, não importa quantas horas foram apontadas) + deslocamento. Férias e bonificação somam nos dois.
+ */
+export function valorDaNota(e: { valorTrabalhadas: number; valorDeslocamento: number; fixo: ContratoFixo | null; ferias: number; bonificacao: number }): number {
+  const base = e.fixo ? totalDoContratoFixo(e.fixo, 1, e.valorDeslocamento).total : e.valorTrabalhadas + e.valorDeslocamento;
+  return centavos(base + e.ferias + e.bonificacao);
+}
 
 // Domingo que fecha a semana de `dia`, limitado ao fim do mês (que então vira o rótulo "Data fim do mês").
 function fechamentoDaSemana(dia: Date, fimDoMes: Date): { data: Date; rotulo: SubtotalSemana["rotulo"] } {
@@ -112,8 +127,10 @@ export async function produtividadeDoMes(
   codfor: number,
   ano: number,
   mes: number,
-  valorHora: number | null
+  contrato: Pick<ValorHoraConsultor, "vlrhor" | "fixo"> | null
 ): Promise<MesProdutividade> {
+  const valorHora = contrato?.vlrhor ?? null;
+  const fixo = contrato?.fixo ?? null;
   const de = new Date(Date.UTC(ano, mes - 1, 1));
   const ate = new Date(Date.UTC(ano, mes, 0));
 
@@ -204,7 +221,11 @@ export async function produtividadeDoMes(
       valorFerias: ferias.total,
       // Só o consultor com contrato (valor-hora/fixo) leva a bonificação na nota; sem valor-hora não há nota (valorNota nulo).
       valorBonificacao: valorHora != null ? bonificacao.total : 0,
-      valorNota: valorTrabalhadas != null && valorDeslocamento != null ? centavos(valorTrabalhadas + valorDeslocamento + ferias.total + bonificacao.total) : null,
+      contratoFixo: fixo,
+      valorNota:
+        valorTrabalhadas != null && valorDeslocamento != null
+          ? valorDaNota({ valorTrabalhadas, valorDeslocamento, fixo, ferias: ferias.total, bonificacao: bonificacao.total })
+          : null,
     },
   };
 }

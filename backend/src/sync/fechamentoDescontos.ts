@@ -8,7 +8,8 @@ import { produtividadeDoMes } from "../domain/relatorioProdutividade";
 import { valorHoraVigente } from "../domain/resumoConsultor";
 
 // Fechamento mensal dos descontos (Gestão de Descontos, 05/11/2026). Vira a competência: congela a nota do consultor (o "Valor Nota" do
-// Relatório de Produtividade, o mesmo número do FJPO910 do Senior) e reparte entre as parcelas daquela competência:
+// Relatório de Produtividade: por hora, o mesmo número do FJPO910 do Senior; contrato de valor fixo, o fixo do mês + deslocamento, como na Home;
+// férias e bonificação somam nos dois) e reparte entre as parcelas daquela competência:
 //   - coube inteira  -> "descontada"
 //   - coube em parte -> "parcial" (o que foi descontado fica nela) + parcela NOVA na competência seguinte com o restante
 //   - nada coube     -> a parcela inteira vai para a competência seguinte (continua pendente; nada se perde nem se cancela)
@@ -30,7 +31,7 @@ export interface ResultadoFechamento {
 
 type Desfecho = "fechado" | "ja_fechado" | "sem_nota";
 
-async function fecharConsultor(
+export async function fecharConsultor(
   competencia: Date,
   codemp: number,
   codfor: number,
@@ -42,7 +43,7 @@ async function fecharConsultor(
 
   const valorHora = await valorHoraVigente(codemp, codfor);
   if (!valorHora) return "sem_nota";
-  const mes = await produtividadeDoMes(codemp, codfor, competencia.getUTCFullYear(), competencia.getUTCMonth() + 1, valorHora.vlrhor);
+  const mes = await produtividadeDoMes(codemp, codfor, competencia.getUTCFullYear(), competencia.getUTCMonth() + 1, valorHora);
   // O Valor Nota já traz férias pagas e a bonificação FECHADA de processos que compõem a nota (domain/bonificacaoNota.ts): a base do desconto inclui o que já estiver
   // fechado na hora. Os descontos NÃO esperam a bonificação (decisão do Vitor, 25/11/2026): o que fechar depois aparece na nota/Home sem refazer este fechamento.
   const valorNota = mes.totais.valorNota;

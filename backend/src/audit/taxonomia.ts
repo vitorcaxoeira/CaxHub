@@ -314,6 +314,8 @@ export const EVENTOS_AUDITORIA = {
   DESCONTO_PARCELA_DESCONTADA: "DESCONTO_PARCELA_DESCONTADA",
   DESCONTO_PARCELA_PARCIAL: "DESCONTO_PARCELA_PARCIAL",
   DESCONTO_PARCELA_TRANSPORTADA: "DESCONTO_PARCELA_TRANSPORTADA",
+  // Fechamento desfeito para refazer com a base certa (scripts/reprocessar-fechamentos-contrato-fixo.ts): a parcela volta a pendente na competência.
+  DESCONTO_PARCELA_REABERTA: "DESCONTO_PARCELA_REABERTA",
 
   // Gestão de Bonificação.
   BONIFICACAO_PROCESSO_CRIADO: "BONIFICACAO_PROCESSO_CRIADO",
