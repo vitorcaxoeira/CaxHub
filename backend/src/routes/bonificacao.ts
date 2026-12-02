@@ -26,11 +26,10 @@ import {
   type SentidoIndicador,
 } from "../domain/bonificacao";
 import { escopoDoUsuario, escopoSql, podeAdministrarBonificacao, podeVerConsultor, type EscopoBonificacao } from "../domain/bonificacaoAcesso";
-import { areaDoChamadoSql, filtroKyriaNoMesSql, filtroPontoTrabalhadoSql, saldoBancoDoMesSql } from "../domain/bonificacaoHoras";
+import { filtroKyriaNoMesSql, filtroPontoTrabalhadoSql, saldoBancoDoMesSql } from "../domain/bonificacaoHoras";
 import { eTipoComprovante, linhasDoBanco, linhasDoKyria, linhasDoPonto, resumoDoBanco } from "../domain/bonificacaoComprovante";
-import { agruparTimesEAreas, type LinhaTimeArea, type TimeComAreas } from "../domain/bonificacaoTimes";
 import { capturarFilaDoDia } from "../domain/bonificacaoApuracao";
-import { ErroBonificacao, apurarFechamento, auditarBonificacao, dec, faixasDoBanco, informarResultado, isoCompetencia, isoDia } from "../domain/bonificacaoDados";
+import { ErroBonificacao, apurarFechamento, auditarBonificacao, dec, faixasDoBanco, horasKyriaPorTime, informarResultado, isoCompetencia, isoDia } from "../domain/bonificacaoDados";
 import { hojeBrasil } from "../domain/descontosDados";
 import { bonificacoesNasCompetencias } from "../domain/bonificacaoNota";
 import { TIPO_CONTRATO_ROTULO, indicacaoDaNota, tipoDeContrato } from "../domain/bonificacaoContrato";
@@ -1220,20 +1219,7 @@ registrarListaConsultavel(
     const NO_MES_KYRIA = filtroKyriaNoMesSql(ini, fim);
     // Minutos apontados no mês por time do TICKET e, dentro dele, por ÁREA do chamado, por usuário (codusu) — usada pelo detalhe da tela e pelo
     // da impressão. Área = etiqueta(s) do grupo de chave "area"; chamado com duas áreas vira "A + B" (a hora não conta duas vezes).
-    const horasPorTime = async (codusus: unknown[]): Promise<Map<number, TimeComAreas[]>> => {
-      const usuarios = [...new Set(codusus.filter((n): n is number => typeof n === "number"))];
-      if (usuarios.length === 0) return new Map();
-      const linhas = await prisma.$queryRaw<LinhaTimeArea[]>`
-        SELECT m.codusu, COALESCE(kt.name, '(sem time)') AS time, COALESCE(ar.area, '(sem área)') AS area, sum(en.minutes)::float8 AS minutos
-        FROM kyria_members m
-        JOIN kyria_time_entries en ON en.user_id = m.id AND ${NO_MES_KYRIA}
-        JOIN kyria_tickets t ON t.id = en.ticket_id
-        LEFT JOIN kyria_teams kt ON kt.id = t.team_id
-        LEFT JOIN LATERAL (${areaDoChamadoSql(Prisma.sql`t.id`)}) ar ON TRUE
-        WHERE m.codusu = ANY(${usuarios}::int[])
-        GROUP BY m.codusu, kt.name, ar.area`;
-      return agruparTimesEAreas(linhas);
-    };
+    const horasPorTime = (codusus: unknown[]) => horasKyriaPorTime(codusus, ini, fim);
     return {
       interna: Prisma.sql`
         SELECT x.processo_id AS "processoId", x.processo, x.codemp, x.codfor, co.codusu, COALESCE(co.nomcom, co.nomfor, 'Fornecedor ' || x.codfor) AS consultor,

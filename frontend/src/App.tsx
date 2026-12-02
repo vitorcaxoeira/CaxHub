@@ -16,6 +16,7 @@ import { DescontosTipos } from "./pages/projetos/descontos/DescontosTipos";
 import { BonificacaoFechamento } from "./pages/bonificacao/BonificacaoFechamento";
 import { BonificacaoResultados } from "./pages/bonificacao/BonificacaoResultados";
 import { BonificacaoHorasKyria } from "./pages/bonificacao/BonificacaoHorasKyria";
+import { AnaliseTempos } from "./pages/analises-kyria/AnaliseTempos";
 import { BonificacaoProcessos } from "./pages/bonificacao/BonificacaoProcessos";
 import { ThemeProvider } from "./theme/ThemeContext";
 import { ToastProvider } from "./components/ui/Toast";
@@ -262,6 +263,7 @@ export default function App() {
               <Route path="/bonificacao" element={<BonificacaoFechamento />} />
               <Route path="/bonificacao/resultados" element={<BonificacaoResultados />} />
               <Route path="/bonificacao/horas-kyria" element={<BonificacaoHorasKyria />} />
+              <Route path="/analises-kyria/tempos" element={<AnaliseTempos />} />
               <Route element={<RequireRole roles={["admin", "administrativo"]} />}>
                 <Route path="/bonificacao/processos" element={<BonificacaoProcessos />} />
               </Route>

@@ -10,6 +10,14 @@ import { ModalComprovanteHoras, type PedidoDeComprovante, type TipoComprovante }
 // apurar o fechamento. Horas trabalhadas, Banco de horas e Horas Kyria são links: abrem o comprovante com os lançamentos que formam o número
 // (ModalComprovanteHoras). Lista do kit (filtro e ordem por coluna, resumo, CSV); backend: GET /bonificacao/relatorios/horas-kyria (routes/bonificacao.ts).
 
+/** O que identifica um consultor numa linha de horas (comprovante e detalhe). `vinculo` só existe na Análise de Tempos (CLT ou PJ). */
+export interface IdentidadeHoras {
+  codemp: number;
+  codfor: number;
+  consultor: string;
+  vinculo?: string;
+}
+
 export interface LinhaHoras {
   processoId: number;
   processo: string;
@@ -30,17 +38,17 @@ export interface LinhaHoras {
   porTime: { time: string; minutos: number; porArea: { area: string; minutos: number }[] }[];
 }
 
-const pct = (v: number | null | undefined) => (v == null ? "—" : `${fmtNumero(Math.round(v * 100) / 100)}%`);
+export const pct = (v: number | null | undefined) => (v == null ? "—" : `${fmtNumero(Math.round(v * 100) / 100)}%`);
 const mono = "font-mono text-sm tabular-nums text-foreground";
 const horas = (v: number | null) => (v == null ? "—" : fmtHorasMinutos(v));
 
 /** O que as células da lista sabem fazer: abrir o comprovante de um número. */
 export interface AcoesHoras {
-  abrir: (linha: LinhaHoras, tipo: TipoComprovante, minutosNaTela: number) => void;
+  abrir: (linha: IdentidadeHoras, tipo: TipoComprovante, minutosNaTela: number) => void;
 }
 
 /** Número clicável que abre o comprovante. O clique não chega na linha (que abre/fecha os times). */
-function LinkComprovante({ linha, tipo, minutos, acoes, classe, children }: { linha: LinhaHoras; tipo: TipoComprovante; minutos: number; acoes: AcoesHoras; classe?: string; children: string }) {
+export function LinkComprovante({ linha, tipo, minutos, acoes, classe, children }: { linha: IdentidadeHoras; tipo: TipoComprovante; minutos: number; acoes: AcoesHoras; classe?: string; children: string }) {
   const oQue = { ponto: "horas trabalhadas", banco: "lançamentos do banco de horas", kyria: "apontamentos do Kyria" }[tipo];
   return (
     <button
@@ -57,31 +65,34 @@ function LinkComprovante({ linha, tipo, minutos, acoes, classe, children }: { li
   );
 }
 
-/** Coluna de tempo (minutos na linha, HH:MM na tela) com soma no resumo. `comprovante`: o número vira link (zero não tem o que mostrar). */
-const colunaHoras = (
-  nome: "minutosPonto" | "minutosExtras" | "minutosTotal" | "minutosKyria" | "minutosOcioso",
+/** Coluna de tempo (minutos na linha, HH:MM na tela) com soma no resumo. `comprovante`: o número vira link (zero não tem o que mostrar); `soClt`: o link só nas linhas de CLT. */
+export function colunaHoras<L extends IdentidadeHoras = LinhaHoras>(
+  nome: string,
   titulo: string,
   largura: number,
   dica: string,
-  comprovante?: TipoComprovante
-): DefColuna<LinhaHoras, AcoesHoras> => ({
-  nome,
-  titulo,
-  direita: true,
-  largura,
-  dica,
-  classe: mono,
-  formatarResumo: fmtHorasMinutos,
-  render: (l, acoes) => {
-    const minutos = l[nome];
-    if (!comprovante || !acoes || !minutos) return horas(minutos);
-    return (
-      <LinkComprovante linha={l} tipo={comprovante} minutos={minutos} acoes={acoes}>
-        {fmtHorasMinutos(minutos)}
-      </LinkComprovante>
-    );
-  },
-});
+  comprovante?: TipoComprovante,
+  soClt = false
+): DefColuna<L, AcoesHoras> {
+  return {
+    nome,
+    titulo,
+    direita: true,
+    largura,
+    dica,
+    classe: mono,
+    formatarResumo: fmtHorasMinutos,
+    render: (l, acoes) => {
+      const minutos = (l as unknown as Record<string, number | null>)[nome] ?? null;
+      if (!comprovante || !acoes || !minutos || (soClt && l.vinculo !== "CLT")) return horas(minutos);
+      return (
+        <LinkComprovante linha={l} tipo={comprovante} minutos={minutos} acoes={acoes}>
+          {fmtHorasMinutos(minutos)}
+        </LinkComprovante>
+      );
+    },
+  };
+}
 
 export const COLUNAS: DefColuna<LinhaHoras, AcoesHoras>[] = [
   {
@@ -150,7 +161,7 @@ export const COLUNAS: DefColuna<LinhaHoras, AcoesHoras>[] = [
  * Horas por time do chamado e, dentro do time, por área do chamado: linhas sob o atendente, alinhadas às colunas (nome sob "Atendente", horas sob
  * "Horas Kyria", % das horas Kyria do atendente sob "%").
  */
-export function linhasPorTime(l: LinhaHoras): LinhaDetalhe[] {
+export function linhasPorTime(l: Pick<LinhaHoras, "minutosKyria" | "porTime">): LinhaDetalhe[] {
   const linha = (chave: string, nome: string, minutos: number, recuo: string, texto: string): LinhaDetalhe => ({
     chave,
     valores: {

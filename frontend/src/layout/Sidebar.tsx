@@ -221,6 +221,12 @@ const groups: NavGroup[] = [
     roles: "*",
   },
   {
+    // Análises Kyria (02/12/2026): tempo apontado comparado com o tempo no Kyria, por consultor (CLT e PJ). Mesmo acesso da Gestão de Bonificação (o backend recorta).
+    label: "Análises Kyria",
+    items: [{ to: "/analises-kyria/tempos", label: "Análise de Tempos", bonificacao: "ver" }],
+    roles: "*",
+  },
+  {
     label: "Gestão de Solicitações",
     items: [
       { to: "/solicitacoes/nova", label: "Nova Solicitação", gestorOuAdmin: true },
@@ -397,6 +403,7 @@ const ICONE_DA_ROTA: Record<string, LucideIcon> = {
   "/bonificacao/resultados": ListChecks,
   "/bonificacao/horas-kyria": Timer,
   "/bonificacao/processos": Settings2,
+  "/analises-kyria/tempos": Timer,
   "/mercado/pedidos": ClipboardList,
   "/mercado/analise-faturamento": ChartColumn,
   "/rh/quadro": IdCard,
@@ -427,6 +434,7 @@ const ICONE_DO_GRUPO: Record<string, LucideIcon> = {
   "Gestão de Projetos": FolderKanban,
   "Gestão de Descontos": BadgePercent,
   "Gestão de Bonificação": Award,
+  "Análises Kyria": Timer,
   "Gestão de Solicitações": Plane,
   "Gestão 5S": Sparkles,
   "Cadastros 5S": Settings2,

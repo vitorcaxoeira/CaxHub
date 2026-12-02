@@ -132,6 +132,7 @@ import { scheduleFilaSemanalSync } from "./kyria/filaSemanalSync";
 import { agendarRegistroDeLeituras } from "./kyria/registroLeitura";
 import { descontosRouter } from "./routes/descontos";
 import { bonificacaoRouter } from "./routes/bonificacao";
+import { analisesKyriaRouter } from "./routes/analisesKyria";
 import { carregarFiltrosAtivos } from "./sync/filtrosAtivos";
 import { carregarModosVarreduraAtivos } from "./sync/politicaVarredura";
 import { carregarTamanhosLoteAtivos } from "./sync/politicaLote";
@@ -224,6 +225,7 @@ app.use("/5s", gestao5sRouter);
 app.use("/metas-comercial", metasComercialRouter);
 app.use("/descontos", descontosRouter);
 app.use("/bonificacao", bonificacaoRouter);
+app.use("/analises-kyria", analisesKyriaRouter);
 
 const port = process.env.PORT ? Number(process.env.PORT) : 3001;
 
