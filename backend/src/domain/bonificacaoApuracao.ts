@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { arredondar, media, mesSeguinte, minutosParaHoras, percentualDe, sextasDoMes, type FonteIndicador } from "./bonificacao";
 import { bancoDoMesSql, filtroPontoTrabalhadoSql, horasDoMes } from "./bonificacaoHoras";
+import { colaboradorIgnorado } from "./hcmCategoriasIgnoradas";
 
 // Gestão de Bonificação: apuração dos indicadores automáticos (Kyria e ponto HCM). Cada função devolve `valor` (nulo = sem dado: o resultado
 // fica pendente até alguém informar) e `detalhe` (a memória de cálculo, gravada no resultado e mostrada na tela). Competência = dia 1 do mês;
@@ -99,6 +100,9 @@ async function apurarPctPonto(ctx: ContextoApuracao): Promise<Apurado> {
   const vinculo = await prisma.consultorVinculo.findUnique({ where: { codemp_codusu: { codemp: consultor.codemp, codusu: consultor.codusu } } });
   if (!vinculo || vinculo.hcmNumemp == null || vinculo.hcmTipcol == null || vinculo.hcmNumcad == null) {
     return semDado("Consultor sem vínculo com o colaborador do HCM (Administração › Vínculo de Consultores)");
+  }
+  if (await colaboradorIgnorado({ numemp: vinculo.hcmNumemp, tipcol: vinculo.hcmTipcol, numcad: vinculo.hcmNumcad })) {
+    return semDado("Categoria eSocial do colaborador ignorada nos dados do HCM (Pessoas › Configurações)");
   }
   const ini = iso(ctx.competencia);
   const fim = iso(mesSeguinte(ctx.competencia));

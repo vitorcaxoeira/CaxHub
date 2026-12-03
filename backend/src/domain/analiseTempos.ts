@@ -6,7 +6,8 @@ import { SITRAT_CANCELADO } from "./ratDominio";
 //        domain/bonificacaoHoras.ts (horasDoMes), reaproveitada pelos fragmentos de SQL daquele arquivo.
 //   PJ:  horas apontadas = horas realizadas no CaxHub no mês (itens de RAT + sessões encerradas e não confirmadas). Mesma regra de
 //        horasRealizadasPorConsultorNoPeriodo (domain/resumoConsultor.ts), em SQL porque a lista filtra e ordena no banco.
-// Vínculo: o tipo do colaborador no HCM (hcm_colaboradores.tipcol). 1 = CLT; qualquer outro valor, ou sem vínculo HCM, = PJ.
+// Vínculo: o tipo do colaborador no HCM (hcm_colaboradores.tipcol). 1 = CLT; qualquer outro valor, ou sem vínculo HCM, = PJ. Colaborador de
+// categoria eSocial ignorada (domain/hcmCategoriasIgnoradas.ts) vale como sem vínculo HCM.
 
 /** Código do tipo de colaborador que é CLT no HCM. */
 export const TIPCOL_CLT = 1;

@@ -4,6 +4,7 @@ import { AuthenticatedRequest, requireAuth } from "../auth/middleware";
 import { escopoDoUsuario, escopoSql } from "../domain/bonificacaoAcesso";
 import { bancoDoMesSql, filtroKyriaNoMesSql, filtroPontoTrabalhadoSql } from "../domain/bonificacaoHoras";
 import { TIPCOL_CLT, minutosApontadosPjSql } from "../domain/analiseTempos";
+import { categoriaNaoIgnoradaSql } from "../domain/hcmCategoriasIgnoradas";
 import { competenciaDe } from "../domain/descontos";
 import { hojeBrasil } from "../domain/descontosDados";
 import { horasKyriaPorTime, isoDia } from "../domain/bonificacaoDados";
@@ -85,6 +86,7 @@ registrarListaConsultavel(
         FROM consultores c
         LEFT JOIN consultor_vinculos v ON v.codemp = c.codemp AND v.codusu = c.codusu
         LEFT JOIN hcm_colaboradores hc ON hc.numemp = v.hcm_numemp AND hc.tipcol = v.hcm_tipcol AND hc.numcad = v.hcm_numcad
+          AND ${categoriaNaoIgnoradaSql("hc")}
         LEFT JOIN LATERAL (
           SELECT COALESCE(sum(sp.qtdhor), 0)::float8 AS minutos FROM hcm_situacao_ponto sp JOIN hcm_situacoes st ON st.codsit = sp.codsit
           WHERE v.hcm_numcad IS NOT NULL AND ${filtroPontoTrabalhadoSql(Prisma.sql`v.hcm_numemp`, Prisma.sql`v.hcm_tipcol`, Prisma.sql`v.hcm_numcad`, ini, fim)}
