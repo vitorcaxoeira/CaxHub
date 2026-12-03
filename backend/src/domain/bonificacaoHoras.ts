@@ -1,14 +1,16 @@
 import { Prisma } from "@prisma/client";
 import { percentualDe } from "./bonificacao";
 
-// Horas do mês de um atendente (regra do Vitor em 27/11/2026), usada pela tela Horas Kyria x Trabalhadas e pelo indicador "% do ponto apontado":
-//   saldo do banco no mês = créditos − débitos dos lançamentos do banco de horas (HCM, R011LAN) DATADOS no mês, sem o saldo anterior
-//   extras                = o saldo, só quando positivo (negativo é mostrado, mas não entra no cálculo)
+// Horas do mês de um atendente, usada pelas telas Horas Kyria x Trabalhadas e Análise de Tempos e pelo indicador "% do ponto apontado":
+//   extras                = CRÉDITOS do banco de horas no mês: lançamentos (HCM, R011LAN) DATADOS no mês, com sinal "+" e situação de crédito
+//                           (tipsit 16), no valor lançado no banco (já com o adicional: crédito 100% vale em dobro). Regra da RH (Priscila
+//                           Brehmer, 03/12/2026): atraso, saída e falta NÃO descontam (as horas do ponto já são as realmente trabalhadas).
+//   saldo do banco no mês = créditos − débitos, sem o saldo anterior: só informativo, mostrado na tela
 //   total do mês          = horas trabalhadas do ponto + extras
 //   ocioso                = total do mês − horas apontadas no Kyria
 //   %                     = horas do Kyria ÷ total do mês
 // Lançamento apagado no Senior só fica de fora depois de marcado como removido (detecção de excluídos do job do HCM em "Marcar").
-// Conferido com o relatório "Banco de Horas Analítico" do colaborador 62 em 10/2026: -02:53 (saldo final 02:28 - saldo inicial 05:21).
+// O saldo foi conferido com o relatório "Banco de Horas Analítico" do colaborador 62 em 10/2026: -02:53 (final 02:28 - inicial 05:21).
 
 // Filtros de cada fonte, usados pelo relatório, pela apuração e pelo modal de comprovação (domain/bonificacaoComprovante.ts): o que é somado
 // na tela e o que o modal lista vêm do mesmo lugar. Os parâmetros aceitam valor ou coluna (Prisma.sql).
@@ -41,10 +43,19 @@ export function areaDoChamadoSql(ticketId: Prisma.Sql): Prisma.Sql {
     WHERE tl.ticket_id = ${ticketId}`;
 }
 
-/** Saldo (em minutos, com sinal) dos lançamentos do mês; nulo quando não há lançamento. */
-export function saldoBancoDoMesSql(numemp: unknown, tipcol: unknown, numcad: unknown, ini: string, fim: string): Prisma.Sql {
+/** Tipo de situação do HCM das horas a crédito (extras e crédito de banco de horas). */
+export const TIPSIT_CREDITO = 16;
+
+/** O lançamento do banco conta como horas do banco? Crédito (sinal "+") de uma situação de crédito. Apelido esperado: `bh`. */
+export function creditoDoBancoSql(): Prisma.Sql {
+  return Prisma.sql`(btrim(bh.sinlan) = '+' AND EXISTS (SELECT 1 FROM hcm_situacoes sc WHERE sc.codsit = bh.codsit AND sc.tipsit = ${TIPSIT_CREDITO}))`;
+}
+
+/** Banco de horas do mês, em minutos: `minutos` = saldo com sinal (informativo) e `creditos` = o que entra como extra. Nulos sem lançamento. */
+export function bancoDoMesSql(numemp: unknown, tipcol: unknown, numcad: unknown, ini: string, fim: string): Prisma.Sql {
   return Prisma.sql`
-    SELECT sum(CASE btrim(bh.sinlan) WHEN '+' THEN bh.qtdhor WHEN '-' THEN -bh.qtdhor ELSE 0 END)::float8 AS minutos
+    SELECT sum(CASE btrim(bh.sinlan) WHEN '+' THEN bh.qtdhor WHEN '-' THEN -bh.qtdhor ELSE 0 END)::float8 AS minutos,
+           sum(CASE WHEN ${creditoDoBancoSql()} THEN bh.qtdhor ELSE 0 END)::float8 AS creditos
     FROM hcm_lancamentos_bh bh
     WHERE ${filtroBancoDoMesSql(numemp, tipcol, numcad, ini, fim)}`;
 }
@@ -57,8 +68,8 @@ export interface HorasDoMes {
   percentual: number | null;
 }
 
-export function horasDoMes({ trabalhadas, saldoBanco, kyria }: { trabalhadas: number; saldoBanco: number | null; kyria: number }): HorasDoMes {
-  const minutosExtras = Math.max(saldoBanco ?? 0, 0);
+export function horasDoMes({ trabalhadas, creditosBanco, kyria }: { trabalhadas: number; creditosBanco: number | null; kyria: number }): HorasDoMes {
+  const minutosExtras = creditosBanco ?? 0;
   const minutosTotal = trabalhadas + minutosExtras;
   return {
     minutosExtras,

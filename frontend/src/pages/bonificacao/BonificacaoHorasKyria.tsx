@@ -5,10 +5,18 @@ import { classeFiltro, competenciaPadrao, fmtCompetencia, fmtHorasMinutos, fmtNu
 import { ModalComprovanteHoras, type PedidoDeComprovante, type TipoComprovante } from "./ModalComprovanteHoras";
 
 // Gestão de Bonificação › Horas Kyria x Trabalhadas: uma linha por atendente, com as horas trabalhadas do ponto (HCM), o saldo do banco de horas
-// no mês, as extras (só o saldo positivo), o total do mês, as horas apontadas no Kyria, o tempo ocioso (total − Kyria), o % (Kyria ÷ total) e o
+// no mês (os créditos), as extras, o total do mês, as horas apontadas no Kyria, o tempo ocioso (total − Kyria), o % (Kyria ÷ total) e o
 // PDI do fechamento; ao abrir a linha, o detalhe por time do chamado e, dentro do time, por área do chamado. É calculado na hora: não precisa
 // apurar o fechamento. Horas trabalhadas, Banco de horas e Horas Kyria são links: abrem o comprovante com os lançamentos que formam o número
 // (ModalComprovanteHoras). Lista do kit (filtro e ordem por coluna, resumo, CSV); backend: GET /bonificacao/relatorios/horas-kyria (routes/bonificacao.ts).
+
+/** O que identifica um consultor numa linha de horas (comprovante e detalhe). `vinculo` só existe na Análise de Tempos (CLT ou PJ). */
+export interface IdentidadeHoras {
+  codemp: number;
+  codfor: number;
+  consultor: string;
+  vinculo?: string;
+}
 
 export interface LinhaHoras {
   processoId: number;
@@ -18,6 +26,7 @@ export interface LinhaHoras {
   codusu: number | null;
   consultor: string;
   minutosPonto: number | null;
+  /** Coluna "Banco de horas": os CRÉDITOS do banco no mês (nulo sem lançamento). O nome do campo ficou para não perder a arrumação de colunas salva. */
   saldoBanco: number | null;
   minutosExtras: number | null;
   minutosTotal: number | null;
@@ -30,17 +39,17 @@ export interface LinhaHoras {
   porTime: { time: string; minutos: number; porArea: { area: string; minutos: number }[] }[];
 }
 
-const pct = (v: number | null | undefined) => (v == null ? "—" : `${fmtNumero(Math.round(v * 100) / 100)}%`);
+export const pct = (v: number | null | undefined) => (v == null ? "—" : `${fmtNumero(Math.round(v * 100) / 100)}%`);
 const mono = "font-mono text-sm tabular-nums text-foreground";
 const horas = (v: number | null) => (v == null ? "—" : fmtHorasMinutos(v));
 
 /** O que as células da lista sabem fazer: abrir o comprovante de um número. */
 export interface AcoesHoras {
-  abrir: (linha: LinhaHoras, tipo: TipoComprovante, minutosNaTela: number) => void;
+  abrir: (linha: IdentidadeHoras, tipo: TipoComprovante, minutosNaTela: number) => void;
 }
 
 /** Número clicável que abre o comprovante. O clique não chega na linha (que abre/fecha os times). */
-function LinkComprovante({ linha, tipo, minutos, acoes, classe, children }: { linha: LinhaHoras; tipo: TipoComprovante; minutos: number; acoes: AcoesHoras; classe?: string; children: string }) {
+export function LinkComprovante({ linha, tipo, minutos, acoes, classe, children }: { linha: IdentidadeHoras; tipo: TipoComprovante; minutos: number; acoes: AcoesHoras; classe?: string; children: string }) {
   const oQue = { ponto: "horas trabalhadas", banco: "lançamentos do banco de horas", kyria: "apontamentos do Kyria" }[tipo];
   return (
     <button
@@ -57,31 +66,35 @@ function LinkComprovante({ linha, tipo, minutos, acoes, classe, children }: { li
   );
 }
 
-/** Coluna de tempo (minutos na linha, HH:MM na tela) com soma no resumo. `comprovante`: o número vira link (zero não tem o que mostrar). */
-const colunaHoras = (
-  nome: "minutosPonto" | "minutosExtras" | "minutosTotal" | "minutosKyria" | "minutosOcioso",
+/** Coluna de tempo (minutos na linha, HH:MM na tela) com soma no resumo. `comprovante`: o número vira link (zero não tem o que mostrar, menos no banco, que pode ter só débitos para ver); `soClt`: o link só nas linhas de CLT. */
+export function colunaHoras<L extends IdentidadeHoras = LinhaHoras>(
+  nome: string,
   titulo: string,
   largura: number,
   dica: string,
-  comprovante?: TipoComprovante
-): DefColuna<LinhaHoras, AcoesHoras> => ({
-  nome,
-  titulo,
-  direita: true,
-  largura,
-  dica,
-  classe: mono,
-  formatarResumo: fmtHorasMinutos,
-  render: (l, acoes) => {
-    const minutos = l[nome];
-    if (!comprovante || !acoes || !minutos) return horas(minutos);
-    return (
-      <LinkComprovante linha={l} tipo={comprovante} minutos={minutos} acoes={acoes}>
-        {fmtHorasMinutos(minutos)}
-      </LinkComprovante>
-    );
-  },
-});
+  comprovante?: TipoComprovante,
+  soClt = false
+): DefColuna<L, AcoesHoras> {
+  return {
+    nome,
+    titulo,
+    direita: true,
+    largura,
+    dica,
+    classe: mono,
+    formatarResumo: fmtHorasMinutos,
+    render: (l, acoes) => {
+      const minutos = (l as unknown as Record<string, number | null>)[nome] ?? null;
+      const semNadaParaVer = minutos == null || (minutos === 0 && comprovante !== "banco");
+      if (!comprovante || !acoes || semNadaParaVer || (soClt && l.vinculo !== "CLT")) return horas(minutos);
+      return (
+        <LinkComprovante linha={l} tipo={comprovante} minutos={minutos} acoes={acoes}>
+          {fmtHorasMinutos(minutos)}
+        </LinkComprovante>
+      );
+    },
+  };
+}
 
 export const COLUNAS: DefColuna<LinhaHoras, AcoesHoras>[] = [
   {
@@ -100,37 +113,8 @@ export const COLUNAS: DefColuna<LinhaHoras, AcoesHoras>[] = [
   },
   { nome: "processo", titulo: "Processo", largura: 200, classe: "text-sm text-muted", texto: (l) => l.processo, render: (l) => l.processo },
   colunaHoras("minutosPonto", "Horas trabalhadas", 130, "Horas trabalhadas do ponto (HCM) no mês", "ponto"),
-  {
-    nome: "saldoBanco",
-    titulo: "Banco de horas",
-    direita: true,
-    largura: 150,
-    dica: "Saldo dos lançamentos do banco de horas no mês (créditos − débitos), sem o saldo anterior. Só o saldo positivo entra como extra.",
-    classe: mono,
-    formatarResumo: fmtHorasMinutos,
-    render: (l, acoes) => {
-      if (l.saldoBanco == null) return horas(null);
-      const negativo = l.saldoBanco < 0;
-      const numero = acoes ? (
-        <LinkComprovante linha={l} tipo="banco" minutos={l.saldoBanco} acoes={acoes} classe={negativo ? "text-warning" : undefined}>
-          {fmtHorasMinutos(l.saldoBanco)}
-        </LinkComprovante>
-      ) : negativo ? (
-        <span className="text-warning">{fmtHorasMinutos(l.saldoBanco)}</span>
-      ) : (
-        fmtHorasMinutos(l.saldoBanco)
-      );
-      return negativo ? (
-        <>
-          {numero}
-          <div className="font-sans text-[10.5px] text-warning">não entrou no cálculo</div>
-        </>
-      ) : (
-        numero
-      );
-    },
-  },
-  colunaHoras("minutosExtras", "Extras", 100, "Horas extras no cálculo: o saldo do banco de horas no mês, quando positivo"),
+  colunaHoras("saldoBanco", "Banco de horas", 150, "Créditos do banco de horas no mês (atraso, saída e falta não descontam). Clique para ver todos os lançamentos e o saldo", "banco"),
+  colunaHoras("minutosExtras", "Extras", 100, "Horas extras no cálculo: os créditos do banco de horas no mês (atraso, saída e falta não descontam)"),
   colunaHoras("minutosTotal", "Total do mês", 120, "Horas trabalhadas + extras"),
   colunaHoras("minutosKyria", "Horas Kyria", 110, "Horas apontadas no Kyria no mês", "kyria"),
   colunaHoras("minutosOcioso", "Ocioso", 100, "Total do mês − horas Kyria (negativo: o Kyria passou do total)"),
@@ -150,7 +134,7 @@ export const COLUNAS: DefColuna<LinhaHoras, AcoesHoras>[] = [
  * Horas por time do chamado e, dentro do time, por área do chamado: linhas sob o atendente, alinhadas às colunas (nome sob "Atendente", horas sob
  * "Horas Kyria", % das horas Kyria do atendente sob "%").
  */
-export function linhasPorTime(l: LinhaHoras): LinhaDetalhe[] {
+export function linhasPorTime(l: Pick<LinhaHoras, "minutosKyria" | "porTime">): LinhaDetalhe[] {
   const linha = (chave: string, nome: string, minutos: number, recuo: string, texto: string): LinhaDetalhe => ({
     chave,
     valores: {
@@ -211,7 +195,7 @@ export function BonificacaoHorasKyria() {
       <p className="mb-2 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Bonificação</p>
       <div className="mb-4">
         <h1 className="font-display text-2xl font-bold text-foreground">Horas Kyria x Trabalhadas</h1>
-        <p className="mt-1 text-sm text-muted">Horas apontadas no Kyria sobre o total do mês (horas trabalhadas do ponto + extras do banco de horas), por atendente, com o tempo ocioso e o PDI do fechamento. Saldo negativo do banco de horas é mostrado, mas não entra no cálculo. Clique em Horas trabalhadas, Banco de horas ou Horas Kyria para ver os lançamentos que formam o número. Clique na linha (ou em "Expandir todos") para ver os times e as áreas dos chamados sob cada atendente.</p>
+        <p className="mt-1 text-sm text-muted">Horas apontadas no Kyria sobre o total do mês (horas trabalhadas do ponto + extras do banco de horas), por atendente, com o tempo ocioso e o PDI do fechamento. Banco de horas são os créditos do mês, que entram como extras; atraso, saída e falta não descontam (o saldo aparece no comprovante). Clique em Horas trabalhadas, Banco de horas ou Horas Kyria para ver os lançamentos que formam o número. Clique na linha (ou em "Expandir todos") para ver os times e as áreas dos chamados sob cada atendente.</p>
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">

@@ -208,20 +208,20 @@ async function main() {
         AND sp.datapu >= '2026-10-01'::date AND sp.datapu < '2026-11-01'::date`;
     assert.strictEqual(res(iPct).detalhe.minutosKyria, esperadoKyria, "só os apontamentos de outubro (inclui 31/10 22:30 em Brasília, exclui novembro)");
     assert.strictEqual(res(iPct).detalhe.minutosPonto, ponto.min);
-    // Saldo do banco de horas no mês, conferido por uma consulta própria (créditos − débitos dos lançamentos datados no mês)
-    const [banco] = await prisma.$queryRaw<{ credito: number; debito: number; n: number }[]>`
+    // Banco de horas no mês, conferido por uma consulta própria: saldo (créditos − débitos) e os créditos de situação tipo 16, que entram como extra
+    const [banco] = await prisma.$queryRaw<{ credito: number; entra: number; debito: number; n: number }[]>`
       SELECT COALESCE(sum(qtdhor) FILTER (WHERE btrim(sinlan) = '+'), 0)::float8 AS credito,
+             COALESCE(sum(qtdhor) FILTER (WHERE btrim(sinlan) = '+' AND codsit IN (SELECT codsit FROM hcm_situacoes WHERE tipsit = 16)), 0)::float8 AS entra,
              COALESCE(sum(qtdhor) FILTER (WHERE btrim(sinlan) = '-'), 0)::float8 AS debito, count(*)::int AS n
       FROM hcm_lancamentos_bh
       WHERE numemp = ${cand.numemp} AND tipcol = ${cand.tipcol} AND numcad = ${cand.numcad} AND removido_em_senior IS NULL
         AND datlan >= '2026-10-01'::date AND datlan < '2026-11-01'::date`;
     const saldo = banco.credito - banco.debito;
-    const extras = Math.max(saldo, 0);
+    const extras = banco.entra;
     const totalMes = ponto.min + extras;
     assert.strictEqual(res(iPct).detalhe.saldoBancoMinutos, saldo, "saldo do banco no mês");
-    assert.strictEqual(res(iPct).detalhe.minutosExtras, extras, "extras = saldo só quando positivo");
+    assert.strictEqual(res(iPct).detalhe.minutosExtras, extras, "extras = créditos do banco no mês");
     assert.strictEqual(res(iPct).detalhe.minutosTotal, totalMes, "total = trabalhadas + extras");
-    assert.strictEqual(res(iPct).detalhe.bancoDeHoras != null, saldo < 0, "aviso só com saldo negativo");
     if (totalMes > 0) assert.strictEqual(res(iPct).valorApurado, Math.round(((esperadoKyria * 100) / totalMes) * 10000) / 10000);
     console.log(`  % ponto: ${esperadoKyria} min (real ${real.min} + 1011 sintéticos) / total ${totalMes} min (ponto ${ponto.min} + extras ${extras}; saldo BH ${saldo}) = ${res(iPct).valorApurado}%`);
 
@@ -295,7 +295,7 @@ async function main() {
     const h = r.dados.itens[0];
     assert.strictEqual(h.minutosKyria, esperadoKyria);
     assert.strictEqual(h.minutosPonto, ponto.min);
-    assert.strictEqual(h.saldoBanco ?? 0, saldo);
+    assert.strictEqual(h.saldoBanco ?? 0, extras, "coluna Banco de horas = créditos");
     assert.strictEqual(h.minutosExtras, extras);
     assert.strictEqual(h.minutosTotal, totalMes, "tela e apuração usam o mesmo total");
     if (totalMes > 0) {
@@ -315,13 +315,15 @@ async function main() {
     for (const [tipo, naTela] of [["ponto", h.minutosPonto], ["banco", h.saldoBanco ?? 0], ["kyria", h.minutosKyria]] as const) {
       const prova = await api("admin", "GET", rotaProva(tipo));
       ok(prova, 200, `comprovante ${tipo}`);
-      assert.ok(Math.abs(soma(prova.dados.linhas) - naTela) < 0.05, `comprovante ${tipo}: soma ${soma(prova.dados.linhas)} = tela ${naTela}`);
+      // No banco o comprovante lista créditos e débitos; o número da tela é a soma do que entra no cálculo.
+      const contam = tipo === "banco" ? prova.dados.linhas.filter((l: any) => l.entra) : prova.dados.linhas;
+      assert.ok(Math.abs(soma(contam) - naTela) < 0.05, `comprovante ${tipo}: soma ${soma(contam)} = tela ${naTela}`);
       assert.ok(prova.dados.linhas.every((l: any) => String(l.data ?? l.inicio).length >= 10), `comprovante ${tipo}: toda linha com data`);
       if (tipo === "banco") {
-        assert.strictEqual(prova.dados.banco.saldo, naTela, "saldo do comprovante = saldo da tela");
-        assert.strictEqual(prova.dados.banco.creditos - prova.dados.banco.debitos, naTela);
+        assert.strictEqual(prova.dados.banco.saldo, saldo, "saldo do comprovante = créditos − débitos");
+        assert.strictEqual(prova.dados.banco.creditos, naTela, "créditos do comprovante = Banco de horas da tela");
         assert.strictEqual(prova.dados.banco.extras, h.minutosExtras);
-        if (prova.dados.linhas.length) assert.strictEqual(prova.dados.linhas[prova.dados.linhas.length - 1].acumulado, naTela, "acumulado final = saldo");
+        if (prova.dados.linhas.length) assert.strictEqual(prova.dados.linhas[prova.dados.linhas.length - 1].acumulado, prova.dados.banco.creditos, "acumulado final = créditos que entram");
       }
       if (tipo === "kyria") {
         const porArea = new Map<string, number>();
@@ -410,7 +412,7 @@ async function main() {
     assert.strictEqual(nota.itens[0].indicador, "Capacidade", "ordem dos indicadores");
 
     // a nota do Relatório de Produtividade soma a bonificação (e a base do desconto, que usa valorNota)
-    const prod = await produtividadeDoMes(cand.codemp, cand.codfor, 2026, 10, 100);
+    const prod = await produtividadeDoMes(cand.codemp, cand.codfor, 2026, 10, { vlrhor: 100, fixo: null });
     assert.strictEqual(prod.totais.valorBonificacao, total);
     assert.strictEqual(
       Math.round((prod.totais.valorNota! - prod.totais.valorTrabalhadas! - prod.totais.valorDeslocamento! - prod.totais.valorFerias) * 100) / 100,
@@ -419,7 +421,7 @@ async function main() {
     );
     console.log(`  nota: bonificação R$ ${total.toFixed(2)} somada ao Valor Nota (R$ ${prod.totais.valorNota!.toFixed(2)})`);
     // outra competência não leva a bonificação de outubro
-    assert.strictEqual((await produtividadeDoMes(cand.codemp, cand.codfor, 2026, 9, 100)).totais.valorBonificacao, 0);
+    assert.strictEqual((await produtividadeDoMes(cand.codemp, cand.codfor, 2026, 9, { vlrhor: 100, fixo: null })).totais.valorBonificacao, 0);
 
     // Indicação "vai para a nota": o consultor de teste (Anna Paula) NÃO tem contrato Fixo/Hora vigente, então o valor dele não incide na nota mesmo com a flag ligada
     r = await api("admin", "GET", `/fechamentos/${processoId}/${COMP}`);
@@ -501,7 +503,7 @@ async function main() {
       ok(await api("admin", "POST", `/fechamentos/${fechamentoId}/reabrir`, { justificativa: "teste do aviso" }), 200, "reabre");
     }
     assert.strictEqual((await naNota()).total, 0, "reaberta: a bonificação SAI da nota até fechar de novo");
-    assert.strictEqual((await produtividadeDoMes(cand.codemp, cand.codfor, 2026, 10, 100)).totais.valorBonificacao, 0);
+    assert.strictEqual((await produtividadeDoMes(cand.codemp, cand.codfor, 2026, 10, { vlrhor: 100, fixo: null })).totais.valorBonificacao, 0);
     r = await api("admin", "GET", `/competencias?codfor=${cand.codfor}&competencias=2026-10`);
     assert.deepStrictEqual(r.dados.competencias, [], "reaberta (e sem contrato): nada a detalhar");
 

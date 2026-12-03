@@ -13,12 +13,12 @@ const LINHA: LinhaHoras = {
   codusu: 118,
   consultor: "Daniel Hoepers",
   minutosPonto: 10659,
-  saldoBanco: -173,
-  minutosExtras: 0,
-  minutosTotal: 10659,
+  saldoBanco: 148,
+  minutosExtras: 148,
+  minutosTotal: 10807,
   minutosKyria: 1872,
-  minutosOcioso: 8787,
-  percentual: 17.5626,
+  minutosOcioso: 8935,
+  percentual: 17.3221,
   pdiHoras: null,
   pdiConcluido: null,
   motivo: null,
@@ -50,17 +50,14 @@ describe("Horas Kyria x Trabalhadas", () => {
     expect(COLUNAS.map((c) => c.titulo).slice(2, 9)).toEqual(["Horas trabalhadas", "Banco de horas", "Extras", "Total do mês", "Horas Kyria", "Ocioso", "%"]);
   });
 
-  it("saldo negativo aparece com o aviso de que não entrou no cálculo", () => {
-    const out = celula("saldoBanco");
-    expect(out).toContain("-02:53");
-    expect(out).toContain("não entrou no cálculo");
-    expect(celula("minutosExtras")).toContain("00:00");
-    expect(celula("minutosTotal")).toContain("177:39");
-    expect(celula("minutosOcioso")).toContain("146:27");
+  it("Banco de horas mostra os créditos do mês, os mesmos que entram nas Extras e no total", () => {
+    expect(celula("saldoBanco")).toBe("02:28");
+    expect(celula("minutosExtras")).toContain("02:28");
+    expect(celula("minutosTotal")).toContain("180:07");
+    expect(celula("minutosOcioso")).toContain("148:55");
   });
 
-  it("saldo positivo não leva aviso; sem dado vira traço", () => {
-    expect(celula("saldoBanco", { ...LINHA, saldoBanco: 148 })).toBe("02:28");
+  it("sem dado vira traço", () => {
     expect(celula("saldoBanco", { ...LINHA, saldoBanco: null })).toBe("—");
     expect(celula("minutosOcioso", { ...LINHA, minutosOcioso: null })).toBe("—");
   });
@@ -71,7 +68,6 @@ describe("Horas Kyria x Trabalhadas", () => {
       expect(out).toContain("<button");
       expect(out).toContain(`Ver o comprovante: ${rotulo} de Daniel Hoepers`);
     }
-    expect(celula("saldoBanco", LINHA, ACOES)).toContain("não entrou no cálculo");
     for (const nome of ["minutosExtras", "minutosTotal", "minutosOcioso"]) expect(celula(nome, LINHA, ACOES)).not.toContain("<button");
   });
 

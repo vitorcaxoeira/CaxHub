@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { ENTIDADES_AUDITORIA } from "../audit/taxonomia";
+import { areaDoChamadoSql, filtroKyriaNoMesSql } from "./bonificacaoHoras";
+import { agruparTimesEAreas, type LinhaTimeArea, type TimeComAreas } from "./bonificacaoTimes";
 import {
   ativoNoMes,
   calcularIndicador,
@@ -191,4 +193,24 @@ export async function informarResultado(
     rotulo: `${r.fechamento.processo.nome} · ${isoCompetencia(r.fechamento.competencia)} · ${r.indicador.nome}`,
     fechamentoId: r.fechamentoId,
   };
+}
+
+/**
+ * Horas apontadas no Kyria no mês (início em Brasília) por time do TICKET e, dentro do time, por ÁREA do chamado, por usuário (codusu). Usada pela
+ * lista Horas Kyria x Trabalhadas e pela Análise de Tempos. Chamado com duas áreas vira "A + B" (a hora não conta duas vezes).
+ */
+export async function horasKyriaPorTime(codusus: unknown[], ini: string, fim: string): Promise<Map<number, TimeComAreas[]>> {
+  const usuarios = [...new Set(codusus.filter((n): n is number => typeof n === "number"))];
+  if (usuarios.length === 0) return new Map();
+  const NO_MES_KYRIA = filtroKyriaNoMesSql(ini, fim);
+  const linhas = await prisma.$queryRaw<LinhaTimeArea[]>`
+    SELECT m.codusu, COALESCE(kt.name, '(sem time)') AS time, COALESCE(ar.area, '(sem área)') AS area, sum(en.minutes)::float8 AS minutos
+    FROM kyria_members m
+    JOIN kyria_time_entries en ON en.user_id = m.id AND ${NO_MES_KYRIA}
+    JOIN kyria_tickets t ON t.id = en.ticket_id
+    LEFT JOIN kyria_teams kt ON kt.id = t.team_id
+    LEFT JOIN LATERAL (${areaDoChamadoSql(Prisma.sql`t.id`)}) ar ON TRUE
+    WHERE m.codusu = ANY(${usuarios}::int[])
+    GROUP BY m.codusu, kt.name, ar.area`;
+  return agruparTimesEAreas(linhas);
 }
