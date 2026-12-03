@@ -30,7 +30,14 @@ interface Turnover extends RespostaBase {
     desligamentosPelaEmpresa: number;
     turnover: number | null;
   }[];
-  coortes: { rotulo: string; admitidos: number; retencao90: number | null; retencao180: number | null; retencao365: number | null }[];
+  porLocal: {
+    rotulo: string;
+    headcountMedio: number;
+    admissoes: number;
+    desligamentos: number;
+    turnover: number | null;
+    meses: { rotulo: string; admissoes: number; desligamentos: number; turnover: number | null }[];
+  }[];
   desligamentosPorTempoDeCasa: { rotulo: string; qtd: number }[];
   desligamentosPorCausa: { rotulo: string; qtd: number }[];
   desligamentosPorIniciativa: { rotulo: string; qtd: number }[];
@@ -48,9 +55,13 @@ function tomRetencao(v: number | null) {
   return v >= 90 ? ("bom" as const) : v >= 75 ? ("atencao" as const) : ("ruim" as const);
 }
 
+const dicaMovimento = (m: { admissoes: number; desligamentos: number }) => `${fmtInt(m.admissoes)} adm. · ${fmtInt(m.desligamentos)} desl.`;
+
 export function Turnover() {
   const { dados: d, carregando, erro } = useRh<Turnover>("turnover");
   const k = d?.kpis;
+  // A escala de cor vai até o maior turnover MENSAL: o do período acumula vários meses e ficaria fora dela.
+  const maiorMensal = Math.max(1, ...(d?.porLocal ?? []).flatMap((l) => l.meses.map((m) => m.turnover ?? 0)));
 
   return (
     <PaginaRh
@@ -106,14 +117,24 @@ export function Turnover() {
           </Painel>
 
           <Painel
-            titulo="Retenção por coorte de admissão"
-            descricao="De cada mês de admissão, quantos continuavam ativos depois de 90 dias, 6 e 12 meses."
-            ajuda="Cada linha é uma leva de admitidos. O traço (—) indica que a coorte ainda não completou aquele horizonte: não inventamos uma taxa para o futuro. Isto substitui a 'retenção' calculada como saldo de entradas e saídas, que pode dar valor negativo ou acima de 100%."
+            titulo="Turnover por local"
+            descricao="Turnover de cada local de trabalho, mês a mês, e o do período."
+            ajuda="((admissões + desligamentos) ÷ 2) ÷ headcount médio do local. Vale o local atual do cadastro de cada colaborador. O traço (—) indica mês sem ninguém no local. Passe o mouse na célula para ver admissões e desligamentos. A coluna Período não é anualizada."
           >
             <MatrizCalor
-              colunas={["90 dias", "6 meses", "12 meses"]}
-              linhas={d.coortes.map((c) => ({ rotulo: c.rotulo, detalhe: `${fmtInt(c.admitidos)} adm.`, celulas: [c.retencao90, c.retencao180, c.retencao365] }))}
-              vazio="Sem admissões nos últimos 24 meses."
+              colunas={[...d.meses.map((m) => m.rotulo), "Período"]}
+              linhas={d.porLocal.map((l) => ({
+                rotulo: l.rotulo,
+                detalhe: `HC médio ${fmtDec(l.headcountMedio)}`,
+                celulas: [...l.meses.map((m) => m.turnover), l.turnover],
+                dicas: [...l.meses.map(dicaMovimento), dicaMovimento(l)],
+              }))}
+              formato={(v) => fmtPct(v, 1)}
+              maximo={maiorMensal}
+              colunasNeutras={[d.meses.length]}
+              altoEhRuim
+              tituloVazio="Sem headcount no mês"
+              vazio="Sem colaboradores no período."
             />
           </Painel>
 
