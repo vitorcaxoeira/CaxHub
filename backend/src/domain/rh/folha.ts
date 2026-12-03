@@ -23,7 +23,7 @@ function baseVerbas(cond: Prisma.Sql, deIso: string, ate: string): Prisma.Sql {
     JOIN hcm_calculos_folha cal ON cal.numemp = v.numemp AND cal.codcal = v.codcal
     JOIN hcm_eventos e ON e.codtab = v.tabeve AND e.codeve = v.codeve
     JOIN hcm_colaboradores c ON c.numemp = v.numemp AND c.tipcol = v.tipcol AND c.numcad = v.numcad
-    WHERE ${cond} AND cal.sitcal IN ('T', 'P')
+    WHERE ${cond} AND v.removido_em_senior IS NULL AND cal.removido_em_senior IS NULL AND cal.sitcal IN ('T', 'P')
       AND cal.perref >= date_trunc('month', ${deIso}::date) AND cal.perref <= ${ate}::date`;
 }
 
@@ -143,7 +143,7 @@ export async function folha(f: FiltroRh, individual: boolean) {
         JOIN hcm_eventos e ON e.codtab = v.tabeve AND e.codeve = v.codeve
         JOIN hcm_colaboradores c ON c.numemp = v.numemp AND c.tipcol = v.tipcol AND c.numcad = v.numcad
         LEFT JOIN hcm_centros_custo cc ON cc.numemp = c.numemp AND cc.codccu = c.codccu
-        WHERE ${cond} AND cal.sitcal IN ('T', 'P') AND ${GRUPO} = 'mensal'
+        WHERE ${cond} AND v.removido_em_senior IS NULL AND cal.removido_em_senior IS NULL AND cal.sitcal IN ('T', 'P') AND ${GRUPO} = 'mensal'
           AND to_char(date_trunc('month', cal.perref), 'YYYY-MM') = ${ultimo.comp}
         GROUP BY 1 ORDER BY 3 DESC`)
     : [];

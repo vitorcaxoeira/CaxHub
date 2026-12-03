@@ -112,17 +112,17 @@ rhRouter.get("/filtros", async (_req, res) => {
         SELECT fl.codfil AS valor, fl.numemp AS empresa, COALESCE(NULLIF(btrim(fl.nomfil), ''), btrim(fl.razsoc)) AS rotulo FROM hcm_filiais fl ORDER BY 3`),
       prisma.$queryRaw<{ valor: string; empresa: number; rotulo: string }[]>(Prisma.sql`
         SELECT cc.codccu AS valor, cc.numemp AS empresa, COALESCE(NULLIF(btrim(cc.nomccu), ''), cc.codccu) AS rotulo
-        FROM hcm_centros_custo cc WHERE EXISTS (SELECT 1 FROM hcm_colaboradores c WHERE c.numemp = cc.numemp AND c.codccu = cc.codccu) ORDER BY 3`),
+        FROM hcm_centros_custo cc WHERE EXISTS (SELECT 1 FROM hcm_colaboradores c WHERE c.removido_em_senior IS NULL AND c.numemp = cc.numemp AND c.codccu = cc.codccu) ORDER BY 3`),
       prisma.$queryRaw<{ valor: number; rotulo: string }[]>(Prisma.sql`
         SELECT l.numloc AS valor, COALESCE(NULLIF(btrim(l.nomloc), ''), l.numloc::text) AS rotulo
-        FROM hcm_locais l WHERE EXISTS (SELECT 1 FROM hcm_colaboradores c WHERE c.taborg = l.taborg AND c.numloc = l.numloc) ORDER BY 2`),
+        FROM hcm_locais l WHERE EXISTS (SELECT 1 FROM hcm_colaboradores c WHERE c.removido_em_senior IS NULL AND c.taborg = l.taborg AND c.numloc = l.numloc) ORDER BY 2`),
       prisma.$queryRaw<{ valor: string; rotulo: string }[]>(Prisma.sql`
         SELECT (ca.estcar::text || ':' || ca.codcar) AS valor, COALESCE(NULLIF(btrim(ca.titred), ''), ca.codcar) AS rotulo
-        FROM hcm_cargos ca WHERE EXISTS (SELECT 1 FROM hcm_colaboradores c WHERE c.estcar = ca.estcar AND c.codcar = ca.codcar) ORDER BY 2`),
+        FROM hcm_cargos ca WHERE EXISTS (SELECT 1 FROM hcm_colaboradores c WHERE c.removido_em_senior IS NULL AND c.estcar = ca.estcar AND c.codcar = ca.codcar) ORDER BY 2`),
       prisma.$queryRaw<{ primeira_admissao: Date | null; ultima_apuracao: Date | null; ultima_competencia: Date | null }[]>(Prisma.sql`
-        SELECT (SELECT min(datadm) FROM hcm_colaboradores) AS primeira_admissao,
-               (SELECT max(datapu) FROM hcm_apuracao_ponto) AS ultima_apuracao,
-               (SELECT max(perref) FROM hcm_calculos_folha WHERE sitcal IN ('T', 'P')) AS ultima_competencia`),
+        SELECT (SELECT min(c.datadm) FROM hcm_colaboradores c WHERE c.removido_em_senior IS NULL) AS primeira_admissao,
+               (SELECT max(ap.datapu) FROM hcm_apuracao_ponto ap WHERE ap.removido_em_senior IS NULL) AS ultima_apuracao,
+               (SELECT max(cal.perref) FROM hcm_calculos_folha cal WHERE cal.removido_em_senior IS NULL AND cal.sitcal IN ('T', 'P')) AS ultima_competencia`),
       prisma.$queryRaw<{ ultima: Date | null }[]>(Prisma.sql`
         SELECT max("runAt") AS ultima FROM "SyncLog" WHERE "jobName" LIKE 'hcm-%' AND status = 'success'`),
     ]);

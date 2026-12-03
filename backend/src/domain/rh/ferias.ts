@@ -31,7 +31,7 @@ export async function ferias(f: FiltroRh, individual: boolean) {
                 ELSE 'noPrazo' END AS classe
     FROM hcm_periodos_ferias p
     JOIN hcm_colaboradores c ON c.numemp = p.numemp AND c.tipcol = p.tipcol AND c.numcad = p.numcad
-    WHERE ${cond} AND c.sitafa <> 7 AND c.datadm <= ${ate}::date AND p.sitper = 0 AND p.qtdsld > 0 AND p.iniper <= ${ate}::date`);
+    WHERE ${cond} AND c.sitafa <> 7 AND c.datadm <= ${ate}::date AND p.removido_em_senior IS NULL AND p.sitper = 0 AND p.qtdsld > 0 AND p.iniper <= ${ate}::date`);
 
   const soma = (classe: string) => periodos.filter((p) => p.classe === classe);
   const pessoas = (lista: typeof periodos) => new Set(lista.map((p) => `${p.numemp}|${p.tipcol}|${p.numcad}`)).size;
@@ -65,20 +65,20 @@ export async function ferias(f: FiltroRh, individual: boolean) {
            count(DISTINCT (fe.numemp, fe.tipcol, fe.numcad))::int AS colaboradores, COALESCE(sum(fe.diafer), 0)::float8 AS dias
     FROM hcm_programacao_ferias fe
     JOIN hcm_colaboradores c ON c.numemp = fe.numemp AND c.tipcol = fe.tipcol AND c.numcad = fe.numcad
-    WHERE ${cond} AND c.sitafa <> 7 AND fe.inifer BETWEEN ${ate}::date AND (${somarMeses(ate, 6)}::date)
+    WHERE ${cond} AND c.sitafa <> 7 AND fe.removido_em_senior IS NULL AND fe.inifer BETWEEN ${ate}::date AND (${somarMeses(ate, 6)}::date)
     GROUP BY 1 ORDER BY 1`);
 
   const [gozando] = await consulta<{ qtd: number }>(Prisma.sql`
     SELECT count(DISTINCT (fe.numemp, fe.tipcol, fe.numcad))::int AS qtd
     FROM hcm_programacao_ferias fe
     JOIN hcm_colaboradores c ON c.numemp = fe.numemp AND c.tipcol = fe.tipcol AND c.numcad = fe.numcad
-    WHERE ${cond} AND c.sitafa <> 7 AND fe.inifer <= ${ate}::date AND fe.inifer + (fe.diafer + fe.diaabo)::int > ${ate}::date`);
+    WHERE ${cond} AND c.sitafa <> 7 AND fe.removido_em_senior IS NULL AND fe.inifer <= ${ate}::date AND fe.inifer + (fe.diafer + fe.diaabo)::int > ${ate}::date`);
 
   const [saldoTotal] = await consulta<{ dias: number; colaboradores: number }>(Prisma.sql`
     SELECT COALESCE(sum(p.qtdsld), 0)::float8 AS dias, count(DISTINCT (p.numemp, p.tipcol, p.numcad))::int AS colaboradores
     FROM hcm_periodos_ferias p
     JOIN hcm_colaboradores c ON c.numemp = p.numemp AND c.tipcol = p.tipcol AND c.numcad = p.numcad
-    WHERE ${cond} AND c.sitafa <> 7 AND p.sitper = 0 AND p.qtdsld > 0 AND p.fimper <= ${ate}::date`);
+    WHERE ${cond} AND c.sitafa <> 7 AND p.removido_em_senior IS NULL AND p.sitper = 0 AND p.qtdsld > 0 AND p.fimper <= ${ate}::date`);
 
   const lista = individual
     ? (() => {

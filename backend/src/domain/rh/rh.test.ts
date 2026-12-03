@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Request } from "express";
 import { condicoesColaborador, lerFiltro, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
 import { pct, suprimir } from "./comum";
@@ -41,6 +43,39 @@ test("filtro: as condições de cadastro são parametrizadas", () => {
   assert.equal(typeof sql.sql, "string");
   assert.equal(sql.values.length, 5);
   assert.doesNotMatch(sql.sql, /77205|ANA/);
+});
+
+// Tabelas do espelho que são fatos (linhas que o Senior apaga e a varredura só marca). As de cadastro auxiliar (nomes de cargo, local,
+// situação...) ficam de fora: servem de rótulo para o histórico.
+const TABELAS_DE_FATOS = [
+  "hcm_colaboradores", "hcm_situacao_ponto", "hcm_apuracao_ponto", "hcm_marcacoes", "hcm_lancamentos_bh", "hcm_afastamentos",
+  "hcm_periodos_ferias", "hcm_programacao_ferias", "hcm_verbas_folha", "hcm_calculos_folha", "hcm_historico_salarial", "hcm_rescisoes",
+  "hcm_verbas_rescisao",
+];
+
+test("nenhuma consulta do RH conta linha já removida no Senior", () => {
+  assert.match(condicoesColaborador(lerFiltro(req({}))).sql, /c\.removido_em_senior IS NULL/);
+  const fontes = readdirSync(__dirname)
+    .filter((n) => n.endsWith(".ts") && !n.endsWith(".test.ts"))
+    .map((n) => join(__dirname, n))
+    .concat(join(__dirname, "../../routes/rh/index.ts"));
+  const faltas: string[] = [];
+  for (const arquivo of fontes) {
+    const fonte = readFileSync(arquivo, "utf8");
+    const usos = new Map<string, { tabela: string; alias: string; qtd: number }>();
+    for (const [, tabela, alias] of fonte.matchAll(/\b(?:FROM|JOIN)\s+(hcm_[a-z_]+)(?:\s+([a-z]{1,4})\b)?/g)) {
+      // Colaboradores: nas telas o filtro vem de condicoesColaborador (conferido acima); nas rotas, é conferido aqui.
+      if (!TABELAS_DE_FATOS.includes(tabela) || (tabela === "hcm_colaboradores" && !arquivo.includes("routes"))) continue;
+      assert.ok(alias, `${arquivo}: ${tabela} sem apelido`);
+      const chave = `${tabela} ${alias}`;
+      usos.set(chave, { tabela, alias, qtd: (usos.get(chave)?.qtd ?? 0) + 1 });
+    }
+    for (const u of usos.values()) {
+      const filtros = fonte.split(`${u.alias}.removido_em_senior IS NULL`).length - 1;
+      if (filtros < u.qtd) faltas.push(`${arquivo}: ${u.tabela} (${u.alias}) usada ${u.qtd}x, filtrada ${filtros}x`);
+    }
+  }
+  assert.deepEqual(faltas, []);
 });
 
 test("datas: somar meses e primeiro dia do mês", () => {

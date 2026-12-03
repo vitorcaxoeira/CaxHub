@@ -101,10 +101,12 @@ export function lerPessoa(v: unknown): PessoaPonto | null {
 }
 
 /** Condições (AND) sobre a tabela de colaboradores de alias `c`. Sempre retorna um fragmento
- * válido (`TRUE` quando não há filtro de cadastro). O período fica por conta de cada tela. */
+ * válido: no mínimo, deixa de fora quem já foi removido no Senior (a varredura da sincronização só
+ * marca a linha; TODA consulta do RH sobre tabela de fatos `hcm_*` precisa ignorar as marcadas).
+ * O período fica por conta de cada tela. */
 export function condicoesColaborador(f: FiltroRh, alias = "c"): Prisma.Sql {
   const a = Prisma.raw(alias);
-  const partes: Prisma.Sql[] = [Prisma.sql`TRUE`];
+  const partes: Prisma.Sql[] = [Prisma.sql`${a}.removido_em_senior IS NULL`];
   if (f.empresa !== undefined) partes.push(Prisma.sql`${a}.numemp = ${f.empresa}`);
   if (f.filial !== undefined) partes.push(Prisma.sql`${a}.codfil = ${f.filial}`);
   if (f.tipcol) partes.push(Prisma.sql`${a}.tipcol IN (${Prisma.join(f.tipcol)})`);

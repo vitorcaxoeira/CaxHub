@@ -23,7 +23,7 @@ function base(f: FiltroRh, cond: Prisma.Sql): Prisma.Sql {
     FROM hcm_situacao_ponto sp
     JOIN hcm_situacoes st ON st.codsit = sp.codsit
     JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
-    WHERE ${cond} AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date`;
+    WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date`;
 }
 
 const TRABALHADAS = Prisma.sql`sum(sp.qtdhor) FILTER (WHERE st.conabs = 2)`;
@@ -105,7 +105,7 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
       JOIN hcm_situacoes st ON st.codsit = sp.codsit
       JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
       ${Prisma.raw(join)}
-      WHERE ${cond} AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
+      WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
       GROUP BY 1 HAVING COALESCE(${AUSENCIA}, 0) + COALESCE(${TRABALHADAS}, 0) > 0
       ORDER BY 4 DESC LIMIT 20`);
   const [porCentroCusto, porCargo] = await Promise.all([
@@ -126,7 +126,7 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
     FROM hcm_afastamentos a
     JOIN hcm_colaboradores c ON c.numemp = a.numemp AND c.tipcol = a.tipcol AND c.numcad = a.numcad
     LEFT JOIN hcm_situacoes s ON s.codsit = a.sitafa
-    WHERE ${cond} AND a.sitafa <> 7 AND a.datafa BETWEEN ${f.de}::date AND ${f.ate}::date
+    WHERE ${cond} AND a.removido_em_senior IS NULL AND a.sitafa <> 7 AND a.datafa BETWEEN ${f.de}::date AND ${f.ate}::date
     GROUP BY 1 ORDER BY 2 DESC`);
 
   const ranking = individual
