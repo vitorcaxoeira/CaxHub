@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Aviso, GradeKpis, Kpi, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
 import { BarrasH, Colunas, GradeDePaineis } from "../../components/rh/graficos";
 import { fmtHoras, fmtInt, fmtPct, fmtPessoas } from "../../components/rh/formato";
+import { ModalDetalheAusencia, PessoaDoRanking } from "../../components/rh/ModalDetalheAusencia";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
 
 interface GrupoAus {
@@ -30,7 +32,7 @@ interface Absenteismo extends RespostaBase {
   porCentroCusto: GrupoAus[];
   porCargo: GrupoAus[];
   afastamentos: { rotulo: string; qtd: number; diasMedios: number | null; emCurso: number }[];
-  ranking: { nome: string | null; horasAusencia: number; dias: number; indice: number | null }[] | null;
+  ranking: (PessoaDoRanking & { horasAusencia: number; dias: number; indice: number | null })[] | null;
 }
 
 // Semáforo de referência (não é meta do cliente): índice de absenteísmo até ~3% é considerado saudável.
@@ -45,6 +47,7 @@ const barrasGrupo = (g: GrupoAus[]) =>
 export function Absenteismo() {
   const { dados: d, carregando, erro } = useRh<Absenteismo>("absenteismo");
   const k = d?.kpis;
+  const [detalhe, setDetalhe] = useState<PessoaDoRanking | null>(null);
 
   return (
     <PaginaRh
@@ -143,7 +146,18 @@ export function Absenteismo() {
                 chave="rh.absenteismo.ranking"
                 colunas={[
                   { nome: "nome", tipo: "texto", titulo: "Colaborador", render: (l) => l.nome },
-                  { nome: "dias", tipo: "inteiro", titulo: "Dias com ausência", render: (l) => fmtInt(l.dias), alinhar: "dir", formatarResumo: (v) => fmtInt(v) },
+                  {
+                    nome: "dias",
+                    tipo: "inteiro",
+                    titulo: "Dias com ausência",
+                    render: (l) => (
+                      <button type="button" className="text-primary underline underline-offset-2 hover:no-underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Ver os dias com ausência" onClick={() => setDetalhe(l)}>
+                        {fmtInt(l.dias)}
+                      </button>
+                    ),
+                    alinhar: "dir",
+                    formatarResumo: (v) => fmtInt(v),
+                  },
                   { nome: "horasAusencia", tipo: "decimal", titulo: "Horas", render: (l) => fmtHoras(l.horasAusencia), alinhar: "dir", formatarResumo: (v) => fmtHoras(v) },
                   { nome: "indice", tipo: "decimal", titulo: "Índice", render: (l) => fmtPct(l.indice), alinhar: "dir", formatarResumo: (v) => fmtPct(v) },
                 ]}
@@ -154,6 +168,8 @@ export function Absenteismo() {
           ) : (
             <Aviso tom="info">O ranking nominal de ausências fica com o papel RH.</Aviso>
           )}
+
+          {detalhe && <ModalDetalheAusencia pessoa={detalhe} onClose={() => setDetalhe(null)} />}
         </>
       )}
     </PaginaRh>

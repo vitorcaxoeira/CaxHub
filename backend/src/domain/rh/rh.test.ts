@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Request } from "express";
-import { condicoesColaborador, lerFiltro, primeiroDiaDoMes, somarMeses } from "./filtros";
+import { condicoesColaborador, lerFiltro, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
 import { pct, suprimir } from "./comum";
 import { iniciativaDaCausa } from "./dominios";
 
@@ -77,4 +77,11 @@ test("causas de demissão: iniciativa", () => {
   assert.equal(iniciativaDaCausa(26), "acordo");
   assert.equal(iniciativaDaCausa(8), "outros");
   assert.equal(iniciativaDaCausa(null), "outros");
+});
+
+test("detalhe nominal: a pessoa não colide com o tipcol do filtro da tela", () => {
+  const r = req({ tipcol: "1,3", pessoa: "1:1:42" });
+  assert.deepEqual(lerFiltro(r).tipcol, [1, 3]);
+  assert.deepEqual(lerPessoa(r.query.pessoa), { numemp: 1, tipcol: 1, numcad: 42 });
+  for (const ruim of [undefined, "", "1:1", "1:1:x", ["1:1:42"], "1:1:42; DROP TABLE x"]) assert.equal(lerPessoa(ruim), null);
 });

@@ -3,14 +3,14 @@ import { Prisma } from "@prisma/client";
 import { AuthenticatedRequest, requireAuth } from "../../auth/middleware";
 import { prisma } from "../../db/prisma";
 import { podeAcessarRh } from "../../domain/rh/acesso";
-import { FiltroRh, lerFiltro, veIndividual } from "../../domain/rh/filtros";
+import { FiltroRh, lerFiltro, lerPessoa, veIndividual } from "../../domain/rh/filtros";
 import { TIPO_COLABORADOR } from "../../domain/rh/dominios";
 import { quadro } from "../../domain/rh/quadro";
 import { folha } from "../../domain/rh/folha";
 import { rescisoes } from "../../domain/rh/rescisoes";
 import { reajustes } from "../../domain/rh/reajustes";
 import { turnover } from "../../domain/rh/turnover";
-import { absenteismo } from "../../domain/rh/absenteismo";
+import { absenteismo, detalheAbsenteismo } from "../../domain/rh/absenteismo";
 import { ponto } from "../../domain/rh/ponto";
 import { jornada } from "../../domain/rh/jornada";
 import { ferias } from "../../domain/rh/ferias";
@@ -76,6 +76,30 @@ tela("/ponto", "ponto", ponto, SO_EMPREGADOS);
 tela("/jornada", "jornada", jornada, SO_EMPREGADOS);
 tela("/ferias", "ferias", ferias, SO_EMPREGADOS);
 tela("/dre", "dre", dre, SO_EMPREGADOS);
+
+// GET /absenteismo/detalhe?pessoa=numemp:tipcol:numcad: os dias de ausência de uma pessoa do ranking, com o mesmo filtro da tela.
+rhRouter.get("/absenteismo/detalhe", async (req: Request, res: Response) => {
+  try {
+    const individual = veIndividual(req);
+    if (!individual) {
+      res.status(403).json({ error: "O detalhe nominal de ausências fica com o papel RH" });
+      return;
+    }
+    const pessoa = lerPessoa(req.query.pessoa);
+    if (!pessoa) {
+      res.status(400).json({ error: "Informe a pessoa (numemp:tipcol:numcad)" });
+      return;
+    }
+    const f = lerFiltro(req, SO_EMPREGADOS);
+    res.json({
+      ...(await detalheAbsenteismo(f, pessoa)),
+      acesso: { individual },
+      filtro: { ...f, tipcol: f.tipcol ?? null },
+    });
+  } catch (error) {
+    handleError(res, error, "absenteismo-detalhe");
+  }
+});
 
 // GET /filtros: opções do filtro único + até onde os dados vão. Centros de custo, locais e cargos
 // aparecem só se há (ou houve) colaborador neles.

@@ -86,6 +86,20 @@ export function lerFiltro(req: Request, tipcolPadrao?: number[]): FiltroRh {
   return f;
 }
 
+export interface PessoaPonto {
+  numemp: number;
+  tipcol: number;
+  numcad: number;
+}
+
+/** "numemp:tipcol:numcad" do detalhe nominal. Um parâmetro só, com nome próprio: a requisição leva junto o filtro da tela, que também tem
+ * `tipcol`, e dois parâmetros com o mesmo nome chegavam como lista. */
+export function lerPessoa(v: unknown): PessoaPonto | null {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{1,9}):(\d{1,2}):(\d{1,9})$/.exec(v);
+  return m ? { numemp: Number(m[1]), tipcol: Number(m[2]), numcad: Number(m[3]) } : null;
+}
+
 /** Condições (AND) sobre a tabela de colaboradores de alias `c`. Sempre retorna um fragmento
  * válido (`TRUE` quando não há filtro de cadastro). O período fica por conta de cada tela. */
 export function condicoesColaborador(f: FiltroRh, alias = "c"): Prisma.Sql {
