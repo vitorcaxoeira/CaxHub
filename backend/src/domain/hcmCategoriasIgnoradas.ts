@@ -29,6 +29,77 @@ export async function colaboradorIgnorado(c: { numemp: number; tipcol: number; n
   return linha.ignorado;
 }
 
+/** Domínio do HCM com os nomes das categorias. */
+export const DOMINIO_CATEGORIA = "LCateSo";
+
+export interface ContagemCategoria {
+  cateso: number | null;
+  colaboradores: number;
+  ativos: number;
+  consultores: number;
+}
+
+/** O que há no espelho por categoria, contando TODOS (inclusive os ignorados): é o que a tela de configuração mostra antes de marcar. */
+export function contagemPorCategoria(): Promise<ContagemCategoria[]> {
+  return prisma.$queryRaw<ContagemCategoria[]>`
+    SELECT c.cateso, count(*)::int AS colaboradores,
+           count(*) FILTER (WHERE c.sitafa IS DISTINCT FROM 7)::int AS ativos,
+           count(co.codusu)::int AS consultores
+    FROM hcm_colaboradores c
+    LEFT JOIN consultor_vinculos v ON v.hcm_numemp = c.numemp AND v.hcm_tipcol = c.tipcol AND v.hcm_numcad = c.numcad
+    LEFT JOIN consultores co ON co.codemp = v.codemp AND co.codusu = v.codusu AND co.removido_em_senior IS NULL
+    WHERE c.removido_em_senior IS NULL
+    GROUP BY c.cateso`;
+}
+
+export interface CategoriaEsocial {
+  cateso: number;
+  /** Nome no dicionário do HCM; nulo quando o código está na base (ou marcado) e o domínio não o tem. */
+  descricao: string | null;
+  colaboradores: number;
+  ativos: number;
+  consultores: number;
+  ignorada: boolean;
+}
+
+/** Junta as opções do dicionário, o que há na base e o que está marcado: nenhum dos três esconde um código dos outros. */
+export function montarCategorias(dominio: { keynam: string; valkey: string }[], contagens: ContagemCategoria[], marcadas: number[]) {
+  const nomes = new Map(dominio.map((o) => [Number(o.keynam), String(o.valkey).trim()]));
+  const porCodigo = new Map(contagens.filter((c) => c.cateso != null).map((c) => [c.cateso as number, c]));
+  const ignoradas = new Set(marcadas);
+  const codigos = [...new Set([...nomes.keys(), ...porCodigo.keys(), ...ignoradas])].filter((n) => Number.isInteger(n)).sort((a, b) => a - b);
+  const categorias: CategoriaEsocial[] = codigos.map((cateso) => {
+    const c = porCodigo.get(cateso);
+    return {
+      cateso,
+      descricao: nomes.get(cateso) ?? null,
+      colaboradores: c?.colaboradores ?? 0,
+      ativos: c?.ativos ?? 0,
+      consultores: c?.consultores ?? 0,
+      ignorada: ignoradas.has(cateso),
+    };
+  });
+  return { categorias, semCategoria: contagens.find((c) => c.cateso == null)?.colaboradores ?? 0 };
+}
+
+/** Lista de códigos vinda da tela; qualquer item inválido recusa o pedido inteiro. */
+export function lerCategorias(v: unknown): number[] | null {
+  if (!Array.isArray(v) || !v.every((n) => Number.isInteger(n) && n >= 0 && n <= 99999)) return null;
+  return [...new Set(v as number[])];
+}
+
+export async function listarCategoriasIgnoradas(): Promise<number[]> {
+  return (await prisma.rhCategoriaEsocialIgnorada.findMany({ select: { cateso: true } })).map((c) => c.cateso);
+}
+
+/** Grava o conjunto marcado; quem já estava mantém quem marcou e quando. */
+export async function salvarCategoriasIgnoradas(categorias: number[], userId: number): Promise<void> {
+  await prisma.$transaction([
+    prisma.rhCategoriaEsocialIgnorada.deleteMany({ where: { cateso: { notIn: categorias } } }),
+    prisma.rhCategoriaEsocialIgnorada.createMany({ data: categorias.map((cateso) => ({ cateso, criadoPor: userId })), skipDuplicates: true }),
+  ]);
+}
+
 /** Quantas categorias estão marcadas (o aviso das telas de Pessoas). */
 export function contarCategoriasIgnoradas(): Promise<number> {
   return prisma.rhCategoriaEsocialIgnorada.count();

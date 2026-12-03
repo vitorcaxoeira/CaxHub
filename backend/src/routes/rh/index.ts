@@ -3,7 +3,18 @@ import { Prisma } from "@prisma/client";
 import { AuthenticatedRequest, requireAuth } from "../../auth/middleware";
 import { prisma } from "../../db/prisma";
 import { podeAcessarRh } from "../../domain/rh/acesso";
-import { categoriaNaoIgnoradaSql, contarCategoriasIgnoradas } from "../../domain/hcmCategoriasIgnoradas";
+import {
+  DOMINIO_CATEGORIA,
+  categoriaNaoIgnoradaSql,
+  contagemPorCategoria,
+  contarCategoriasIgnoradas,
+  lerCategorias,
+  listarCategoriasIgnoradas,
+  montarCategorias,
+  salvarCategoriasIgnoradas,
+} from "../../domain/hcmCategoriasIgnoradas";
+import { getFieldDomainValues } from "../../soap/metadata";
+import { comCache } from "../../soap/metadataCache";
 import { FiltroRh, lerFiltro, lerPessoa, veIndividual } from "../../domain/rh/filtros";
 import { TIPO_COLABORADOR } from "../../domain/rh/dominios";
 import { quadro } from "../../domain/rh/quadro";
@@ -17,7 +28,8 @@ import { jornada } from "../../domain/rh/jornada";
 import { ferias } from "../../domain/rh/ferias";
 import { dre } from "../../domain/rh/dre";
 
-// Módulo RH (Senior HCM): todas as telas leem do espelho local (hcm_*), nunca do Senior ao vivo.
+// Módulo RH (Senior HCM): todas as telas leem do espelho local (hcm_*), nunca do Senior ao vivo (a configuração só consulta o DICIONÁRIO
+// do HCM, para os nomes das categorias eSocial).
 // Acessam o admin e o gestor do departamento 11 (DHO) (dado sensível: folha, salário individual, rescisão), e os
 // dois veem tudo, inclusive nome e valor individual. Um papel só-agregado, se vier, usa a supressão de grupos
 // pequenos de domain/rh/comum.ts.
@@ -101,6 +113,35 @@ rhRouter.get("/absenteismo/detalhe", async (req: Request, res: Response) => {
     });
   } catch (error) {
     handleError(res, error, "absenteismo-detalhe");
+  }
+});
+
+// Pessoas › Configurações: categorias eSocial ignoradas nos dashboards do HCM. As opções vêm do dicionário (metadado, 12 h em cache) e as
+// contagens do espelho, com todos os colaboradores.
+rhRouter.get("/configuracao/categorias-esocial", async (_req, res) => {
+  try {
+    const [dominio, contagens, marcadas] = await Promise.all([
+      comCache(`dominio:hcm:${DOMINIO_CATEGORIA}`, () => getFieldDomainValues(DOMINIO_CATEGORIA, "hcm")),
+      contagemPorCategoria(),
+      listarCategoriasIgnoradas(),
+    ]);
+    res.json(montarCategorias(dominio, contagens, marcadas));
+  } catch (error) {
+    handleError(res, error, "categorias-esocial");
+  }
+});
+
+rhRouter.put("/configuracao/categorias-esocial", async (req: AuthenticatedRequest, res) => {
+  try {
+    const categorias = lerCategorias(req.body?.ignoradas);
+    if (!categorias) {
+      res.status(400).json({ error: "Informe ignoradas: lista com os códigos das categorias" });
+      return;
+    }
+    await salvarCategoriasIgnoradas(categorias, req.user!.userId);
+    res.json({ ok: true });
+  } catch (error) {
+    handleError(res, error, "categorias-esocial-salvar");
   }
 });
 

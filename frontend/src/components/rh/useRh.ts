@@ -8,6 +8,8 @@ import { useAplicarPadroesRh } from "./usePadroesRh";
 
 export interface RespostaBase {
   acesso: { individual: boolean };
+  /** Quantas categorias eSocial estão marcadas para ficar de fora (Pessoas › Configurações). */
+  categoriasIgnoradas?: number;
   filtro: { tipcol: number[] | null; tipcolImplicito?: boolean };
 }
 
