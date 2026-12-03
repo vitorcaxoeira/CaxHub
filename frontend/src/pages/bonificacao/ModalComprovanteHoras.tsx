@@ -34,6 +34,8 @@ export interface LinhaBanco {
   situacao: string | null;
   origem: string | null;
   minutos: number;
+  /** Crédito que entra como extra no cálculo; débitos aparecem só para conferência. */
+  entra: boolean;
   acumulado: number;
 }
 export interface LinhaKyria {
@@ -91,13 +93,21 @@ const COLUNAS_BANCO: DefColuna<LinhaBanco>[] = [
     titulo: "Horas",
     direita: true,
     largura: 100,
-    dica: "Crédito positivo, débito negativo",
+    dica: "Crédito positivo, débito negativo. Só os créditos entram no cálculo",
     classe: mono,
     formatarValor: fmtMin,
     formatarResumo: fmtMin,
-    render: (l) => <span className={l.minutos < 0 ? "text-destructive" : undefined}>{fmtHorasMinutos(l.minutos)}</span>,
+    render: (l) =>
+      l.entra ? (
+        fmtHorasMinutos(l.minutos)
+      ) : (
+        <>
+          <span className={l.minutos < 0 ? "text-destructive" : "text-muted"}>{fmtHorasMinutos(l.minutos)}</span>
+          <div className="font-sans text-[10.5px] text-muted">não entra no cálculo</div>
+        </>
+      ),
   },
-  { nome: "acumulado", titulo: "Acumulado no mês", direita: true, largura: 130, dica: "Soma dos movimentos do mês até esta linha, sem o saldo anterior", classe: mono, formatarValor: fmtMin, resumos: [], render: (l) => fmtHorasMinutos(l.acumulado) },
+  { nome: "acumulado", titulo: "Acumulado no cálculo", direita: true, largura: 150, dica: "Soma dos créditos que entram no cálculo até esta linha", classe: mono, formatarValor: fmtMin, resumos: [], render: (l) => fmtHorasMinutos(l.acumulado) },
 ];
 
 const COLUNAS_KYRIA: DefColuna<LinhaKyria>[] = [
@@ -133,12 +143,11 @@ const LOCAIS_KYRIA: ColunaLocal[] = [
 
 const somaDe = (linhas: { minutos: number }[]) => linhas.reduce((s, l) => s + l.minutos, 0);
 
-/** Subtítulo do modal: quantos lançamentos e a soma; no banco, créditos, débitos, saldo e se entrou no cálculo. */
+/** Subtítulo do modal: quantos lançamentos e a soma; no banco, os créditos (que entram), os débitos (que não entram) e o saldo. */
 export function resumoDoComprovante(c: Comprovante): string {
   if (c.tipo === "banco") {
     const { creditos, debitos, saldo } = c.banco;
-    const entrou = saldo > 0 ? "entrou como extra" : saldo < 0 ? "saldo negativo: não entrou no cálculo" : "saldo zerado: nada a somar";
-    return `${c.linhas.length} lançamento(s) no mês · créditos ${fmtHorasMinutos(creditos)} · débitos ${fmtHorasMinutos(-debitos)} · saldo ${fmtHorasMinutos(saldo)} (${entrou})`;
+    return `${c.linhas.length} lançamento(s) no mês · créditos ${fmtHorasMinutos(creditos)} (${creditos > 0 ? "entram como extra" : "nada a somar"}) · débitos ${fmtHorasMinutos(-debitos)} (não entram) · saldo do banco ${fmtHorasMinutos(saldo)}`;
   }
   const unidade = c.tipo === "kyria" ? "apontamento(s)" : "dia(s)";
   const quantidade = c.tipo === "kyria" ? c.linhas.length : new Set(c.linhas.map((l) => l.data)).size;
@@ -147,7 +156,8 @@ export function resumoDoComprovante(c: Comprovante): string {
 
 /** A soma das linhas difere do número que estava na tela (a base mudou depois de a lista carregar)? Compara em minutos inteiros, como a tela mostra. */
 export function divergeDaTela(c: Comprovante, minutosNaTela: number): boolean {
-  const soma = c.tipo === "banco" ? c.banco.saldo : somaDe(c.linhas);
+  // No banco o número da lista são os créditos que entram (o saldo e os débitos só aparecem no comprovante).
+  const soma = c.tipo === "banco" ? c.banco.creditos : somaDe(c.linhas);
   return Math.round(soma) !== Math.round(minutosNaTela);
 }
 

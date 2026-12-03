@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { SITRAT_CANCELADO } from "./ratDominio";
 
 // Análises Kyria › Análise de Tempos (02/12/2026): para cada consultor ligado ao Kyria, o tempo apontado no mês comparado com o tempo no Kyria.
-//   CLT: horas apontadas = horas trabalhadas do ponto (HCM) + extras do banco de horas (saldo do mês, só quando positivo). Mesma conta de
+//   CLT: horas apontadas = horas trabalhadas do ponto (HCM) + extras (créditos do banco de horas no mês; débitos não descontam). Mesma conta de
 //        domain/bonificacaoHoras.ts (horasDoMes), reaproveitada pelos fragmentos de SQL daquele arquivo.
 //   PJ:  horas apontadas = horas realizadas no CaxHub no mês (itens de RAT + sessões encerradas e não confirmadas). Mesma regra de
 //        horasRealizadasPorConsultorNoPeriodo (domain/resumoConsultor.ts), em SQL porque a lista filtra e ordena no banco.

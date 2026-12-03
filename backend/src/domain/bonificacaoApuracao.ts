@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { arredondar, media, mesSeguinte, minutosParaHoras, percentualDe, sextasDoMes, type FonteIndicador } from "./bonificacao";
-import { filtroPontoTrabalhadoSql, horasDoMes, saldoBancoDoMesSql } from "./bonificacaoHoras";
+import { bancoDoMesSql, filtroPontoTrabalhadoSql, horasDoMes } from "./bonificacaoHoras";
 
 // Gestão de Bonificação: apuração dos indicadores automáticos (Kyria e ponto HCM). Cada função devolve `valor` (nulo = sem dado: o resultado
 // fica pendente até alguém informar) e `detalhe` (a memória de cálculo, gravada no resultado e mostrada na tela). Competência = dia 1 do mês;
@@ -123,9 +123,9 @@ async function apurarPctPonto(ctx: ContextoApuracao): Promise<Apurado> {
     JOIN hcm_situacoes st ON st.codsit = sp.codsit
     WHERE ${filtroPontoTrabalhadoSql(vinculo.hcmNumemp, vinculo.hcmTipcol, vinculo.hcmNumcad, ini, fim)}`;
 
-  const [banco] = await prisma.$queryRaw<{ minutos: number | null }[]>(saldoBancoDoMesSql(vinculo.hcmNumemp, vinculo.hcmTipcol, vinculo.hcmNumcad, ini, fim));
-  // Denominador = total do mês (trabalhadas + saldo POSITIVO do banco de horas): domain/bonificacaoHoras.ts, a mesma regra da tela.
-  const mes = horasDoMes({ trabalhadas: ponto.minutos, saldoBanco: banco.minutos, kyria: kyria.minutos });
+  const [banco] = await prisma.$queryRaw<{ minutos: number | null; creditos: number | null }[]>(bancoDoMesSql(vinculo.hcmNumemp, vinculo.hcmTipcol, vinculo.hcmNumcad, ini, fim));
+  // Denominador = total do mês (trabalhadas + CRÉDITOS do banco de horas): domain/bonificacaoHoras.ts, a mesma regra da tela.
+  const mes = horasDoMes({ trabalhadas: ponto.minutos, creditosBanco: banco.creditos, kyria: kyria.minutos });
 
   const detalhe = {
     minutosKyria: arredondar(kyria.minutos, 2),
@@ -133,7 +133,6 @@ async function apurarPctPonto(ctx: ContextoApuracao): Promise<Apurado> {
     minutosPonto: ponto.minutos,
     horasPonto: minutosParaHoras(ponto.minutos),
     saldoBancoMinutos: banco.minutos ?? 0,
-    ...((banco.minutos ?? 0) < 0 ? { bancoDeHoras: "Saldo do mês negativo: não entrou no cálculo" } : {}),
     minutosExtras: mes.minutosExtras,
     minutosTotal: mes.minutosTotal,
     horasTotal: minutosParaHoras(mes.minutosTotal),

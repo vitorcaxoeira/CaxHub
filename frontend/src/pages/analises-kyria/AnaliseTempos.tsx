@@ -7,7 +7,7 @@ import { ModalComprovanteHoras, type PedidoDeComprovante } from "../bonificacao/
 import { classeFiltro, competenciaPadrao, fmtCompetencia, fmtHorasMinutos, useConsultores } from "../bonificacao/comum";
 
 // Análises Kyria › Análise de Tempos (02/12/2026): uma linha por consultor ligado ao Kyria, CLT ou PJ, com as horas apontadas no mês, as horas
-// no Kyria, o tempo ocioso e o %. CLT: horas trabalhadas do ponto + extras do banco; PJ: horas apontadas no CaxHub. Os links de comprovante
+// no Kyria, o tempo ocioso e o %. CLT: horas trabalhadas do ponto + créditos do banco de horas; PJ: horas apontadas no CaxHub. Os links de comprovante
 // (trabalhadas, banco e Kyria) só valem para o CLT. Mesmos totalizadores e recursos de Horas Kyria x Trabalhadas (lista do kit, detalhe por
 // time e área, impressão, PDF e CSV). Backend: GET /analises-kyria/tempos (routes/analisesKyria.ts).
 
@@ -71,16 +71,16 @@ export const COLUNAS: DefColuna<LinhaTempos, AcoesHoras>[] = [
       </span>
     ),
   },
-  colunaHoras<LinhaTempos>("minutosApontados", "Horas apontadas", 130, "CLT: horas trabalhadas do ponto + extras do banco. PJ: horas apontadas no CaxHub"),
+  colunaHoras<LinhaTempos>("minutosApontados", "Horas apontadas", 130, "CLT: horas trabalhadas do ponto + créditos do banco de horas. PJ: horas apontadas no CaxHub"),
   colunaHoras<LinhaTempos>("minutosKyria", "Horas Kyria", 110, "Horas apontadas no Kyria no mês", "kyria", true),
   colunaHoras<LinhaTempos>("minutosOcioso", "Ocioso", 100, "Horas apontadas − horas Kyria (negativo: o Kyria passou das apontadas)"),
   { nome: "percentual", titulo: "%", direita: true, largura: 80, dica: "Horas Kyria ÷ horas apontadas", classe: "font-mono text-sm font-semibold tabular-nums text-primary", render: (l) => pct(l.percentual) },
   { ...colunaHoras<LinhaTempos>("minutosPonto", "Horas trabalhadas", 130, "Horas trabalhadas do ponto (HCM), só CLT", "ponto", true), ocultaPorPadrao: true },
   {
-    ...colunaHoras<LinhaTempos>("saldoBanco", "Banco de horas", 120, "Saldo do banco de horas no mês (créditos − débitos), só CLT. Só o positivo entra nas horas apontadas", "banco", true),
+    ...colunaHoras<LinhaTempos>("saldoBanco", "Banco de horas", 120, "Créditos do banco de horas no mês, só CLT (atraso, saída e falta não descontam). Clique para ver todos os lançamentos e o saldo", "banco", true),
     ocultaPorPadrao: true,
   },
-  { ...colunaHoras<LinhaTempos>("minutosExtras", "Extras", 100, "Saldo do banco de horas no mês, quando positivo (CLT)"), ocultaPorPadrao: true },
+  { ...colunaHoras<LinhaTempos>("minutosExtras", "Extras", 100, "Créditos do banco de horas no mês (CLT); atraso, saída e falta não descontam"), ocultaPorPadrao: true },
   { nome: "motivo", titulo: "Observação", largura: 260, ocultaPorPadrao: true, classe: "text-sm text-warning", texto: (l) => l.motivo, render: (l) => l.motivo ?? "" },
 ];
 
@@ -133,7 +133,7 @@ export function AnaliseTempos() {
       <div className="mb-4">
         <h1 className="font-display text-2xl font-bold text-foreground">Análise de Tempos</h1>
         <p className="mt-1 text-sm text-muted">
-          Tempo apontado no mês comparado com o tempo no Kyria, por consultor ligado ao Kyria. Para CLT, o apontado é o ponto (HCM) mais as extras do banco de horas; para PJ, o
+          Tempo apontado no mês comparado com o tempo no Kyria, por consultor ligado ao Kyria. Para CLT, o apontado é o ponto (HCM) mais os créditos do banco de horas; para PJ, o
           que foi apontado no CaxHub. O ocioso é o apontado menos o Kyria, e o % é o Kyria sobre o apontado. Clique na linha (ou em "Expandir todos") para ver os times e as áreas
           dos chamados sob cada consultor.
         </p>

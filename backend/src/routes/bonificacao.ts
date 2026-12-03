@@ -26,7 +26,7 @@ import {
   type SentidoIndicador,
 } from "../domain/bonificacao";
 import { escopoDoUsuario, escopoSql, podeAdministrarBonificacao, podeVerConsultor, type EscopoBonificacao } from "../domain/bonificacaoAcesso";
-import { filtroKyriaNoMesSql, filtroPontoTrabalhadoSql, saldoBancoDoMesSql } from "../domain/bonificacaoHoras";
+import { bancoDoMesSql, filtroKyriaNoMesSql, filtroPontoTrabalhadoSql } from "../domain/bonificacaoHoras";
 import { eTipoComprovante, linhasDoBanco, linhasDoKyria, linhasDoPonto, resumoDoBanco } from "../domain/bonificacaoComprovante";
 import { capturarFilaDoDia } from "../domain/bonificacaoApuracao";
 import { ErroBonificacao, apurarFechamento, auditarBonificacao, dec, faixasDoBanco, horasKyriaPorTime, informarResultado, isoCompetencia, isoDia } from "../domain/bonificacaoDados";
@@ -1198,11 +1198,11 @@ registrarListaConsultavel(
 );
 
 // ---------------------------------------------------------------- relatório: Horas Disponíveis x Trabalhadas (Kyria)
-// Lista do kit (filtro e ordem por coluna, resumo, CSV): uma linha por atendente enquadrado, com as horas trabalhadas do ponto (HCM), o saldo do
-// banco de horas no mês, as extras (saldo positivo), o total do mês, as horas apontadas no Kyria, o tempo ocioso, o % e o PDI do fechamento. O detalhe por time do chamado vem em `porTime` (aberto ao clicar na linha). É calculado na hora
+// Lista do kit (filtro e ordem por coluna, resumo, CSV): uma linha por atendente enquadrado, com as horas trabalhadas do ponto (HCM), os créditos do
+// banco de horas no mês, as extras (créditos do banco), o total do mês, as horas apontadas no Kyria, o tempo ocioso, o % e o PDI do fechamento. O detalhe por time do chamado vem em `porTime` (aberto ao clicar na linha). É calculado na hora
 // (não depende de apurar o fechamento); o PDI só aparece quando o fechamento já foi lançado (quem administra vê o aberto; os demais, o fechado).
 // Mesma regra de domain/bonificacaoApuracao.ts (apurarPctPonto), em domain/bonificacaoHoras.ts: % = minutos do Kyria do mês de Brasília ÷ total do
-// mês (ponto ConAbs 2 + saldo positivo do banco de horas, sem removidos).
+// mês (ponto ConAbs 2 + créditos do banco de horas, sem removidos).
 registrarListaConsultavel(
   bonificacaoRouter,
   "/relatorios/horas-kyria",
@@ -1224,7 +1224,7 @@ registrarListaConsultavel(
       interna: Prisma.sql`
         SELECT x.processo_id AS "processoId", x.processo, x.codemp, x.codfor, co.codusu, COALESCE(co.nomcom, co.nomfor, 'Fornecedor ' || x.codfor) AS consultor,
                ky.minutos::float8 AS "minutosKyria", pt.minutos::float8 AS "minutosPonto",
-               bh.minutos AS "saldoBanco", GREATEST(COALESCE(bh.minutos, 0), 0)::float8 AS "minutosExtras", tm.minutos AS "minutosTotal",
+               bh.creditos AS "saldoBanco", COALESCE(bh.creditos, 0)::float8 AS "minutosExtras", tm.minutos AS "minutosTotal",
                -- Ocioso só quando há o que comparar: total no mês e atendente ligado a um membro do Kyria (sem o vínculo seria "tudo ocioso").
                CASE WHEN tm.minutos > 0 AND EXISTS (SELECT 1 FROM kyria_members m WHERE m.codusu = co.codusu)
                     THEN round((tm.minutos - COALESCE(ky.minutos, 0)::float8)::numeric, 2)::float8 END AS "minutosOcioso",
@@ -1255,8 +1255,8 @@ registrarListaConsultavel(
           SELECT COALESCE(sum(sp.qtdhor), 0) AS minutos FROM hcm_situacao_ponto sp JOIN hcm_situacoes st ON st.codsit = sp.codsit
           WHERE v.hcm_numcad IS NOT NULL AND ${filtroPontoTrabalhadoSql(Prisma.sql`v.hcm_numemp`, Prisma.sql`v.hcm_tipcol`, Prisma.sql`v.hcm_numcad`, ini, fim)}
         ) pt ON TRUE
-        LEFT JOIN LATERAL (${saldoBancoDoMesSql(Prisma.sql`v.hcm_numemp`, Prisma.sql`v.hcm_tipcol`, Prisma.sql`v.hcm_numcad`, ini, fim)}) bh ON TRUE
-        CROSS JOIN LATERAL (SELECT (COALESCE(pt.minutos, 0) + GREATEST(COALESCE(bh.minutos, 0), 0))::float8 AS minutos) tm
+        LEFT JOIN LATERAL (${bancoDoMesSql(Prisma.sql`v.hcm_numemp`, Prisma.sql`v.hcm_tipcol`, Prisma.sql`v.hcm_numcad`, ini, fim)}) bh ON TRUE
+        CROSS JOIN LATERAL (SELECT (COALESCE(pt.minutos, 0) + COALESCE(bh.creditos, 0))::float8 AS minutos) tm
         LEFT JOIN LATERAL (
           SELECT COALESCE(r.valor_informado, r.valor_apurado) AS horas, r.pontos
           FROM bonificacao_resultados r

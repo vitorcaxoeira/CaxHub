@@ -452,7 +452,7 @@ const ROTULO_DETALHE: Record<string, string> = {
   horasPonto: "Horas no ponto",
   saldoBancoMinutos: "Saldo do banco de horas no mês (min)",
   bancoDeHoras: "Banco de horas",
-  minutosExtras: "Extras no cálculo (min)",
+  minutosExtras: "Extras no cálculo: créditos do banco (min)",
   minutosTotal: "Total do mês (min)",
   horasTotal: "Total do mês (h)",
   membrosKyria: "Membro(s) Kyria",

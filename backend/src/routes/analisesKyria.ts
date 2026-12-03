@@ -2,7 +2,7 @@ import { NextFunction, Request, Response, Router } from "express";
 import { Prisma } from "@prisma/client";
 import { AuthenticatedRequest, requireAuth } from "../auth/middleware";
 import { escopoDoUsuario, escopoSql } from "../domain/bonificacaoAcesso";
-import { filtroKyriaNoMesSql, filtroPontoTrabalhadoSql, saldoBancoDoMesSql } from "../domain/bonificacaoHoras";
+import { bancoDoMesSql, filtroKyriaNoMesSql, filtroPontoTrabalhadoSql } from "../domain/bonificacaoHoras";
 import { TIPCOL_CLT, minutosApontadosPjSql } from "../domain/analiseTempos";
 import { competenciaDe } from "../domain/descontos";
 import { hojeBrasil } from "../domain/descontosDados";
@@ -74,8 +74,8 @@ registrarListaConsultavel(
                CASE WHEN c.depexe IS NULL THEN '—' ELSE ${casoSql(Prisma.sql`c.depexe`, DEPEXES, (v) => DEPEXE_LABELS[v], Prisma.sql`('Depto. ' || c.depexe::text)`)} END AS departamento,
                CASE WHEN hc.tipcol = ${TIPCOL_CLT} THEN 'CLT' ELSE 'PJ' END AS vinculo,
                CASE WHEN hc.tipcol = ${TIPCOL_CLT} THEN pt.minutos END AS "minutosPonto",
-               CASE WHEN hc.tipcol = ${TIPCOL_CLT} THEN bh.minutos END AS "saldoBanco",
-               CASE WHEN hc.tipcol = ${TIPCOL_CLT} THEN GREATEST(COALESCE(bh.minutos, 0), 0) END AS "minutosExtras",
+               CASE WHEN hc.tipcol = ${TIPCOL_CLT} THEN bh.creditos END AS "saldoBanco",
+               CASE WHEN hc.tipcol = ${TIPCOL_CLT} THEN COALESCE(bh.creditos, 0) END AS "minutosExtras",
                ap.minutos AS "minutosApontados",
                ky.minutos AS "minutosKyria",
                CASE WHEN ap.minutos > 0 THEN round((ap.minutos - ky.minutos)::numeric, 2)::float8 END AS "minutosOcioso",
@@ -89,14 +89,14 @@ registrarListaConsultavel(
           SELECT COALESCE(sum(sp.qtdhor), 0)::float8 AS minutos FROM hcm_situacao_ponto sp JOIN hcm_situacoes st ON st.codsit = sp.codsit
           WHERE v.hcm_numcad IS NOT NULL AND ${filtroPontoTrabalhadoSql(Prisma.sql`v.hcm_numemp`, Prisma.sql`v.hcm_tipcol`, Prisma.sql`v.hcm_numcad`, ini, fim)}
         ) pt ON TRUE
-        LEFT JOIN LATERAL (${saldoBancoDoMesSql(Prisma.sql`v.hcm_numemp`, Prisma.sql`v.hcm_tipcol`, Prisma.sql`v.hcm_numcad`, ini, fim)}) bh ON TRUE
+        LEFT JOIN LATERAL (${bancoDoMesSql(Prisma.sql`v.hcm_numemp`, Prisma.sql`v.hcm_tipcol`, Prisma.sql`v.hcm_numcad`, ini, fim)}) bh ON TRUE
         LEFT JOIN LATERAL (
           SELECT COALESCE(sum(en.minutes), 0)::float8 AS minutos FROM kyria_time_entries en JOIN kyria_members m ON m.id = en.user_id
           WHERE m.codusu = c.codusu AND ${NO_MES_KYRIA}
         ) ky ON TRUE
         LEFT JOIN LATERAL (SELECT ${minutosApontadosPjSql(Prisma.sql`c.codemp`, Prisma.sql`c.codfor`, ini, fim)} AS minutos) pj ON TRUE
         CROSS JOIN LATERAL (
-          SELECT (CASE WHEN hc.tipcol = ${TIPCOL_CLT} THEN COALESCE(pt.minutos, 0) + GREATEST(COALESCE(bh.minutos, 0), 0) ELSE COALESCE(pj.minutos, 0) END)::float8 AS minutos
+          SELECT (CASE WHEN hc.tipcol = ${TIPCOL_CLT} THEN COALESCE(pt.minutos, 0) + COALESCE(bh.creditos, 0) ELSE COALESCE(pj.minutos, 0) END)::float8 AS minutos
         ) ap
         WHERE c.removido_em_senior IS NULL
           AND ${atendenteKyria === "sim" ? Prisma.sql`EXISTS (SELECT 1 FROM kyria_members km WHERE km.codusu = c.codusu)` : Prisma.sql`NOT EXISTS (SELECT 1 FROM kyria_members km WHERE km.codusu = c.codusu)`}
