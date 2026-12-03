@@ -351,7 +351,7 @@ export function Legenda({ series }: { series: { nome: string; cor: CorSerie; tip
 }
 
 // ---------------------------------------------------------------------------------------------
-// Matriz com cor por intensidade (coortes de retenção, calor por dia).
+// Matriz com cor por intensidade (turnover por local e mês, calor por dia).
 // ---------------------------------------------------------------------------------------------
 
 export function MatrizCalor({
@@ -363,13 +363,20 @@ export function MatrizCalor({
   /** true: valor alto é ruim (vermelho); false: valor alto é bom (verde). */
   altoEhRuim = false,
   vazio = "Sem dados no período.",
+  /** Tooltip da célula sem valor (—). */
+  tituloVazio = "Sem dados",
+  /** Índices de colunas que ficam sem cor (ex.: total do período, fora da escala das demais). */
+  colunasNeutras = [],
 }: {
   colunas: string[];
-  linhas: { rotulo: string; detalhe?: string; celulas: (number | null)[] }[];
+  /** `dicas`: complemento do tooltip, na mesma ordem das células. */
+  linhas: { rotulo: string; detalhe?: string; celulas: (number | null)[]; dicas?: string[] }[];
   formato?: (v: number) => string;
   maximo?: number;
   altoEhRuim?: boolean;
   vazio?: string;
+  tituloVazio?: string;
+  colunasNeutras?: number[];
 }) {
   if (!linhas.length) return <VazioRh>{vazio}</VazioRh>;
   const cor = altoEhRuim ? "var(--destructive)" : "var(--primary)";
@@ -378,7 +385,7 @@ export function MatrizCalor({
       <table className="w-full border-separate border-spacing-1 text-[12px]">
         <thead>
           <tr>
-            <th />
+            <th className="sticky left-0 z-[1] bg-surface" />
             {colunas.map((c) => (
               <th key={c} className="px-1 pb-1 text-center font-mono text-[10px] font-medium uppercase tracking-wider text-muted">
                 {c}
@@ -389,7 +396,7 @@ export function MatrizCalor({
         <tbody>
           {linhas.map((l) => (
             <tr key={l.rotulo}>
-              <td className="whitespace-nowrap pr-2 text-left text-foreground">
+              <td className="sticky left-0 z-[1] whitespace-nowrap bg-surface pr-2 text-left text-foreground">
                 {l.rotulo}
                 {l.detalhe && <span className="ml-1.5 text-[11px] text-muted">{l.detalhe}</span>}
               </td>
@@ -397,8 +404,12 @@ export function MatrizCalor({
                 <td
                   key={i}
                   className="min-w-14 rounded px-2 py-1.5 text-center font-medium tabular-nums"
-                  style={v == null ? { background: "var(--surface-2)", color: "var(--muted)" } : { background: `color-mix(in srgb, ${cor} ${Math.round(Math.min(v / maximo, 1) * 80 + 8)}%, var(--surface))`, color: "var(--foreground)" }}
-                  title={v == null ? "Coorte ainda não completou este horizonte" : formato(v)}
+                  style={
+                    v == null || colunasNeutras.includes(i)
+                      ? { background: "var(--surface-2)", color: v == null ? "var(--muted)" : "var(--foreground)" }
+                      : { background: `color-mix(in srgb, ${cor} ${Math.round(Math.min(v / maximo, 1) * 80 + 8)}%, var(--surface))`, color: "var(--foreground)" }
+                  }
+                  title={[v == null ? tituloVazio : formato(v), l.dicas?.[i]].filter(Boolean).join(" · ")}
                 >
                   {v == null ? "—" : formato(v)}
                 </td>

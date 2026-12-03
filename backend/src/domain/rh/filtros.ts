@@ -86,11 +86,27 @@ export function lerFiltro(req: Request, tipcolPadrao?: number[]): FiltroRh {
   return f;
 }
 
+export interface PessoaPonto {
+  numemp: number;
+  tipcol: number;
+  numcad: number;
+}
+
+/** "numemp:tipcol:numcad" do detalhe nominal. Um parâmetro só, com nome próprio: a requisição leva junto o filtro da tela, que também tem
+ * `tipcol`, e dois parâmetros com o mesmo nome chegavam como lista. */
+export function lerPessoa(v: unknown): PessoaPonto | null {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{1,9}):(\d{1,2}):(\d{1,9})$/.exec(v);
+  return m ? { numemp: Number(m[1]), tipcol: Number(m[2]), numcad: Number(m[3]) } : null;
+}
+
 /** Condições (AND) sobre a tabela de colaboradores de alias `c`. Sempre retorna um fragmento
- * válido (`TRUE` quando não há filtro de cadastro). O período fica por conta de cada tela. */
+ * válido: no mínimo, deixa de fora quem já foi removido no Senior (a varredura da sincronização só
+ * marca a linha; TODA consulta do RH sobre tabela de fatos `hcm_*` precisa ignorar as marcadas).
+ * O período fica por conta de cada tela. */
 export function condicoesColaborador(f: FiltroRh, alias = "c"): Prisma.Sql {
   const a = Prisma.raw(alias);
-  const partes: Prisma.Sql[] = [Prisma.sql`TRUE`];
+  const partes: Prisma.Sql[] = [Prisma.sql`${a}.removido_em_senior IS NULL`];
   if (f.empresa !== undefined) partes.push(Prisma.sql`${a}.numemp = ${f.empresa}`);
   if (f.filial !== undefined) partes.push(Prisma.sql`${a}.codfil = ${f.filial}`);
   if (f.tipcol) partes.push(Prisma.sql`${a}.tipcol IN (${Prisma.join(f.tipcol)})`);

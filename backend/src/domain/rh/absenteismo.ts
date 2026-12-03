@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { consulta, horas, nomeVisivel, pct, rotuloMes, suprimir } from "./comum";
-import { condicoesColaborador, FiltroRh } from "./filtros";
+import { condicoesColaborador, FiltroRh, PessoaPonto } from "./filtros";
 import { TIPO_COLABORADOR } from "./dominios";
 
 // Absenteísmo pelas situações do ponto (R066SIT, em minutos), classificadas pelo próprio Senior
@@ -23,11 +23,44 @@ function base(f: FiltroRh, cond: Prisma.Sql): Prisma.Sql {
     FROM hcm_situacao_ponto sp
     JOIN hcm_situacoes st ON st.codsit = sp.codsit
     JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
-    WHERE ${cond} AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date`;
+    WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date`;
 }
 
 const TRABALHADAS = Prisma.sql`sum(sp.qtdhor) FILTER (WHERE st.conabs = 2)`;
 const AUSENCIA = Prisma.sql`sum(sp.qtdhor) FILTER (WHERE st.conabs IN (3, 4, 5))`;
+
+const CLASSE_AUSENCIA: Record<number, string> = { 3: "Falta não justificada", 4: "Falta justificada", 5: "Atestado médico" };
+
+/** Os dias por trás de uma linha do ranking: mesma base, mesmo filtro e mesmas situações (ConAbs 3, 4 e 5), então a contagem de dias e a
+ * soma das horas batem com a tela. Só a situação do ponto: o motivo médico não entra (LGPD). */
+export async function detalheAbsenteismo(f: FiltroRh, p: PessoaPonto) {
+  const linhas = await consulta<{ nome: string; data: Date; situacao: string; conabs: number; minutos: number }>(Prisma.sql`
+    SELECT c.nomfun AS nome, sp.datapu AS data, btrim(st.dessit) AS situacao, st.conabs, COALESCE(sum(sp.qtdhor), 0)::float8 AS minutos
+    ${base(f, condicoesColaborador(f))}
+      AND c.numemp = ${p.numemp} AND c.tipcol = ${p.tipcol} AND c.numcad = ${p.numcad} AND st.conabs IN (3, 4, 5)
+    GROUP BY c.nomfun, sp.datapu, st.dessit, st.conabs
+    ORDER BY sp.datapu DESC, 3`);
+
+  const dias = linhas.map((l) => {
+    const data = l.data.toISOString().slice(0, 10);
+    return {
+      data,
+      diaDaSemana: DIAS_SEMANA[new Date(`${data}T00:00:00Z`).getUTCDay() || 7],
+      situacao: l.situacao,
+      classificacao: CLASSE_AUSENCIA[l.conabs],
+      // Sem arredondar: o rodapé soma as linhas e precisa fechar com o total.
+      horas: l.minutos / 60,
+    };
+  });
+  return {
+    periodo: { de: f.de, ate: f.ate },
+    nome: linhas[0]?.nome ?? null,
+    matricula: p.numcad,
+    totalDias: new Set(dias.map((d) => d.data)).size,
+    totalHoras: horas(linhas.reduce((s, l) => s + l.minutos, 0)),
+    dias,
+  };
+}
 
 export async function absenteismo(f: FiltroRh, individual: boolean) {
   const cond = condicoesColaborador(f);
@@ -72,7 +105,7 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
       JOIN hcm_situacoes st ON st.codsit = sp.codsit
       JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
       ${Prisma.raw(join)}
-      WHERE ${cond} AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
+      WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
       GROUP BY 1 HAVING COALESCE(${AUSENCIA}, 0) + COALESCE(${TRABALHADAS}, 0) > 0
       ORDER BY 4 DESC LIMIT 20`);
   const [porCentroCusto, porCargo] = await Promise.all([
@@ -93,15 +126,15 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
     FROM hcm_afastamentos a
     JOIN hcm_colaboradores c ON c.numemp = a.numemp AND c.tipcol = a.tipcol AND c.numcad = a.numcad
     LEFT JOIN hcm_situacoes s ON s.codsit = a.sitafa
-    WHERE ${cond} AND a.sitafa <> 7 AND a.datafa BETWEEN ${f.de}::date AND ${f.ate}::date
+    WHERE ${cond} AND a.removido_em_senior IS NULL AND a.sitafa <> 7 AND a.datafa BETWEEN ${f.de}::date AND ${f.ate}::date
     GROUP BY 1 ORDER BY 2 DESC`);
 
   const ranking = individual
-    ? await consulta<{ nome: string; ausencia: number; trab: number; dias: number }>(Prisma.sql`
-        SELECT c.nomfun AS nome, COALESCE(${AUSENCIA}, 0)::float8 AS ausencia, COALESCE(${TRABALHADAS}, 0)::float8 AS trab,
+    ? await consulta<{ numemp: number; tipcol: number; numcad: number; nome: string; ausencia: number; trab: number; dias: number }>(Prisma.sql`
+        SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, COALESCE(${AUSENCIA}, 0)::float8 AS ausencia, COALESCE(${TRABALHADAS}, 0)::float8 AS trab,
                count(DISTINCT sp.datapu) FILTER (WHERE st.conabs IN (3, 4, 5))::int AS dias
         ${b} GROUP BY c.numemp, c.tipcol, c.numcad, c.nomfun
-        HAVING COALESCE(${AUSENCIA}, 0) > 0 ORDER BY 2 DESC LIMIT 15`)
+        HAVING COALESCE(${AUSENCIA}, 0) > 0 ORDER BY ausencia DESC, c.nomfun LIMIT 15`)
     : null;
 
   return {
@@ -130,7 +163,7 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
     porCentroCusto: grupo(porCentroCusto),
     porCargo: grupo(porCargo),
     afastamentos: afastamentos.map((a) => ({ rotulo: a.rotulo ?? "Não informado", qtd: a.qtd, diasMedios: a.dias_medios, emCurso: a.em_curso })),
-    ranking: ranking?.map((r) => ({ nome: nomeVisivel(r.nome, true), horasAusencia: horas(r.ausencia), dias: r.dias, indice: pct(r.ausencia, r.trab + r.ausencia, 1) })) ?? null,
+    ranking: ranking?.map((r) => ({ numemp: r.numemp, tipcol: r.tipcol, numcad: r.numcad, nome: nomeVisivel(r.nome, true), horasAusencia: horas(r.ausencia), dias: r.dias, indice: pct(r.ausencia, r.trab + r.ausencia, 1) })) ?? null,
     definicoes: {
       indice: "Horas de ausência (faltas, justificadas e atestados) ÷ (horas trabalhadas + horas de ausência), com a classificação do próprio Senior. Férias, licenças e demitidos ficam fora.",
       pontualidade: "Atrasos e saídas antecipadas não entram no índice no critério do Senior; estão separados.",

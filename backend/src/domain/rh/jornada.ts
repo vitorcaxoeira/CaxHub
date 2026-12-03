@@ -51,7 +51,7 @@ function diasComFlags(f: FiltroRh, cond: Prisma.Sql): Prisma.Sql {
              row_number() OVER (PARTITION BY mk.numemp, mk.tipcol, mk.numcad, mk.datapu ORDER BY mk.datacc, mk.horacc, mk.seqacc) AS rn
       FROM hcm_marcacoes mk
       JOIN hcm_colaboradores c ON c.numemp = mk.numemp AND c.tipcol = mk.tipcol AND c.numcad = mk.numcad
-      WHERE ${cond} AND mk.datapu BETWEEN (${desde}::date - 8) AND ${f.ate}::date
+      WHERE ${cond} AND mk.removido_em_senior IS NULL AND mk.datapu BETWEEN (${desde}::date - 8) AND ${f.ate}::date
     ), nmarcas AS (
       SELECT numemp, tipcol, numcad, datapu, max(rn) AS n FROM m GROUP BY 1, 2, 3, 4
     ), p AS (
@@ -68,13 +68,13 @@ function diasComFlags(f: FiltroRh, cond: Prisma.Sql): Prisma.Sql {
              sum(sp.qtdhor) FILTER (WHERE sp.codsit IN (${Prisma.join(HE_SITUACOES)})) AS he_min,
              bool_or(sp.codsit = 909) AS sit909, bool_or(sp.codsit = 910) AS sit910
       FROM hcm_situacao_ponto sp
-      WHERE sp.datapu BETWEEN (${desde}::date - 8) AND ${f.ate}::date AND sp.codsit IN (${Prisma.join([...HE_SITUACOES, 909, 910])})
+      WHERE sp.removido_em_senior IS NULL AND sp.datapu BETWEEN (${desde}::date - 8) AND ${f.ate}::date AND sp.codsit IN (${Prisma.join([...HE_SITUACOES, 909, 910])})
       GROUP BY 1, 2, 3, 4
     ), esc AS (
       SELECT ap.numemp, ap.tipcol, ap.numcad, ap.datapu,
              (COALESCE(e.nomesc, '') || ' ' || COALESCE(e.desjor, '')) ~* '12 ?(x|/|por) ?36' AS e12x36
       FROM hcm_apuracao_ponto ap JOIN hcm_escalas e ON e.codesc = ap.codesc
-      WHERE ap.datapu BETWEEN (${desde}::date - 8) AND ${f.ate}::date
+      WHERE ap.removido_em_senior IS NULL AND ap.datapu BETWEEN (${desde}::date - 8) AND ${f.ate}::date
     ), j AS (
       SELECT d.*, COALESCE(h.he_min, 0) AS he_min, COALESCE(h.sit909, false) AS sit909, COALESCE(h.sit910, false) AS sit910,
              COALESCE(es.e12x36, false) AS e12x36,

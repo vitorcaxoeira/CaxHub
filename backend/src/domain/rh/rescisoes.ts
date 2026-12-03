@@ -13,7 +13,7 @@ export async function rescisoes(f: FiltroRh, individual: boolean) {
   const base = Prisma.sql`
     FROM hcm_rescisoes r
     JOIN hcm_colaboradores c ON c.numemp = r.numemp AND c.tipcol = r.tipcol AND c.numcad = r.numcad
-    WHERE ${cond} AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date`;
+    WHERE ${cond} AND r.removido_em_senior IS NULL AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date`;
 
   const [t] = await consulta<{ qtd: number; proventos: number; descontos: number; fgts: number; tempo_medio_dias: number | null; precoces: number }>(Prisma.sql`
     SELECT count(*)::int AS qtd,
@@ -29,7 +29,7 @@ export async function rescisoes(f: FiltroRh, individual: boolean) {
     FROM hcm_rescisoes r
     JOIN hcm_colaboradores c ON c.numemp = r.numemp AND c.tipcol = r.tipcol AND c.numcad = r.numcad
     LEFT JOIN hcm_causas_demissao ca ON ca.caudem = r.caudem
-    WHERE ${cond} AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
+    WHERE ${cond} AND r.removido_em_senior IS NULL AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
     GROUP BY 1, 2 ORDER BY 3 DESC`);
 
   const iniciativa = new Map<string, { qtd: number; proventos: number }>();
@@ -46,7 +46,7 @@ export async function rescisoes(f: FiltroRh, individual: boolean) {
     FROM hcm_verbas_rescisao v
     JOIN hcm_rescisoes r ON r.numemp = v.numemp AND r.tipcol = v.tipcol AND r.numcad = v.numcad
     JOIN hcm_colaboradores c ON c.numemp = r.numemp AND c.tipcol = r.tipcol AND c.numcad = r.numcad
-    WHERE ${cond} AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
+    WHERE ${cond} AND v.removido_em_senior IS NULL AND r.removido_em_senior IS NULL AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
     GROUP BY 1 ORDER BY 3 DESC`);
   const porGrupoEvento = new Map<string, { qtd: number; valor: number }>();
   for (const e of eventos) {
@@ -68,7 +68,7 @@ export async function rescisoes(f: FiltroRh, individual: boolean) {
       FROM hcm_rescisoes r
       JOIN hcm_colaboradores c ON c.numemp = r.numemp AND c.tipcol = r.tipcol AND c.numcad = r.numcad
       ${Prisma.raw(join)}
-      WHERE ${cond} AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
+      WHERE ${cond} AND r.removido_em_senior IS NULL AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
       GROUP BY 1 ORDER BY 2 DESC, 3 DESC LIMIT 20`);
 
   const [porCentroCusto, porCargo, porPosto] = await Promise.all([
@@ -87,7 +87,7 @@ export async function rescisoes(f: FiltroRh, individual: boolean) {
         FROM hcm_rescisoes r
         JOIN hcm_colaboradores c ON c.numemp = r.numemp AND c.tipcol = r.tipcol AND c.numcad = r.numcad
         LEFT JOIN hcm_causas_demissao ca ON ca.caudem = r.caudem
-        WHERE ${cond} AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
+        WHERE ${cond} AND r.removido_em_senior IS NULL AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
         ORDER BY r.datdem DESC, c.nomfun LIMIT 100`)
     : null;
 

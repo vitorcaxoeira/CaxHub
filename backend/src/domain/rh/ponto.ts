@@ -29,7 +29,7 @@ export async function ponto(f: FiltroRh, individual: boolean) {
     FROM hcm_situacao_ponto sp
     JOIN hcm_situacoes st ON st.codsit = sp.codsit
     JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
-    WHERE ${cond} AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date`;
+    WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date`;
 
   const [t] = await consulta<{ pagas: number; credito: number; debito: number; trab: number; colab_he: number; colab: number }>(Prisma.sql`
     SELECT ${SOMA(HE_PAGAS)} AS pagas, ${SOMA(BH_CREDITO)} AS credito, ${SOMA(BH_DEBITO)} AS debito,
@@ -62,7 +62,7 @@ export async function ponto(f: FiltroRh, individual: boolean) {
       JOIN hcm_situacoes st ON st.codsit = sp.codsit
       JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
       ${Prisma.raw(join)}
-      WHERE ${cond} AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
+      WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
       GROUP BY 1 HAVING ${SOMA([...HE_PAGAS, ...BH_CREDITO])} > 0 ORDER BY 3 DESC LIMIT 20`);
   const [porCentroCusto, porCargo] = await Promise.all([
     dimensao("COALESCE(NULLIF(btrim(cc.nomccu), ''), NULLIF(btrim(c.codccu), ''), 'Sem centro de custo')", "LEFT JOIN hcm_centros_custo cc ON cc.numemp = c.numemp AND cc.codccu = c.codccu"),
@@ -81,7 +81,7 @@ export async function ponto(f: FiltroRh, individual: boolean) {
            COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan BETWEEN 91 AND 180), 0)::float8 AS c180,
            COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan > 180), 0)::float8 AS cmais
     FROM hcm_colaboradores c
-    LEFT JOIN hcm_lancamentos_bh l ON l.numemp = c.numemp AND l.tipcol = c.tipcol AND l.numcad = c.numcad AND l.datlan <= ${f.ate}::date
+    LEFT JOIN hcm_lancamentos_bh l ON l.numemp = c.numemp AND l.tipcol = c.tipcol AND l.numcad = c.numcad AND l.datlan <= ${f.ate}::date AND l.removido_em_senior IS NULL
     WHERE ${cond} AND c.sitafa <> 7 AND c.datadm <= ${f.ate}::date
     GROUP BY c.numemp, c.tipcol, c.numcad, c.nomfun`);
   const comSaldo = saldos.filter((s) => Math.abs(s.saldo) > 0);

@@ -14,6 +14,7 @@ const ALTERACOES = (cond: Prisma.Sql, f: FiltroRh) => Prisma.sql`
     SELECT hs.numemp, hs.tipcol, hs.numcad, hs.datalt, hs.seqalt, hs.codmot, hs.valsal,
            lag(hs.valsal) OVER (PARTITION BY hs.numemp, hs.tipcol, hs.numcad ORDER BY hs.datalt, hs.seqalt) AS ant
     FROM hcm_historico_salarial hs
+    WHERE hs.removido_em_senior IS NULL
   ), a AS (
     SELECT h.*, c.codccu, c.estcar, c.codcar, c.nomfun, c.sitafa,
            round(((h.valsal / h.ant - 1) * 100)::numeric, 2)::float8 AS pct
@@ -76,6 +77,7 @@ export async function reajustes(f: FiltroRh, individual: boolean) {
       SELECT hs.numemp, hs.tipcol, hs.numcad, hs.datalt, hs.valsal,
              lag(hs.valsal) OVER (PARTITION BY hs.numemp, hs.tipcol, hs.numcad ORDER BY hs.datalt, hs.seqalt) AS ant
       FROM hcm_historico_salarial hs
+      WHERE hs.removido_em_senior IS NULL
     ), ultimo AS (
       SELECT numemp, tipcol, numcad, max(datalt) AS ultimo FROM h WHERE ant > 0 AND valsal > ant GROUP BY 1, 2, 3
     )

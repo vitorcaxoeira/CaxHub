@@ -1,13 +1,90 @@
 import { Prisma } from "@prisma/client";
 import { consulta, fimDoMes, Grupo, inicioDoMes, mesesDoPeriodo, pct, rotuloMes, suprimir } from "./comum";
-import { condicoesColaborador, FiltroRh, somarMeses } from "./filtros";
+import { condicoesColaborador, FiltroRh, GRUPO_MINIMO, somarMeses } from "./filtros";
 import { iniciativaDaCausa, ROTULO_INICIATIVA } from "./dominios";
 
 // Turnover. Fórmula clássica: ((admissões + desligamentos) / 2) / headcount médio. Por contar entradas
 // e saídas, ela só mede "giro"; a retenção de verdade (quem fica) sai das coortes de admissão, que
-// olham cada leva de admitidos e perguntam quantos continuavam ativos depois de 90 dias, 6 e 12 meses.
+// olham cada leva de admitidos e perguntam quantos continuavam ativos depois de 90 dias, 6 e 12 meses
+// (a tela mostra só o agregado delas, nos KPIs).
 
 const dia = (iso: string, n: number) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+
+interface ContagemLocal {
+  hcIni: number;
+  hcFim: number;
+  adm: number;
+  desl: number;
+}
+
+const hcMedioDe = (meses: ContagemLocal[]) => (meses.length ? meses.reduce((s, m) => s + (m.hcIni + m.hcFim) / 2, 0) / meses.length : 0);
+
+/** Turnover de cada local de trabalho (o atual do cadastro), mês a mês e no período, com as mesmas
+ * condições de data e a mesma fórmula do quadro mensal geral. */
+async function turnoverPorLocal(f: FiltroRh, individual: boolean) {
+  const cond = condicoesColaborador(f);
+  const linhas = await consulta<{ mes: string; local: string; hc_ini: number; hc_fim: number; adm: number; desl: number }>(Prisma.sql`
+    SELECT to_char(ms.mes, 'YYYY-MM') AS mes,
+      COALESCE(NULLIF(btrim(lo.nomloc), ''), c.numloc::text, 'Sem local') AS local,
+      count(*) FILTER (WHERE c.datadm < ${inicioDoMes("ms.mes", f)}
+        AND (c.sitafa <> 7 OR c.datafa >= ${inicioDoMes("ms.mes", f)}))::int AS hc_ini,
+      count(*) FILTER (WHERE c.datadm <= ${fimDoMes("ms.mes", f)}
+        AND (c.sitafa <> 7 OR c.datafa > ${fimDoMes("ms.mes", f)}))::int AS hc_fim,
+      count(*) FILTER (WHERE c.datadm BETWEEN ${inicioDoMes("ms.mes", f)} AND ${fimDoMes("ms.mes", f)})::int AS adm,
+      count(*) FILTER (WHERE c.sitafa = 7 AND c.datafa BETWEEN ${inicioDoMes("ms.mes", f)} AND ${fimDoMes("ms.mes", f)})::int AS desl
+    FROM ${mesesDoPeriodo(f)}
+    CROSS JOIN hcm_colaboradores c
+    LEFT JOIN hcm_locais lo ON lo.taborg = c.taborg AND lo.numloc = c.numloc
+    WHERE ${cond}
+    GROUP BY 1, 2
+    ORDER BY 1, 2`);
+
+  const porLocal = new Map<string, (ContagemLocal & { mes: string })[]>();
+  for (const l of linhas) {
+    const meses = porLocal.get(l.local) ?? [];
+    meses.push({ mes: l.mes, hcIni: l.hc_ini, hcFim: l.hc_fim, adm: l.adm, desl: l.desl });
+    porLocal.set(l.local, meses);
+  }
+
+  // Local sem ninguém no quadro e sem movimento no período (extinto, só com desligados antigos) não entra.
+  let locais = [...porLocal.entries()]
+    .map(([rotulo, meses]) => ({ rotulo, meses }))
+    .filter((l) => l.meses.some((m) => m.hcIni || m.hcFim || m.adm || m.desl));
+
+  // Papel só-agregado: locais pequenos somam numa linha "Demais" (contadores somados antes do %).
+  if (!individual) {
+    const pequenos = locais.filter((l) => hcMedioDe(l.meses) < GRUPO_MINIMO);
+    locais = locais.filter((l) => hcMedioDe(l.meses) >= GRUPO_MINIMO);
+    if (pequenos.length) {
+      const soma = pequenos[0].meses.map((m, i) =>
+        pequenos.reduce(
+          (s, l) => ({ mes: s.mes, hcIni: s.hcIni + l.meses[i].hcIni, hcFim: s.hcFim + l.meses[i].hcFim, adm: s.adm + l.meses[i].adm, desl: s.desl + l.meses[i].desl }),
+          { mes: m.mes, hcIni: 0, hcFim: 0, adm: 0, desl: 0 }
+        )
+      );
+      if (hcMedioDe(soma) >= GRUPO_MINIMO) locais.push({ rotulo: `Demais (grupos com menos de ${GRUPO_MINIMO})`, meses: soma });
+    }
+  }
+
+  return locais
+    .map((l) => {
+      const medio = hcMedioDe(l.meses);
+      const adm = l.meses.reduce((s, m) => s + m.adm, 0);
+      const desl = l.meses.reduce((s, m) => s + m.desl, 0);
+      return {
+        rotulo: l.rotulo,
+        headcountMedio: Math.round(medio * 10) / 10,
+        admissoes: adm,
+        desligamentos: desl,
+        turnover: medio ? pct((adm + desl) / 2, medio, 2) : null,
+        meses: l.meses.map((m) => {
+          const hc = (m.hcIni + m.hcFim) / 2;
+          return { mes: m.mes, rotulo: rotuloMes(m.mes), admissoes: m.adm, desligamentos: m.desl, turnover: hc ? pct((m.adm + m.desl) / 2, hc, 2) : null };
+        }),
+      };
+    })
+    .sort((a, b) => b.headcountMedio - a.headcountMedio || a.rotulo.localeCompare(b.rotulo, "pt-BR"));
+}
 
 export async function turnover(f: FiltroRh, individual: boolean) {
   const cond = condicoesColaborador(f);
@@ -56,8 +133,9 @@ export async function turnover(f: FiltroRh, individual: boolean) {
   const hcFim = meses[meses.length - 1]?.headcountFim ?? 0;
   const mesesNoPeriodo = meses.length || 1;
 
-  // Coortes de admissão dos últimos 24 meses até `ate`. Só mostra um horizonte quando a coorte já
-  // "amadureceu" (fim do mês da coorte + horizonte <= ate); antes disso a taxa seria inventada.
+  // Coortes de admissão dos últimos 24 meses até `ate`, base dos KPIs de retenção. Um horizonte só
+  // conta quando a coorte já "amadureceu" (fim do mês da coorte + horizonte <= ate); antes disso a
+  // taxa seria inventada.
   const inicioCoortes = `${somarMeses(f.ate, -23).slice(0, 7)}-01`;
   const coortes = await consulta<{ coorte: string; fim_mes: Date; admitidos: number; a90: number; a180: number; a365: number }>(Prisma.sql`
     SELECT to_char(date_trunc('month', c.datadm), 'YYYY-MM') AS coorte,
@@ -69,19 +147,6 @@ export async function turnover(f: FiltroRh, individual: boolean) {
     FROM hcm_colaboradores c
     WHERE ${cond} AND c.datadm BETWEEN ${inicioCoortes}::date AND ${f.ate}::date
     GROUP BY 1, 2 ORDER BY 1`);
-
-  const coortesOut = coortes.map((c) => {
-    const fim = c.fim_mes.toISOString().slice(0, 10);
-    const maduro = (h: number) => dia(fim, h) <= f.ate;
-    return {
-      coorte: c.coorte,
-      rotulo: rotuloMes(c.coorte),
-      admitidos: c.admitidos,
-      retencao90: maduro(90) ? pct(c.a90, c.admitidos, 1) : null,
-      retencao180: maduro(180) ? pct(c.a180, c.admitidos, 1) : null,
-      retencao365: maduro(365) ? pct(c.a365, c.admitidos, 1) : null,
-    };
-  });
 
   // Retenção agregada: só coortes maduras no horizonte.
   const agregada = (campo: "a90" | "a180" | "a365", h: number) => {
@@ -146,7 +211,7 @@ export async function turnover(f: FiltroRh, individual: boolean) {
       retencao365: agregada("a365", 365),
     },
     meses,
-    coortes: coortesOut,
+    porLocal: await turnoverPorLocal(f, individual),
     desligamentosPorTempoDeCasa: semPrefixo(porTempo.map((t) => ({ rotulo: t.faixa, qtd: t.qtd }))),
     desligamentosPorCausa: porCausa.map((c) => ({ rotulo: c.causa ?? "Não informada", qtd: c.qtd })),
     desligamentosPorIniciativa: [...iniciativa.entries()].map(([rotulo, qtd]) => ({ rotulo, qtd })),
