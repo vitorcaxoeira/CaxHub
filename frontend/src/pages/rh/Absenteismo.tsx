@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Aviso, GradeKpis, Kpi, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
+import { Aviso, GradeKpis, Kpi, LinkOrigem, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
+import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
+import { TIPOS_ABSENTEISMO } from "../../components/rh/origem/absenteismo";
 import { BarrasH, Colunas, GradeDePaineis } from "../../components/rh/graficos";
 import { fmtHoras, fmtInt, fmtPct, fmtPessoas } from "../../components/rh/formato";
 import { ModalDetalheAusencia, PessoaDoRanking } from "../../components/rh/ModalDetalheAusencia";
@@ -25,7 +27,7 @@ interface Absenteismo extends RespostaBase {
     horasDeSaidaAntecipada: number;
     colaboradores: number;
   };
-  evolucao: { rotulo: string; horasPrevistas: number; horasTrabalhadas: number; horasAusencia: number; indice: number | null }[];
+  evolucao: { mes: string; rotulo: string; horasPrevistas: number; horasTrabalhadas: number; horasAusencia: number; indice: number | null }[];
   porSituacao: { rotulo: string; classe: number; horas: number; ocorrencias: number }[];
   porDiaDaSemana: { rotulo: string; horasAusencia: number; indice: number | null }[];
   porTipoDeColaborador: { rotulo: string; colaboradores: number; horasAusencia: number; indice: number | null }[];
@@ -48,6 +50,7 @@ export function Absenteismo() {
   const { dados: d, carregando, erro } = useRh<Absenteismo>("absenteismo");
   const k = d?.kpis;
   const [detalhe, setDetalhe] = useState<PessoaDoRanking | null>(null);
+  const { pedido, abrir, porGrupo, fechar } = usePedidoDeOrigem();
 
   return (
     <PaginaRh
@@ -62,15 +65,16 @@ export function Absenteismo() {
           <GradeKpis colunas={5}>
             <Kpi
               rotulo="Índice de absenteísmo"
+              onClick={abrir({ indicador: "indice" })}
               valor={fmtPct(k.indice, 2)}
               tom={tomIndice(k.indice)}
               sub={`${fmtHoras(k.horasAusencia)} de ausência`}
               ajuda="Horas de ausência (faltas, faltas justificadas e atestado) ÷ (horas trabalhadas + horas de ausência). Usa a classificação do próprio Senior para cada situação do ponto; férias, licença maternidade e demitidos ficam fora, como no relatório do Senior."
             />
-            <Kpi rotulo="Horas previstas" valor={fmtHoras(k.horasPrevistas)} sub="trabalhadas + ausência" />
-            <Kpi rotulo="Horas trabalhadas" valor={fmtHoras(k.horasTrabalhadas)} />
-            <Kpi rotulo="Faltas não justificadas" valor={fmtHoras(k.faltasNaoJustificadas)} tom={k.faltasNaoJustificadas > 0 ? "atencao" : "neutro"} />
-            <Kpi rotulo="Atestados" valor={fmtHoras(k.atestados)} sub={`+ ${fmtHoras(k.faltasJustificadas)} justificadas`} />
+            <Kpi rotulo="Horas previstas" onClick={abrir({ indicador: "previstas" })} valor={fmtHoras(k.horasPrevistas)} sub="trabalhadas + ausência" />
+            <Kpi rotulo="Horas trabalhadas" onClick={abrir({ indicador: "trabalhadas" })} valor={fmtHoras(k.horasTrabalhadas)} />
+            <Kpi rotulo="Faltas não justificadas" onClick={abrir({ indicador: "naoJustificadas" })} valor={fmtHoras(k.faltasNaoJustificadas)} tom={k.faltasNaoJustificadas > 0 ? "atencao" : "neutro"} />
+            <Kpi rotulo="Atestados" onClick={abrir({ indicador: "atestados" })} valor={fmtHoras(k.atestados)} sub={`+ ${fmtHoras(k.faltasJustificadas)} justificadas`} />
           </GradeKpis>
 
           <Painel
@@ -87,6 +91,7 @@ export function Absenteismo() {
               ]}
               formato={(v) => fmtHoras(v)}
               formatoDireito={(v) => fmtPct(v, 1)}
+              aoClicar={(i) => abrir({ indicador: "mes", mes: d.evolucao[i].mes })}
             />
           </Painel>
 
@@ -101,16 +106,17 @@ export function Absenteismo() {
                   cor: s.classe === 1 ? ("warning" as const) : ("destructive" as const),
                 }))}
                 formato={fmtHoras}
+                aoClicar={porGrupo("situacao")}
               />
             </Painel>
             <Painel titulo="Por dia da semana" descricao="Índice de absenteísmo em cada dia.">
-              <BarrasH itens={d.porDiaDaSemana.map((x) => ({ rotulo: x.rotulo, valor: x.indice, texto: fmtPct(x.indice), detalhe: fmtHoras(x.horasAusencia) }))} maximo={Math.max(...d.porDiaDaSemana.map((x) => x.indice ?? 0), 5)} />
+              <BarrasH itens={d.porDiaDaSemana.map((x) => ({ rotulo: x.rotulo, valor: x.indice, texto: fmtPct(x.indice), detalhe: fmtHoras(x.horasAusencia) }))} maximo={Math.max(...d.porDiaDaSemana.map((x) => x.indice ?? 0), 5)} aoClicar={porGrupo("diaSemana")} />
             </Painel>
             <Painel titulo="Por centro de custo" descricao="Índice e horas de ausência.">
-              <BarrasH itens={barrasGrupo(d.porCentroCusto)} limite={10} maximo={Math.max(...d.porCentroCusto.map((x) => x.indice ?? 0), 5)} />
+              <BarrasH itens={barrasGrupo(d.porCentroCusto)} limite={10} maximo={Math.max(...d.porCentroCusto.map((x) => x.indice ?? 0), 5)} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={barrasGrupo(d.porCargo)} limite={10} maximo={Math.max(...d.porCargo.map((x) => x.indice ?? 0), 5)} />
+              <BarrasH itens={barrasGrupo(d.porCargo)} limite={10} maximo={Math.max(...d.porCargo.map((x) => x.indice ?? 0), 5)} aoClicar={porGrupo("cargo")} />
             </Painel>
           </GradeDePaineis>
 
@@ -118,7 +124,7 @@ export function Absenteismo() {
             <Painel titulo="Por tipo de colaborador" descricao="Mostra por que o padrão desta tela é só empregados.">
               <Tabela
                 colunas={[
-                  { titulo: "Tipo", render: (l) => l.rotulo },
+                  { titulo: "Tipo", render: (l) => <LinkOrigem onClick={abrir({ indicador: "tipo", grupo: l.rotulo })}>{l.rotulo}</LinkOrigem> },
                   { titulo: "Pessoas", render: (l) => fmtInt(l.colaboradores), alinhar: "dir" },
                   { titulo: "Horas de ausência", render: (l) => fmtHoras(l.horasAusencia), alinhar: "dir" },
                   { titulo: "Índice", render: (l) => fmtPct(l.indice), alinhar: "dir" },
@@ -170,6 +176,7 @@ export function Absenteismo() {
           )}
 
           {detalhe && <ModalDetalheAusencia pessoa={detalhe} onClose={() => setDetalhe(null)} />}
+          {pedido && <ModalOrigemRh tela="absenteismo" pedido={pedido} tipos={TIPOS_ABSENTEISMO} onClose={fechar} />}
         </>
       )}
     </PaginaRh>

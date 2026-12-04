@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { Request } from "express";
 import { condicoesColaborador, lerFiltro, lerMes, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
 import { mediaMensal, mesFechadoAte, resumoDosMeses, turnoverDoMes } from "./turnover";
-import { pct, suprimir } from "./comum";
+import { agruparSemNomes, arred, media, mediana, noMes, pct, respostaDeOrigem, suprimir } from "./comum";
+import { INDICADORES_QUADRO } from "./quadro";
 import { iniciativaDaCausa } from "./dominios";
 
 const req = (query: Record<string, unknown>) => ({ query }) as unknown as Request;
@@ -151,4 +152,38 @@ test("detalhe nominal: a pessoa não colide com o tipcol do filtro da tela", () 
   assert.deepEqual(lerFiltro(r).tipcol, [1, 3]);
   assert.deepEqual(lerPessoa(r.query.pessoa), { numemp: 1, tipcol: 1, numcad: 42 });
   for (const ruim of [undefined, "", "1:1", "1:1:x", ["1:1:42"], "1:1:42; DROP TABLE x"]) assert.equal(lerPessoa(ruim), null);
+});
+
+test("detalhe sem individual: agrupa por centro de custo, soma e suprime grupos pequenos", () => {
+  const l = (nome: string, centroCusto: string | null, valor: number) => ({ nome, centroCusto, valor });
+  const linhas = [l("A", "ERP", 10), l("B", "ERP", 5), l("C", "ERP", 1.255), l("D", "HCM", 3), l("E", null, 2), l("F", "", 1), l("G", "DHO", 7)];
+  assert.deepEqual(agruparSemNomes(linhas, "centroCusto", ["valor"]), [
+    { rotulo: "ERP", qtd: 3, valor: 16.26 },
+    { rotulo: "Demais (grupos com menos de 3)", qtd: 4, valor: null },
+  ]);
+  const o = { tipoLinha: "x", formato: "int" as const, titulo: "t", subtitulo: "s", valor: 7, conta: [], nota: "", linhas };
+  assert.equal(respostaDeOrigem(o, true, "centroCusto").linhas, linhas);
+  const sem = respostaDeOrigem(o, false, "centroCusto");
+  assert.equal(sem.linhas, null);
+  assert.ok(!JSON.stringify(sem.agrupado).includes('"nome"'));
+});
+
+test("detalhe do quadro: lista fechada de indicadores, com todas as dimensões da tela", () => {
+  for (const k of ["headcount", "mes", "porCargo", "porTempoDeCasa"]) assert.ok((INDICADORES_QUADRO as readonly string[]).includes(k));
+  assert.ok(!(INDICADORES_QUADRO as readonly string[]).includes("extremos"));
+});
+
+test("detalhe: arredonda, tira mediana e média como a consulta da tela", () => {
+  assert.equal(arred(4.105), 4.11);
+  assert.equal(arred(-4.105), -4.11);
+  assert.equal(mediana([4, 1, 3, 2]), 2.5);
+  assert.equal(mediana([]), null);
+  assert.equal(media([1, 2, 2]), 1.67);
+});
+
+test("detalhe: o mês corta o período do filtro nas pontas", () => {
+  const f = { de: "2026-03-15", ate: "2026-11-20" };
+  assert.deepEqual(noMes(f, "2026-03"), { de: "2026-03-15", ate: "2026-03-31" });
+  assert.deepEqual(noMes(f, "2026-04"), { de: "2026-04-01", ate: "2026-04-30" });
+  assert.deepEqual(noMes(f, "2026-11"), { de: "2026-11-01", ate: "2026-11-20" });
 });

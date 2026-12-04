@@ -2,6 +2,8 @@ import { Aviso, GradeKpis, Kpi, PaginaRh, Painel, Tabela } from "../../component
 import { BarrasH, Colunas, GradeDePaineis } from "../../components/rh/graficos";
 import { fmtHoras, fmtInt, fmtPct, fmtPessoas } from "../../components/rh/formato";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
+import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
+import { TIPOS_PONTO } from "../../components/rh/origem/ponto";
 
 interface GrupoHe {
   rotulo: string;
@@ -25,7 +27,7 @@ interface Ponto extends RespostaBase {
     colaboradoresComSaldoPositivo: number;
     colaboradoresComSaldoNegativo: number;
   };
-  evolucao: { rotulo: string; horasExtrasPagas: number; creditoNoBanco: number; debitoNoBanco: number; pctDasHorasTrabalhadas: number | null }[];
+  evolucao: { mes: string; rotulo: string; horasExtrasPagas: number; creditoNoBanco: number; debitoNoBanco: number; pctDasHorasTrabalhadas: number | null }[];
   porSituacao: { rotulo: string; horas: number; ocorrencias: number }[];
   porDiaDaSemana: { rotulo: string; horas: number }[];
   porCentroCusto: GrupoHe[];
@@ -40,6 +42,7 @@ const barrasGrupo = (g: GrupoHe[]) =>
 export function PontoHoras() {
   const { dados: d, carregando, erro } = useRh<Ponto>("ponto");
   const k = d?.kpis;
+  const { pedido, abrir, porGrupo, fechar } = usePedidoDeOrigem();
   const vencido = d?.agingDoSaldoPositivo.find((a) => a.rotulo.startsWith("Mais de 180"));
 
   return (
@@ -58,15 +61,17 @@ export function PontoHoras() {
           <GradeKpis colunas={5}>
             <Kpi
               rotulo="Horas extras do período"
+              onClick={abrir({ indicador: "totalExtras" })}
               valor={fmtHoras(k.totalDeExtras)}
               sub={`${fmtPct(k.pctDasHorasTrabalhadas)} das horas trabalhadas`}
               ajuda="Horas extras pagas (situações 16, 66, 301 a 304) + crédito de banco de horas (901, 903, 911, 912), pela apuração do ponto."
             />
-            <Kpi rotulo="Pagas na folha" valor={fmtHoras(k.horasExtrasPagas)} />
-            <Kpi rotulo="Creditadas no banco" valor={fmtHoras(k.creditoNoBanco)} />
-            <Kpi rotulo="Pessoas com hora extra" valor={fmtInt(k.colaboradoresComExtras)} sub={`de ${fmtInt(k.colaboradoresNoPeriodo)} no período`} />
+            <Kpi rotulo="Pagas na folha" onClick={abrir({ indicador: "pagas" })} valor={fmtHoras(k.horasExtrasPagas)} />
+            <Kpi rotulo="Creditadas no banco" onClick={abrir({ indicador: "creditadas" })} valor={fmtHoras(k.creditoNoBanco)} />
+            <Kpi rotulo="Pessoas com hora extra" onClick={abrir({ indicador: "pessoas" })} valor={fmtInt(k.colaboradoresComExtras)} sub={`de ${fmtInt(k.colaboradoresNoPeriodo)} no período`} />
             <Kpi
               rotulo="Saldo do banco"
+              onClick={abrir({ indicador: "saldoBanco" })}
               valor={fmtHoras(k.saldoBancoTotal)}
               tom={k.saldoBancoTotal < 0 ? "atencao" : "neutro"}
               sub={`${fmtHoras(k.saldoPositivo)} a favor · ${fmtHoras(k.saldoNegativo)} devedor`}
@@ -85,6 +90,7 @@ export function PontoHoras() {
               empilhado
               formato={fmtHoras}
               formatoDireito={(v) => fmtPct(v, 1)}
+              aoClicar={(i) => abrir({ indicador: "mes", mes: d.evolucao[i].mes })}
             />
           </Painel>
 
@@ -97,20 +103,21 @@ export function PontoHoras() {
               <BarrasH
                 itens={d.agingDoSaldoPositivo.map((a) => ({ rotulo: a.rotulo, valor: a.horas, texto: fmtHoras(a.horas), detalhe: `${fmtPessoas(a.colaboradores)}`, cor: a.rotulo.startsWith("Mais de 180") ? ("destructive" as const) : ("primary" as const) }))}
                 formato={fmtHoras}
+                aoClicar={porGrupo("aging")}
               />
               {vencido && vencido.horas > 0 && <Aviso tom="alerta">{fmtHoras(vencido.horas)} de saldo com mais de 180 dias.</Aviso>}
             </Painel>
             <Painel titulo="Por tipo de lançamento" descricao="Situações do ponto que compõem as extras e o banco.">
-              <BarrasH itens={d.porSituacao.map((s) => ({ rotulo: s.rotulo, valor: s.horas, texto: fmtHoras(s.horas), detalhe: `${fmtInt(s.ocorrencias)} ocorrências` }))} formato={fmtHoras} />
+              <BarrasH itens={d.porSituacao.map((s) => ({ rotulo: s.rotulo, valor: s.horas, texto: fmtHoras(s.horas), detalhe: `${fmtInt(s.ocorrencias)} ocorrências` }))} formato={fmtHoras} aoClicar={porGrupo("situacao")} />
             </Painel>
             <Painel titulo="Por centro de custo" descricao="Horas extras e peso sobre as trabalhadas.">
-              <BarrasH itens={barrasGrupo(d.porCentroCusto)} limite={10} formato={fmtHoras} />
+              <BarrasH itens={barrasGrupo(d.porCentroCusto)} limite={10} formato={fmtHoras} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={barrasGrupo(d.porCargo)} limite={10} formato={fmtHoras} />
+              <BarrasH itens={barrasGrupo(d.porCargo)} limite={10} formato={fmtHoras} aoClicar={porGrupo("cargo")} />
             </Painel>
             <Painel titulo="Por dia da semana">
-              <BarrasH itens={d.porDiaDaSemana.map((x) => ({ rotulo: x.rotulo, valor: x.horas, texto: fmtHoras(x.horas) }))} formato={fmtHoras} />
+              <BarrasH itens={d.porDiaDaSemana.map((x) => ({ rotulo: x.rotulo, valor: x.horas, texto: fmtHoras(x.horas) }))} formato={fmtHoras} aoClicar={porGrupo("diaSemana")} />
             </Painel>
             {d.maioresSaldos && (
               <Painel titulo="Maiores saldos de banco" descricao="Lista nominal, só para o papel RH.">
@@ -125,6 +132,8 @@ export function PontoHoras() {
               </Painel>
             )}
           </GradeDePaineis>
+
+          {pedido && <ModalOrigemRh tela="ponto" pedido={pedido} tipos={TIPOS_PONTO} onClose={fechar} />}
         </>
       )}
     </PaginaRh>

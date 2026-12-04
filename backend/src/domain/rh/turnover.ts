@@ -1,5 +1,9 @@
 import { Prisma } from "@prisma/client";
-import { consulta, fimDoMes, Grupo, inicioDoMes, mesesDoPeriodo, pct, rotuloMes, suprimir } from "./comum";
+import {
+  consulta, dataBr, exigirGrupo, exigirMes, fimDoMes, Grupo, inicioDoMes, mesesDoPeriodo, noMes, numBr, OrigemDoIndicador, PassoDaConta, PedidoDeDetalhe,
+  pct, periodoBr, respostaDeOrigem, rotuloMes, suprimir, ultimoDiaDoMes,
+} from "./comum";
+import { joinCargo, joinCcu, rotuloCargo, rotuloCcu } from "./recortes";
 import { condicoesColaborador, FiltroRh, GRUPO_MINIMO, somarMeses } from "./filtros";
 import { iniciativaDaCausa, ROTULO_INICIATIVA } from "./dominios";
 
@@ -185,9 +189,9 @@ async function contagemMensal(f: FiltroRh) {
          AND c.datadm BETWEEN ${inicioDoMes("ms.mes", f)} AND ${fimDoMes("ms.mes", f)})::int AS adm,
       (SELECT count(*) FROM hcm_colaboradores c WHERE ${cond} AND c.sitafa = 7
          AND c.datafa BETWEEN ${inicioDoMes("ms.mes", f)} AND ${fimDoMes("ms.mes", f)})::int AS desl,
-      (SELECT count(*) FROM hcm_colaboradores c WHERE ${cond} AND c.sitafa = 7 AND c.caudem IN (3, 4, 11, 14)
+      (SELECT count(*) FROM hcm_colaboradores c WHERE ${cond} AND c.sitafa = 7 AND c.caudem IN (${Prisma.join(INICIATIVA_VOLUNTARIA)})
          AND c.datafa BETWEEN ${inicioDoMes("ms.mes", f)} AND ${fimDoMes("ms.mes", f)})::int AS desl_voluntarios,
-      (SELECT count(*) FROM hcm_colaboradores c WHERE ${cond} AND c.sitafa = 7 AND c.caudem IN (1, 2, 13, 15)
+      (SELECT count(*) FROM hcm_colaboradores c WHERE ${cond} AND c.sitafa = 7 AND c.caudem IN (${Prisma.join(INICIATIVA_DA_EMPRESA)})
          AND c.datafa BETWEEN ${inicioDoMes("ms.mes", f)} AND ${fimDoMes("ms.mes", f)})::int AS desl_empresa
     FROM ${mesesDoPeriodo(f)}
     ORDER BY ms.mes`);
@@ -235,6 +239,17 @@ export function mesFechadoAte(ate: string): string {
   const mes = ate.slice(0, 7);
   return dia(ate, 1).slice(0, 7) !== mes ? mes : somarMeses(`${mes}-01`, -1).slice(0, 7);
 }
+
+// Causas de desligamento (R042CAU) por quem decidiu.
+const INICIATIVA_VOLUNTARIA = [3, 4, 11, 14];
+const INICIATIVA_DA_EMPRESA = [1, 2, 13, 15];
+
+const FAIXA_TEMPO_DE_CASA = `CASE
+      WHEN c.datafa - c.datadm < 90 THEN '1 Menos de 90 dias'
+      WHEN c.datafa - c.datadm < 365 THEN '2 90 dias a 1 ano'
+      WHEN c.datafa - c.datadm < 1095 THEN '3 1 a 3 anos'
+      WHEN c.datafa - c.datadm < 1825 THEN '4 3 a 5 anos'
+      ELSE '5 5 anos ou mais' END`;
 
 export async function turnover(f: FiltroRh, individual: boolean) {
   const cond = condicoesColaborador(f);
@@ -287,12 +302,7 @@ export async function turnover(f: FiltroRh, individual: boolean) {
   };
 
   const porTempo = await consulta<{ faixa: string; qtd: number }>(Prisma.sql`
-    SELECT CASE
-      WHEN c.datafa - c.datadm < 90 THEN '1 Menos de 90 dias'
-      WHEN c.datafa - c.datadm < 365 THEN '2 90 dias a 1 ano'
-      WHEN c.datafa - c.datadm < 1095 THEN '3 1 a 3 anos'
-      WHEN c.datafa - c.datadm < 1825 THEN '4 3 a 5 anos'
-      ELSE '5 5 anos ou mais' END AS faixa,
+    SELECT ${Prisma.raw(FAIXA_TEMPO_DE_CASA)} AS faixa,
       count(*)::int AS qtd
     FROM hcm_colaboradores c
     WHERE ${cond} AND c.sitafa = 7 AND c.datafa BETWEEN ${f.de}::date AND ${f.ate}::date
@@ -311,8 +321,8 @@ export async function turnover(f: FiltroRh, individual: boolean) {
   }
 
   const porCentroCusto = await consulta<{ rotulo: string | null; qtd: number }>(Prisma.sql`
-    SELECT COALESCE(NULLIF(btrim(cc.nomccu), ''), NULLIF(btrim(c.codccu), ''), 'Sem centro de custo') AS rotulo, count(*)::int AS qtd
-    FROM hcm_colaboradores c LEFT JOIN hcm_centros_custo cc ON cc.numemp = c.numemp AND cc.codccu = c.codccu
+    SELECT ${Prisma.raw(rotuloCcu())} AS rotulo, count(*)::int AS qtd
+    FROM hcm_colaboradores c ${Prisma.raw(joinCcu())}
     WHERE ${cond} AND c.sitafa = 7 AND c.datafa BETWEEN ${f.de}::date AND ${f.ate}::date
     GROUP BY 1 ORDER BY 2 DESC LIMIT 15`);
 
@@ -349,4 +359,196 @@ export async function turnover(f: FiltroRh, individual: boolean) {
       voluntario: "Desligamento por iniciativa do colaborador (causas 3, 4, 11 e 14 do Senior).",
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detalhe de origem dos indicadores: GET /rh/turnover/detalhe?indicador=...&grupo=...&mes=...
+// ---------------------------------------------------------------------------------------------
+
+export const INDICADORES_TURNOVER = [
+  "turnover", "taxaDesligamento", "admissoes", "desligamentos", "headcount", "mesAtual", "ano", "mediaMensal", "mes",
+  "retencao90", "retencao180", "retencao365", "tempoDeCasa", "iniciativa", "causa", "centroCusto", "headcountFim",
+] as const;
+
+interface PessoaDoTurnover {
+  numemp: number; tipcol: number; numcad: number; nome: string | null; admissao: string | null; desligamento: string | null; causa: string | null;
+  iniciativa: string | null; faixaTempoDeCasa: string | null; diasDeCasa: number | null; centroCusto: string; cargo: string;
+  noInicio: boolean; noFim: boolean; admitido: boolean; desligado: boolean; voluntario: boolean; pelaEmpresa: boolean;
+}
+
+/** Quem entra na conta do período `f.de`..`f.ate`: quem estava no quadro na entrada ou na saída dele, os admitidos e os desligados. As
+ * condições são as mesmas da contagem mensal, aplicadas às pontas do período (um mês é só um período menor). */
+async function pessoasDoPeriodo(f: FiltroRh): Promise<PessoaDoTurnover[]> {
+  const noInicio = Prisma.sql`(c.datadm < ${f.de}::date AND (c.sitafa <> 7 OR c.datafa >= ${f.de}::date))`;
+  const noFim = Prisma.sql`(c.datadm <= ${f.ate}::date AND (c.sitafa <> 7 OR c.datafa > ${f.ate}::date))`;
+  const admitido = Prisma.sql`(c.datadm BETWEEN ${f.de}::date AND ${f.ate}::date)`;
+  const desligado = Prisma.sql`(c.sitafa = 7 AND c.datafa BETWEEN ${f.de}::date AND ${f.ate}::date)`;
+  const linhas = await consulta<{
+    numemp: number; tipcol: number; numcad: number; nome: string | null; admissao: string | null; desligamento: string | null; caudem: number | null;
+    causa: string | null; faixa: string | null; dias: number | null; ccu: string; cargo: string; no_inicio: boolean; no_fim: boolean; admitido: boolean; desligado: boolean;
+  }>(Prisma.sql`
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, c.datadm::text AS admissao,
+      CASE WHEN c.sitafa = 7 THEN c.datafa::text END AS desligamento,
+      CASE WHEN c.sitafa = 7 THEN c.caudem END AS caudem,
+      CASE WHEN c.sitafa = 7 THEN cd.desdem END AS causa,
+      CASE WHEN c.sitafa = 7 THEN ${Prisma.raw(FAIXA_TEMPO_DE_CASA)} END AS faixa,
+      CASE WHEN c.sitafa = 7 THEN (c.datafa - c.datadm)::int END AS dias,
+      ${Prisma.raw(rotuloCcu())} AS ccu, ${Prisma.raw(rotuloCargo())} AS cargo,
+      COALESCE(${noInicio}, false) AS no_inicio, COALESCE(${noFim}, false) AS no_fim,
+      COALESCE(${admitido}, false) AS admitido, COALESCE(${desligado}, false) AS desligado
+    FROM hcm_colaboradores c
+    LEFT JOIN hcm_causas_demissao cd ON cd.caudem = c.caudem
+    ${Prisma.raw(joinCcu())} ${Prisma.raw(joinCargo())}
+    WHERE ${condicoesColaborador(f)} AND (${noInicio} OR ${noFim} OR ${admitido} OR ${desligado})
+    ORDER BY c.nomfun, c.numemp, c.tipcol, c.numcad`);
+  const pessoas = linhas.map((l) => ({
+    numemp: l.numemp, tipcol: l.tipcol, numcad: l.numcad, nome: l.nome, admissao: l.admissao, desligamento: l.desligamento,
+    // Causa, iniciativa e tempo de casa só de quem saiu dentro do período.
+    causa: l.desligado ? (l.causa ?? "Não informada") : null,
+    iniciativa: l.desligado ? ROTULO_INICIATIVA[iniciativaDaCausa(l.caudem)] : null,
+    faixaTempoDeCasa: l.desligado && l.faixa ? l.faixa.replace(/^\d /, "") : null,
+    diasDeCasa: l.desligado ? l.dias : null,
+    centroCusto: l.ccu, cargo: l.cargo, noInicio: l.no_inicio, noFim: l.no_fim, admitido: l.admitido, desligado: l.desligado,
+    voluntario: l.desligado && INICIATIVA_VOLUNTARIA.includes(l.caudem ?? -1),
+    pelaEmpresa: l.desligado && INICIATIVA_DA_EMPRESA.includes(l.caudem ?? -1),
+  }));
+  // Quem entrou ou saiu vem primeiro: é o numerador da conta.
+  const movimento = (p: PessoaDoTurnover) => Number(p.admitido || p.desligado);
+  return pessoas.sort((a, b) => movimento(b) - movimento(a));
+}
+
+interface AdmitidoDaCoorte {
+  numemp: number; tipcol: number; numcad: number; nome: string | null; admissao: string; marco: string; desligamento: string | null; retido: boolean;
+  centroCusto: string; cargo: string;
+}
+
+/** Os admitidos das coortes já maduras no horizonte (mesmo recorte do KPI de retenção) e quem continuava no marco. */
+async function coorteMadura(f: FiltroRh, horizonte: number): Promise<AdmitidoDaCoorte[]> {
+  const inicio = `${somarMeses(f.ate, -23).slice(0, 7)}-01`;
+  const linhas = await consulta<{ numemp: number; tipcol: number; numcad: number; nome: string | null; admissao: string; saida: string | null; ccu: string; cargo: string }>(Prisma.sql`
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, c.datadm::text AS admissao, CASE WHEN c.sitafa = 7 THEN c.datafa::text END AS saida,
+           ${Prisma.raw(rotuloCcu())} AS ccu, ${Prisma.raw(rotuloCargo())} AS cargo
+    FROM hcm_colaboradores c ${Prisma.raw(joinCcu())} ${Prisma.raw(joinCargo())}
+    WHERE ${condicoesColaborador(f)} AND c.datadm BETWEEN ${inicio}::date AND ${f.ate}::date
+    ORDER BY c.datadm, c.nomfun`);
+  return linhas
+    .filter((l) => dia(ultimoDiaDoMes(l.admissao.slice(0, 7)), horizonte) <= f.ate)
+    .map((l) => {
+      const marco = dia(l.admissao, horizonte);
+      return {
+        numemp: l.numemp, tipcol: l.tipcol, numcad: l.numcad, nome: l.nome, admissao: l.admissao, marco, desligamento: l.saida,
+        retido: !l.saida || l.saida >= marco, centroCusto: l.ccu, cargo: l.cargo,
+      };
+    });
+}
+
+export async function detalheIndicadorTurnover(f: FiltroRh, p: PedidoDeDetalhe, individual: boolean) {
+  const retencao = /^retencao(90|180|365)$/.exec(p.indicador);
+  if (retencao) {
+    const h = Number(retencao[1]);
+    const linhas = await coorteMadura(f, h);
+    const retidos = linhas.filter((l) => l.retido).length;
+    const valor = pct(retidos, linhas.length, 1);
+    return respostaDeOrigem<AdmitidoDaCoorte>(
+      {
+        tipoLinha: "coorte", formato: "pct", titulo: `Retenção aos ${h === 90 ? "90 dias" : h === 180 ? "6 meses" : "12 meses"}`,
+        subtitulo: `admitidos nos 24 meses até ${dataBr(f.ate)}, só os meses de admissão que já completaram o horizonte`, valor,
+        conta: [
+          { rotulo: "Admitidos observados", conta: `${linhas.length}` },
+          { rotulo: "Continuavam no marco", conta: `${retidos} (${linhas.length - retidos} saíram antes)` },
+          { rotulo: "Retenção", conta: `${retidos} ÷ ${linhas.length} = ${numBr(valor)}%` },
+        ],
+        nota: `Marco = admissão + ${h} dias. Continuava quem está ativo ou saiu nesse dia ou depois dele.`,
+        linhas,
+      },
+      individual, "centroCusto"
+    );
+  }
+
+  const NOTA = "Turnover = ((admissões + desligamentos) ÷ 2) ÷ headcount médio. O headcount médio é a média, entre os meses, de (início + fim) ÷ 2.";
+  const devolver = (o: Omit<OrigemDoIndicador<PessoaDoTurnover>, "tipoLinha" | "nota"> & { nota?: string }) =>
+    respostaDeOrigem<PessoaDoTurnover>({ ...o, tipoLinha: "pessoasTurnover", nota: o.nota ?? NOTA }, individual, "centroCusto");
+
+  const doTurnover = async (titulo: string, filtro: FiltroRh) => {
+    const [meses, linhas] = await Promise.all([contagemMensal(filtro), pessoasDoPeriodo(filtro)]);
+    const r = resumoDosMeses(meses);
+    const medio = Math.round(r.headcountMedio * 100) / 100;
+    return devolver({
+      formato: "pct", titulo, subtitulo: periodoBr(filtro), valor: r.turnover,
+      conta: [
+        { rotulo: "Headcount médio", conta: `média de ${meses.length} ${meses.length === 1 ? "mês" : "meses"} = ${numBr(medio)}` },
+        { rotulo: "Admissões", conta: `${r.admissoes}` },
+        { rotulo: "Desligamentos", conta: `${r.desligamentos}` },
+        { rotulo: "Turnover", conta: `((${r.admissoes} + ${r.desligamentos}) ÷ 2) ÷ ${numBr(medio)} = ${numBr(r.turnover)}%` },
+      ],
+      linhas,
+    });
+  };
+
+  if (p.indicador === "turnover") return doTurnover("Turnover do período", f);
+  if (p.indicador === "ano") return doTurnover(`Turnover de ${f.ate.slice(0, 4)}`, { ...f, de: `${f.ate.slice(0, 4)}-01-01` });
+  if (p.indicador === "mesAtual") {
+    const mes = mesFechadoAte(f.ate);
+    return doTurnover(`Turnover de ${rotuloMes(mes)}`, { ...f, de: `${mes}-01`, ate: ultimoDiaDoMes(mes) });
+  }
+  if (p.indicador === "mes") {
+    const mes = exigirMes(p);
+    return doTurnover(`Turnover de ${rotuloMes(mes)}`, noMes(f, mes));
+  }
+
+  const [meses, todas] = await Promise.all([contagemMensal(f), pessoasDoPeriodo(f)]);
+  const r = resumoDosMeses(meses);
+  const desligados = todas.filter((l) => l.desligado);
+  const contagem = (titulo: string, linhas: PessoaDoTurnover[], nota = "Desligamentos com data dentro do período.") =>
+    devolver({ formato: "int", titulo, subtitulo: periodoBr(f), valor: linhas.length, conta: [{ rotulo: titulo, conta: `${linhas.length} pessoas` }], nota, linhas });
+
+  switch (p.indicador) {
+    case "mediaMensal": {
+      const valor = mediaMensal(meses);
+      const conta: PassoDaConta[] = meses
+        .filter((m) => m.headcountMedio)
+        .map((m) => ({ rotulo: m.rotulo, conta: `((${m.admissoes} + ${m.desligamentos}) ÷ 2) ÷ ${numBr(m.headcountMedio)} = ${numBr(m.turnover)}%` }));
+      conta.push({ rotulo: "Média simples", conta: `soma das taxas ÷ ${conta.length} = ${numBr(valor)}%` });
+      return devolver({ formato: "pct", titulo: "Média mensal do turnover", subtitulo: periodoBr(f), valor, conta, nota: "Mês sem headcount não entra na média.", linhas: todas });
+    }
+    case "admissoes": return contagem("Admissões", todas.filter((l) => l.admitido), "Admissões com data dentro do período.");
+    case "desligamentos": return contagem("Desligamentos", desligados);
+    case "taxaDesligamento": {
+      const medio = Math.round(r.headcountMedio * 100) / 100;
+      const taxa = (n: number) => (r.headcountMedio ? pct(n, r.headcountMedio, 2) : null);
+      const valor = taxa(desligados.length);
+      const vol = desligados.filter((l) => l.voluntario).length;
+      const emp = desligados.filter((l) => l.pelaEmpresa).length;
+      return devolver({
+        formato: "pct", titulo: "Taxa de desligamento", subtitulo: periodoBr(f), valor,
+        conta: [
+          { rotulo: "Taxa", conta: `${desligados.length} desligamentos ÷ ${numBr(medio)} de headcount médio = ${numBr(valor)}%` },
+          { rotulo: "Voluntário", conta: `${vol} ÷ ${numBr(medio)} = ${numBr(taxa(vol))}%` },
+          { rotulo: "Pela empresa", conta: `${emp} ÷ ${numBr(medio)} = ${numBr(taxa(emp))}%` },
+        ],
+        nota: "A lista traz os desligamentos do período. Voluntário: causas 3, 4, 11 e 14 do Senior; pela empresa: 1, 2, 13 e 15.",
+        linhas: desligados,
+      });
+    }
+    case "headcount": {
+      const linhas = todas.filter((l) => l.noInicio || l.noFim);
+      const ini = linhas.filter((l) => l.noInicio).length;
+      const fim = linhas.filter((l) => l.noFim).length;
+      return devolver({
+        formato: "int", titulo: "Headcount", subtitulo: periodoBr(f), valor: fim,
+        conta: [
+          { rotulo: "No início", conta: `no quadro ao entrar em ${dataBr(f.de)} = ${ini}` },
+          { rotulo: "No fim", conta: `no quadro em ${dataBr(f.ate)} = ${fim}` },
+          { rotulo: "Médio", conta: `média de ${meses.length} ${meses.length === 1 ? "mês" : "meses"} = ${numBr(Math.round(r.headcountMedio * 10) / 10)}` },
+        ],
+        nota: "A lista traz quem estava no quadro no início ou no fim do período; o número acima é o do fim.",
+        linhas,
+      });
+    }
+    case "headcountFim": return contagem(`Headcount em ${dataBr(f.ate)}`, todas.filter((l) => l.noFim), "Quem estava no quadro na data final do período.");
+    case "tempoDeCasa": { const g = exigirGrupo(p); return contagem(`Saídas por tempo de casa: ${g}`, desligados.filter((l) => l.faixaTempoDeCasa === g)); }
+    case "iniciativa": { const g = exigirGrupo(p); return contagem(`Quem decidiu: ${g}`, desligados.filter((l) => l.iniciativa === g)); }
+    case "causa": { const g = exigirGrupo(p); return contagem(`Causa: ${g}`, desligados.filter((l) => l.causa === g)); }
+    default: { const g = exigirGrupo(p); return contagem(`Desligamentos: ${g}`, desligados.filter((l) => l.centroCusto === g)); }
+  }
 }

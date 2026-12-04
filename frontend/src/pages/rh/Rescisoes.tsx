@@ -1,6 +1,8 @@
 import { Aviso, GradeKpis, Kpi, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
 import { BarrasH, Colunas, GradeDePaineis, Rosca } from "../../components/rh/graficos";
 import { fmtData, fmtInt, fmtMoeda, fmtMoedaCompacta, fmtPct } from "../../components/rh/formato";
+import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
+import { TIPOS_RESCISOES } from "../../components/rh/origem/rescisoes";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
 
 interface Grupo {
@@ -25,7 +27,7 @@ interface Rescisoes extends RespostaBase {
   causas: { rotulo: string; qtd: number; proventos: number | null }[];
   iniciativa: { rotulo: string; qtd: number; proventos: number | null }[];
   eventos: { rotulo: string; qtd: number; valor: number }[];
-  evolucao: { rotulo: string; qtd: number; proventos: number | null; descontos: number | null; saldoFgts: number | null }[];
+  evolucao: { mes: string; rotulo: string; qtd: number; proventos: number | null; descontos: number | null; saldoFgts: number | null }[];
   porCentroCusto: Grupo[];
   porCargo: Grupo[];
   porPosto: Grupo[];
@@ -38,6 +40,7 @@ export function Rescisoes() {
   const { dados: d, carregando, erro } = useRh<Rescisoes>("rescisoes");
   const k = d?.kpis;
   const restrito = !!d && !d.acesso.individual && k != null && k.rescisoes > 0 && k.proventos == null;
+  const { pedido, abrir, porGrupo, fechar } = usePedidoDeOrigem();
 
   return (
     <PaginaRh
@@ -55,12 +58,13 @@ export function Rescisoes() {
           {restrito && <Aviso tom="alerta">Poucas rescisões no recorte: os valores só aparecem para o papel RH.</Aviso>}
 
           <GradeKpis colunas={5}>
-            <Kpi rotulo="Rescisões" valor={fmtInt(k.rescisoes)} sub={k.tempoMedioDeCasaDias != null ? `${fmtInt(Math.round(k.tempoMedioDeCasaDias / 30.4))} meses de casa em média` : undefined} />
-            <Kpi rotulo="Proventos" valor={fmtMoeda(k.proventos)} restrito={restrito} ajuda="Total de proventos do cálculo de rescisão (verbas rescisórias, férias, 13º, aviso)." />
-            <Kpi rotulo="Descontos" valor={fmtMoeda(k.descontos)} restrito={restrito} />
-            <Kpi rotulo="Saldo de FGTS" valor={fmtMoeda(k.saldoFgts)} restrito={restrito} ajuda="Saldo de FGTS informado no cálculo de rescisão (R042RCM)." />
+            <Kpi rotulo="Rescisões" valor={fmtInt(k.rescisoes)} onClick={abrir({ indicador: "rescisoes" })} sub={k.tempoMedioDeCasaDias != null ? `${fmtInt(Math.round(k.tempoMedioDeCasaDias / 30.4))} meses de casa em média` : undefined} />
+            <Kpi rotulo="Proventos" valor={fmtMoeda(k.proventos)} onClick={abrir({ indicador: "proventos" })} restrito={restrito} ajuda="Total de proventos do cálculo de rescisão (verbas rescisórias, férias, 13º, aviso)." />
+            <Kpi rotulo="Descontos" valor={fmtMoeda(k.descontos)} onClick={abrir({ indicador: "descontos" })} restrito={restrito} />
+            <Kpi rotulo="Saldo de FGTS" valor={fmtMoeda(k.saldoFgts)} onClick={abrir({ indicador: "saldoFgts" })} restrito={restrito} ajuda="Saldo de FGTS informado no cálculo de rescisão (R042RCM)." />
             <Kpi
               rotulo="Custo médio por rescisão"
+              onClick={abrir({ indicador: "custoMedio" })}
               valor={fmtMoeda(k.custoMedioPorRescisao)}
               restrito={restrito}
               sub="proventos ÷ rescisões"
@@ -70,6 +74,7 @@ export function Rescisoes() {
           <GradeKpis colunas={3}>
             <Kpi
               rotulo="Saída precoce (menos de 90 dias)"
+              onClick={abrir({ indicador: "precoce" })}
               valor={k.desligamentosPrecocesPct == null ? "—" : fmtPct(k.desligamentosPrecocesPct)}
               tom={(k.desligamentosPrecocesPct ?? 0) >= 20 ? "ruim" : (k.desligamentosPrecocesPct ?? 0) >= 10 ? "atencao" : "bom"}
               sub={`${fmtInt(k.desligamentosPrecoces)} de ${fmtInt(k.rescisoes)}`}
@@ -79,10 +84,10 @@ export function Rescisoes() {
 
           <GradeDePaineis>
             <Painel titulo="Principais causas" descricao="Causa de demissão do cálculo de rescisão.">
-              <Rosca itens={d.causas.map((c) => ({ rotulo: c.rotulo, valor: c.qtd }))} centro={{ valor: fmtInt(k.rescisoes), rotulo: "rescisões" }} />
+              <Rosca itens={d.causas.map((c) => ({ rotulo: c.rotulo, valor: c.qtd }))} centro={{ valor: fmtInt(k.rescisoes), rotulo: "rescisões" }} aoClicar={porGrupo("causa")} />
             </Painel>
             <Painel titulo="Quem decidiu a saída" descricao="Iniciativa da empresa, do colaborador, fim de contrato ou acordo.">
-              <Rosca itens={d.iniciativa.map((c) => ({ rotulo: c.rotulo, valor: c.qtd }))} centro={{ valor: fmtInt(k.rescisoes), rotulo: "rescisões" }} />
+              <Rosca itens={d.iniciativa.map((c) => ({ rotulo: c.rotulo, valor: c.qtd }))} centro={{ valor: fmtInt(k.rescisoes), rotulo: "rescisões" }} aoClicar={porGrupo("iniciativa")} />
             </Painel>
           </GradeDePaineis>
 
@@ -94,21 +99,22 @@ export function Rescisoes() {
                 { nome: "Proventos", cor: "warning", tipo: "linha", eixoDireito: true, formato: fmtMoedaCompacta },
               ]}
               formatoDireito={fmtMoedaCompacta}
+              aoClicar={(i) => (d.evolucao[i].qtd ? abrir({ indicador: "mes", mes: d.evolucao[i].mes }) : undefined)}
             />
           </Painel>
 
           <GradeDePaineis>
             <Painel titulo="Tipos de evento" descricao="O que compõe as rescisões (saldo de salário, férias, aviso, FGTS, líquido).">
-              <BarrasH itens={d.eventos.map((e) => ({ rotulo: e.rotulo, valor: Math.abs(e.valor), texto: fmtMoedaCompacta(e.valor), detalhe: `${fmtInt(e.qtd)} rescis${e.qtd === 1 ? "ão" : "ões"}` }))} limite={10} vazio="Sem eventos no recorte (ou restritos ao papel RH)." />
+              <BarrasH itens={d.eventos.map((e) => ({ rotulo: e.rotulo, valor: Math.abs(e.valor), texto: fmtMoedaCompacta(e.valor), detalhe: `${fmtInt(e.qtd)} rescis${e.qtd === 1 ? "ão" : "ões"}` }))} limite={10} vazio="Sem eventos no recorte (ou restritos ao papel RH)." aoClicar={porGrupo("tipoEvento")} />
             </Painel>
             <Painel titulo="Por centro de custo">
-              <BarrasH itens={grupoBarras(d.porCentroCusto)} limite={10} />
+              <BarrasH itens={grupoBarras(d.porCentroCusto)} limite={10} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={grupoBarras(d.porCargo)} limite={10} />
+              <BarrasH itens={grupoBarras(d.porCargo)} limite={10} aoClicar={porGrupo("cargo")} />
             </Painel>
             <Painel titulo="Por posto de trabalho">
-              <BarrasH itens={grupoBarras(d.porPosto)} limite={10} />
+              <BarrasH itens={grupoBarras(d.porPosto)} limite={10} aoClicar={porGrupo("posto")} />
             </Painel>
           </GradeDePaineis>
 
@@ -129,6 +135,8 @@ export function Rescisoes() {
               />
             </Painel>
           )}
+
+          {pedido && <ModalOrigemRh tela="rescisoes" pedido={pedido} tipos={TIPOS_RESCISOES} onClose={fechar} />}
         </>
       )}
     </PaginaRh>

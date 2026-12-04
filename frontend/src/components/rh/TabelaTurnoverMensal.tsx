@@ -1,6 +1,7 @@
 import { TabelaLocal } from "../colunas/TabelaLocal";
 import type { ColunaLocal } from "../colunas/aplicarLocal";
 import type { DefColuna } from "../colunas/useColunasConfiguraveis";
+import { LinkOrigem } from "./blocos";
 import { fmtDec, fmtInt, fmtPct } from "./formato";
 
 // A tabela mensal do turnover, nas colunas da aba "Turnover" da planilha do DHO.
@@ -16,8 +17,11 @@ export interface MesDoTurnover {
   turnover: number | null;
 }
 
-const DEFS: DefColuna<MesDoTurnover>[] = [
-  { nome: "mes", titulo: "Mês", fixa: true, largura: 100, render: (l) => l.rotulo },
+/** Abre os dados de origem de um mês; a linha de total (sem mês) abre o período. */
+type AbrirMes = ((mes: string) => void) | undefined;
+
+const DEFS: DefColuna<MesDoTurnover, AbrirMes>[] = [
+  { nome: "mes", titulo: "Mês", fixa: true, largura: 100, render: (l, abrir) => (abrir ? <LinkOrigem onClick={() => abrir(l.mes)}>{l.rotulo}</LinkOrigem> : l.rotulo) },
   { nome: "headcountInicio", titulo: "Colab. início", direita: true, largura: 120, classe: "tabular-nums", render: (l) => fmtInt(l.headcountInicio) },
   { nome: "admissoes", titulo: "Admissões", direita: true, largura: 110, classe: "tabular-nums", render: (l) => fmtInt(l.admissoes) },
   { nome: "desligamentos", titulo: "Desligamentos", direita: true, largura: 130, classe: "tabular-nums", render: (l) => fmtInt(l.desligamentos) },
@@ -36,9 +40,10 @@ const COLUNAS: ColunaLocal[] = [
   { nome: "turnover", tipo: "decimal" },
 ];
 
-export function TabelaTurnoverMensal({ meses, total }: { meses: MesDoTurnover[]; total: MesDoTurnover }) {
+export function TabelaTurnoverMensal({ meses, total, aoAbrir }: { meses: MesDoTurnover[]; total: MesDoTurnover; aoAbrir?: AbrirMes }) {
   return (
-    <TabelaLocal<MesDoTurnover>
+    <TabelaLocal<MesDoTurnover, AbrirMes>
+      ctx={aoAbrir}
       chave="rh.turnover.mensal"
       defs={DEFS}
       colunas={COLUNAS}

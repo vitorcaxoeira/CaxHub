@@ -127,7 +127,7 @@ export function Painel({
   children,
 }: {
   titulo: string;
-  descricao?: string;
+  descricao?: ReactNode;
   ajuda?: ReactNode;
   acao?: ReactNode;
   className?: string;
@@ -151,6 +151,20 @@ export function Painel({
         </div>
       )}
     </section>
+  );
+}
+
+/** Número solto (célula de tabela, frase) que abre os dados de origem. */
+export function LinkOrigem({ onClick, titulo = "Ver os dados de origem", discreto, children }: { onClick: () => void; titulo?: string; /** Em matriz de números: sem cor nem sublinhado até o mouse passar. */ discreto?: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={titulo}
+      className={cn("rounded underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring", discreto ? "hover:text-primary hover:underline" : "text-primary underline hover:no-underline")}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -194,11 +208,12 @@ export function Kpi({
   const Raiz = onClick ? "button" : "div";
   const bom = variacao == null ? null : bomQuando === "subir" ? variacao > 0 : variacao < 0;
   return (
-    <div className={cn("rounded-lg border bg-surface p-4", ativo ? "border-primary" : "border-border")}>
+    <div className={cn("rounded-lg border bg-surface p-4", ativo ? "border-primary" : "border-border", onClick && !ativo && "hover:border-primary/60")}>
       <Raiz
         type={onClick ? "button" : undefined}
         onClick={onClick}
-        className={cn("block w-full text-left", onClick && "cursor-pointer")}
+        title={onClick ? "Ver os dados de origem" : undefined}
+        className={cn("block w-full rounded text-left", onClick && "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
       >
         <p className="text-[11.5px] font-medium text-muted">{rotulo}</p>
         <p className={cn("mt-1 font-display text-[26px] font-bold leading-tight", restrito ? "text-muted" : tomTexto[tom])} title={restrito ? "Restrito ao papel RH (grupo pequeno)" : undefined}>

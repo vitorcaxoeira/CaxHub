@@ -3,6 +3,8 @@ import { BarrasH, Colunas, GradeDePaineis } from "../../components/rh/graficos";
 import type { CorSerie } from "../../components/rh/graficos";
 import { fmtHoras, fmtInt, fmtPct, fmtPessoas } from "../../components/rh/formato";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
+import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
+import { TIPOS_JORNADA } from "../../components/rh/origem/jornada";
 
 type ChaveEvento = "jornadaAcimaDoLimite" | "intrajornada" | "heEm12x36" | "interjornada" | "escala12x36NaoRespeitada" | "dsrTrabalhado";
 
@@ -44,6 +46,7 @@ export function ConformidadeJornada() {
   const { dados: d, carregando, erro } = useRh<Jornada>("jornada");
   const k = d?.kpis;
   const semEscala12x36 = k != null && k.colaboradoresEmEscala12x36 === 0;
+  const { pedido, abrir, porGrupo, fechar } = usePedidoDeOrigem();
 
   return (
     <PaginaRh
@@ -63,15 +66,16 @@ export function ConformidadeJornada() {
           <GradeKpis colunas={5}>
             <Kpi
               rotulo="Ocorrências"
+              onClick={abrir({ indicador: "ocorrencias" })}
               valor={fmtInt(k.totalDeOcorrencias)}
               tom={k.totalDeOcorrencias > 0 ? "atencao" : "bom"}
               sub={`em ${fmtInt(k.diasAnalisados)} dias com marcação`}
               ajuda="Soma dos eventos de conformidade (1 a 6) no período. Um mesmo dia pode ter mais de um evento."
             />
-            <Kpi rotulo="Pessoas com ocorrência" valor={fmtInt(k.colaboradoresComOcorrencia)} sub={`de ${fmtInt(k.colaboradoresAnalisados)} analisadas`} />
-            <Kpi rotulo="Horas efetivamente trabalhadas" valor={fmtHoras(k.horasEfetivamenteTrabalhadas)} ajuda="Soma dos intervalos entre as marcações pareadas (evento 7 da regra original)." />
-            <Kpi rotulo="Dias com marcação ímpar" valor={fmtInt(k.diasComMarcacaoImpar)} tom={k.diasComMarcacaoImpar > 0 ? "atencao" : "bom"} sub="esqueceu de bater uma ponta" />
-            <Kpi rotulo="Pessoas em escala 12x36" valor={fmtInt(k.colaboradoresEmEscala12x36)} sub={semEscala12x36 ? "eventos 3 e 5 não se aplicam" : undefined} />
+            <Kpi rotulo="Pessoas com ocorrência" onClick={abrir({ indicador: "pessoas" })} valor={fmtInt(k.colaboradoresComOcorrencia)} sub={`de ${fmtInt(k.colaboradoresAnalisados)} analisadas`} />
+            <Kpi rotulo="Horas efetivamente trabalhadas" onClick={abrir({ indicador: "horasTrabalhadas" })} valor={fmtHoras(k.horasEfetivamenteTrabalhadas)} ajuda="Soma dos intervalos entre as marcações pareadas (evento 7 da regra original)." />
+            <Kpi rotulo="Dias com marcação ímpar" onClick={abrir({ indicador: "impares" })} valor={fmtInt(k.diasComMarcacaoImpar)} tom={k.diasComMarcacaoImpar > 0 ? "atencao" : "bom"} sub="esqueceu de bater uma ponta" />
+            <Kpi rotulo="Pessoas em escala 12x36" onClick={abrir({ indicador: "escala12x36" })} valor={fmtInt(k.colaboradoresEmEscala12x36)} sub={semEscala12x36 ? "eventos 3 e 5 não se aplicam" : undefined} />
           </GradeKpis>
 
           <Painel titulo="Ocorrências por evento" descricao="Quantos dias do período cada regra foi quebrada.">
@@ -84,6 +88,7 @@ export function ConformidadeJornada() {
                 cor: CORES[e.chave],
               }))}
               maximo={Math.max(...d.porEvento.map((e) => e.ocorrencias), 1)}
+              aoClicar={porGrupo("evento")}
             />
           </Painel>
 
@@ -96,12 +101,13 @@ export function ConformidadeJornada() {
               series={d.porEvento.map((ev) => ({ nome: ABREV[ev.chave], cor: CORES[ev.chave] }))}
               empilhado
               vazio="Nenhuma ocorrência no período."
+              aoClicar={(i) => abrir({ indicador: "mes", mes: d.evolucao[i].mes })}
             />
           </Painel>
 
           <GradeDePaineis>
             <Painel titulo="Por centro de custo" descricao="Ocorrências e pessoas envolvidas.">
-              <BarrasH itens={d.porCentroCusto.map((c) => ({ rotulo: c.rotulo, valor: c.ocorrencias ?? c.qtd, texto: c.ocorrencias == null ? `${fmtPessoas(c.qtd)}` : fmtInt(c.ocorrencias), detalhe: `${fmtPessoas(c.qtd)}` }))} limite={10} />
+              <BarrasH itens={d.porCentroCusto.map((c) => ({ rotulo: c.rotulo, valor: c.ocorrencias ?? c.qtd, texto: c.ocorrencias == null ? `${fmtPessoas(c.qtd)}` : fmtInt(c.ocorrencias), detalhe: `${fmtPessoas(c.qtd)}` }))} limite={10} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             {d.ranking ? (
               <Painel titulo="Quem mais acumulou ocorrências" descricao="Lista nominal, só para o papel RH.">
@@ -132,6 +138,8 @@ export function ConformidadeJornada() {
               <li><strong>Horas efetivamente trabalhadas:</strong> não é infração; é o total que aparece no cartão.</li>
             </ol>
           </Painel>
+
+          {pedido && <ModalOrigemRh tela="jornada" pedido={pedido} tipos={TIPOS_JORNADA} onClose={fechar} />}
         </>
       )}
     </PaginaRh>

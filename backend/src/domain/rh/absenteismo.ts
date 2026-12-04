@@ -1,5 +1,9 @@
 import { Prisma } from "@prisma/client";
-import { consulta, horas, nomeVisivel, pct, rotuloMes, suprimir } from "./comum";
+import {
+  consulta, exigirGrupo, exigirMes, FormatoDoValor, horas, nomeVisivel, numBr, PassoDaConta, PedidoDeDetalhe, pct, periodoBr, pessoasEm, respostaDeOrigem,
+  rotuloMes, somaDe, suprimir,
+} from "./comum";
+import { joinCargo, joinCcu, rotuloCargo, rotuloCcu } from "./recortes";
 import { condicoesColaborador, FiltroRh, PessoaPonto } from "./filtros";
 import { TIPO_COLABORADOR } from "./dominios";
 
@@ -18,11 +22,12 @@ const ATRASO = [103, 104];
 const SAIDA_ANTECIPADA = [101, 102, 105, 106];
 const DIAS_SEMANA = ["", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
 
-function base(f: FiltroRh, cond: Prisma.Sql): Prisma.Sql {
+function base(f: FiltroRh, cond: Prisma.Sql, join: Prisma.Sql = Prisma.empty): Prisma.Sql {
   return Prisma.sql`
     FROM hcm_situacao_ponto sp
     JOIN hcm_situacoes st ON st.codsit = sp.codsit
     JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
+    ${join}
     WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date`;
 }
 
@@ -101,16 +106,12 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
     consulta<{ rotulo: string | null; qtd: number; trab: number; ausencia: number }>(Prisma.sql`
       SELECT ${Prisma.raw(expr)} AS rotulo, count(DISTINCT (sp.numemp, sp.tipcol, sp.numcad))::int AS qtd,
              COALESCE(${TRABALHADAS}, 0)::float8 AS trab, COALESCE(${AUSENCIA}, 0)::float8 AS ausencia
-      FROM hcm_situacao_ponto sp
-      JOIN hcm_situacoes st ON st.codsit = sp.codsit
-      JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
-      ${Prisma.raw(join)}
-      WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
+      ${base(f, cond, Prisma.raw(join))}
       GROUP BY 1 HAVING COALESCE(${AUSENCIA}, 0) + COALESCE(${TRABALHADAS}, 0) > 0
       ORDER BY 4 DESC LIMIT 20`);
   const [porCentroCusto, porCargo] = await Promise.all([
-    dimensao("COALESCE(NULLIF(btrim(cc.nomccu), ''), NULLIF(btrim(c.codccu), ''), 'Sem centro de custo')", "LEFT JOIN hcm_centros_custo cc ON cc.numemp = c.numemp AND cc.codccu = c.codccu"),
-    dimensao("COALESCE(NULLIF(btrim(ca.titred), ''), NULLIF(btrim(c.codcar), ''), 'Sem cargo')", "LEFT JOIN hcm_cargos ca ON ca.estcar = c.estcar AND ca.codcar = c.codcar"),
+    dimensao(rotuloCcu(), joinCcu()),
+    dimensao(rotuloCargo(), joinCargo()),
   ]);
   const grupo = (g: { rotulo: string | null; qtd: number; trab: number; ausencia: number }[]) =>
     suprimir(
@@ -169,4 +170,83 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
       pontualidade: "Atrasos e saídas antecipadas não entram no índice no critério do Senior; estão separados.",
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detalhe de origem dos indicadores: GET /rh/absenteismo/detalhe?indicador=...&grupo=...&mes=...
+// ---------------------------------------------------------------------------------------------
+
+export const INDICADORES_ABSENTEISMO = ["indice", "previstas", "trabalhadas", "naoJustificadas", "atestados", "horasAusencia", "mes", "situacao", "diaSemana", "centroCusto", "cargo", "tipo"] as const;
+
+interface DiaDePonto {
+  numemp: number; tipcol: number; numcad: number; nome: string | null; tipo: string; data: string; diaDaSemana: string; situacao: string;
+  classificacao: string; conabs: number; codsit: number; minutos: number; horas: number; centroCusto: string; cargo: string;
+}
+
+const PONTUALIDADE = [...ATRASO, ...SAIDA_ANTECIPADA];
+const AUSENTE = [3, 4, 5];
+
+/** As situações de ponto que a tela usa (trabalhadas, ausências, atrasos e saídas antecipadas), por pessoa e dia. */
+async function diasDePonto(f: FiltroRh): Promise<DiaDePonto[]> {
+  const linhas = await consulta<{
+    numemp: number; tipcol: number; numcad: number; nome: string | null; data: string; situacao: string; conabs: number; codsit: number; minutos: number; ccu: string; cargo: string;
+  }>(Prisma.sql`
+    SELECT sp.numemp, sp.tipcol, sp.numcad, c.nomfun AS nome, sp.datapu::text AS data, btrim(st.dessit) AS situacao, st.conabs, sp.codsit,
+           COALESCE(sum(sp.qtdhor), 0)::float8 AS minutos, ${Prisma.raw(rotuloCcu())} AS ccu, ${Prisma.raw(rotuloCargo())} AS cargo
+    ${base(f, condicoesColaborador(f), Prisma.raw(`${joinCcu()} ${joinCargo()}`))}
+      AND (st.conabs IN (2, 3, 4, 5) OR sp.codsit IN (${Prisma.join(PONTUALIDADE)}))
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 10, 11
+    ORDER BY 5 DESC, 4, 6`);
+  return linhas.map((l) => ({
+    numemp: l.numemp, tipcol: l.tipcol, numcad: l.numcad, nome: l.nome, tipo: TIPO_COLABORADOR[l.tipcol] ?? `Tipo ${l.tipcol}`, data: l.data,
+    diaDaSemana: DIAS_SEMANA[new Date(`${l.data}T00:00:00Z`).getUTCDay() || 7], situacao: l.situacao,
+    classificacao: l.conabs === 2 ? "Trabalhada" : (CLASSE_AUSENCIA[l.conabs] ?? "Pontualidade (fora do índice)"),
+    conabs: l.conabs, codsit: l.codsit, minutos: l.minutos, horas: l.minutos / 60, centroCusto: l.ccu, cargo: l.cargo,
+  }));
+}
+
+export async function detalheIndicadorAbsenteismo(f: FiltroRh, p: PedidoDeDetalhe, individual: boolean) {
+  const periodo = periodoBr(f);
+  const todas = await diasDePonto(f);
+  const doIndice = todas.filter((l) => l.conabs === 2 || AUSENTE.includes(l.conabs));
+  const minutos = (linhas: DiaDePonto[]) => somaDe(linhas, (l) => l.minutos);
+  const NOTA = "Situações do ponto classificadas pelo próprio Senior. Só a situação aparece: o motivo médico não entra (LGPD).";
+  const devolver = (titulo: string, subtitulo: string, linhas: DiaDePonto[], valor: number | null, formato: FormatoDoValor, conta: PassoDaConta[]) =>
+    respostaDeOrigem<DiaDePonto>({ tipoLinha: "diasDePonto", formato, titulo, subtitulo, valor, conta, nota: NOTA, linhas }, individual, "centroCusto", ["horas"]);
+
+  const emHoras = (titulo: string, linhas: DiaDePonto[]) => {
+    const valor = horas(minutos(linhas));
+    return devolver(titulo, periodo, linhas, valor, "horas", [{ rotulo: titulo, conta: `soma de ${linhas.length} lançamentos (${pessoasEm(linhas)} pessoas) = ${numBr(valor)} h` }]);
+  };
+  const doIndiceDe = (titulo: string, linhas: DiaDePonto[], casas: 1 | 2, subtitulo = periodo) => {
+    const aus = minutos(linhas.filter((l) => AUSENTE.includes(l.conabs)));
+    const trab = minutos(linhas.filter((l) => l.conabs === 2));
+    const valor = pct(aus, trab + aus, casas);
+    return devolver(titulo, subtitulo, linhas, valor, casas === 2 ? "pct2" : "pct", [
+      { rotulo: "Horas de ausência", conta: `${numBr(horas(aus))} h` },
+      { rotulo: "Horas trabalhadas", conta: `${numBr(horas(trab))} h` },
+      { rotulo: "Índice", conta: `${numBr(horas(aus))} ÷ (${numBr(horas(trab))} + ${numBr(horas(aus))}) = ${numBr(valor)}%` },
+    ]);
+  };
+
+  switch (p.indicador) {
+    case "indice": return doIndiceDe("Índice de absenteísmo", doIndice, 2);
+    case "previstas": return emHoras("Horas previstas (trabalhadas + ausência)", doIndice);
+    case "trabalhadas": return emHoras("Horas trabalhadas", todas.filter((l) => l.conabs === 2));
+    case "naoJustificadas": return emHoras("Faltas não justificadas", todas.filter((l) => l.conabs === 3));
+    case "atestados": return emHoras("Atestados", todas.filter((l) => l.conabs === 5));
+    case "horasAusencia": return emHoras("Horas de ausência", todas.filter((l) => AUSENTE.includes(l.conabs)));
+    case "mes": {
+      const mes = exigirMes(p);
+      return doIndiceDe(`Absenteísmo de ${rotuloMes(mes)}`, doIndice.filter((l) => l.data.startsWith(mes)), 2, "mês da data de apuração do ponto");
+    }
+    case "situacao": {
+      const g = exigirGrupo(p);
+      return emHoras(g, todas.filter((l) => l.situacao === g && (AUSENTE.includes(l.conabs) || PONTUALIDADE.includes(l.codsit))));
+    }
+    case "diaSemana": { const g = exigirGrupo(p); return doIndiceDe(`Dia da semana: ${g}`, doIndice.filter((l) => l.diaDaSemana === g), 1); }
+    case "centroCusto": { const g = exigirGrupo(p); return doIndiceDe(`Centro de custo: ${g}`, doIndice.filter((l) => l.centroCusto === g), 1); }
+    case "cargo": { const g = exigirGrupo(p); return doIndiceDe(`Cargo: ${g}`, doIndice.filter((l) => l.cargo === g), 1); }
+    default: { const g = exigirGrupo(p); return doIndiceDe(`Tipo de colaborador: ${g}`, doIndice.filter((l) => l.tipo === g), 1); }
+  }
 }

@@ -17,16 +17,17 @@ import { getFieldDomainValues } from "../../soap/metadata";
 import { comCache } from "../../soap/metadataCache";
 import { FiltroRh, lerFiltro, lerMes, lerPessoa, veIndividual } from "../../domain/rh/filtros";
 import { TIPO_COLABORADOR } from "../../domain/rh/dominios";
-import { quadro } from "../../domain/rh/quadro";
-import { folha } from "../../domain/rh/folha";
-import { rescisoes } from "../../domain/rh/rescisoes";
-import { reajustes } from "../../domain/rh/reajustes";
-import { detalheTurnover, turnover } from "../../domain/rh/turnover";
-import { absenteismo, detalheAbsenteismo } from "../../domain/rh/absenteismo";
-import { ponto } from "../../domain/rh/ponto";
-import { jornada } from "../../domain/rh/jornada";
-import { ferias } from "../../domain/rh/ferias";
-import { dre } from "../../domain/rh/dre";
+import { detalheQuadro, INDICADORES_QUADRO, quadro } from "../../domain/rh/quadro";
+import { PedidoDeDetalhe, PedidoInvalido } from "../../domain/rh/comum";
+import { detalheFolha, folha, INDICADORES_FOLHA } from "../../domain/rh/folha";
+import { detalheRescisoes, INDICADORES_RESCISOES, rescisoes } from "../../domain/rh/rescisoes";
+import { detalheReajustes, INDICADORES_REAJUSTES, reajustes } from "../../domain/rh/reajustes";
+import { detalheIndicadorTurnover, detalheTurnover, INDICADORES_TURNOVER, turnover } from "../../domain/rh/turnover";
+import { absenteismo, detalheAbsenteismo, detalheIndicadorAbsenteismo, INDICADORES_ABSENTEISMO } from "../../domain/rh/absenteismo";
+import { detalhePonto, INDICADORES_PONTO, ponto } from "../../domain/rh/ponto";
+import { detalheJornada, INDICADORES_JORNADA, jornada } from "../../domain/rh/jornada";
+import { detalheFerias, ferias, INDICADORES_FERIAS } from "../../domain/rh/ferias";
+import { detalheDre, dre, INDICADORES_DRE } from "../../domain/rh/dre";
 
 // Módulo RH (Senior HCM): todas as telas leem do espelho local (hcm_*), nunca do Senior ao vivo (a configuração só consulta o DICIONÁRIO
 // do HCM, para os nomes das categorias eSocial).
@@ -92,6 +93,57 @@ tela("/ponto", "ponto", ponto, SO_EMPREGADOS);
 tela("/jornada", "jornada", jornada, SO_EMPREGADOS);
 tela("/ferias", "ferias", ferias, SO_EMPREGADOS);
 tela("/dre", "dre", dre, SO_EMPREGADOS);
+
+type CalculoDoDetalhe = (f: FiltroRh, pedido: PedidoDeDetalhe, individual: boolean) => Promise<object>;
+
+/** GET <tela>/detalhe?indicador=...&grupo=...&mes=...: as linhas por trás de um indicador da tela, com o mesmo filtro e o mesmo recorte
+ * padrão dela. `indicador` vem de uma lista fechada; `grupo` é o rótulo da barra ou da fatia clicada. Com `semIndicadorSegue`, o pedido
+ * sem `indicador` passa para o detalhe próprio da tela registrado no mesmo caminho. */
+function detalhe(caminho: string, rotulo: string, indicadores: readonly string[], calcular: CalculoDoDetalhe, tipcolPadrao?: number[], semIndicadorSegue = false) {
+  rhRouter.get(caminho, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const f = lerFiltro(req, tipcolPadrao);
+      const { indicador, grupo } = req.query;
+      if (indicador === undefined && semIndicadorSegue) {
+        next();
+        return;
+      }
+      if (typeof indicador !== "string" || !indicadores.includes(indicador)) {
+        res.status(400).json({ error: "Indicador desconhecido" });
+        return;
+      }
+      if (grupo !== undefined && (typeof grupo !== "string" || !grupo || grupo.length > 200)) {
+        res.status(400).json({ error: "Grupo inválido" });
+        return;
+      }
+      if (req.query.mes !== undefined && !lerMes(req.query.mes, f)) {
+        res.status(400).json({ error: "Informe um mês do período (AAAA-MM)" });
+        return;
+      }
+      const pedido: PedidoDeDetalhe = { indicador, grupo: grupo as string | undefined, mes: lerMes(req.query.mes, f) ?? undefined };
+      const individual = veIndividual(req);
+      const [dados, categoriasIgnoradas] = await Promise.all([calcular(f, pedido, individual), contarCategoriasIgnoradas()]);
+      res.json({ ...dados, categoriasIgnoradas, acesso: { individual }, filtro: { ...f, tipcol: f.tipcol ?? null } });
+    } catch (error) {
+      if (error instanceof PedidoInvalido) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      handleError(res, error, rotulo);
+    }
+  });
+}
+
+detalhe("/quadro/detalhe", "quadro-detalhe", INDICADORES_QUADRO, detalheQuadro);
+detalhe("/folha/detalhe", "folha-detalhe", INDICADORES_FOLHA, detalheFolha);
+detalhe("/rescisoes/detalhe", "rescisoes-detalhe", INDICADORES_RESCISOES, detalheRescisoes);
+detalhe("/reajustes/detalhe", "reajustes-detalhe", INDICADORES_REAJUSTES, detalheReajustes);
+detalhe("/turnover/detalhe", "turnover-detalhe", INDICADORES_TURNOVER, detalheIndicadorTurnover, EMPREGADOS_E_TERCEIROS, true);
+detalhe("/absenteismo/detalhe", "absenteismo-detalhe", INDICADORES_ABSENTEISMO, detalheIndicadorAbsenteismo, SO_EMPREGADOS, true);
+detalhe("/ponto/detalhe", "ponto-detalhe", INDICADORES_PONTO, detalhePonto, SO_EMPREGADOS);
+detalhe("/jornada/detalhe", "jornada-detalhe", INDICADORES_JORNADA, detalheJornada, SO_EMPREGADOS);
+detalhe("/ferias/detalhe", "ferias-detalhe", INDICADORES_FERIAS, detalheFerias, SO_EMPREGADOS);
+detalhe("/dre/detalhe", "dre-detalhe", INDICADORES_DRE, detalheDre, SO_EMPREGADOS);
 
 // GET /absenteismo/detalhe?pessoa=numemp:tipcol:numcad: os dias de ausência de uma pessoa do ranking, com o mesmo filtro da tela.
 rhRouter.get("/absenteismo/detalhe", async (req: Request, res: Response) => {
