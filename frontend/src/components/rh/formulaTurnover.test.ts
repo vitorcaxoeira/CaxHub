@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { passosDoTurnover } from "./formulaTurnover";
+import { passosDoTurnover, tomTurnover } from "./formulaTurnover";
+
+describe("faixas do DHO", () => {
+  it("respeita os limites de 12, 20 e 30%", () => {
+    expect([0, 12, 12.01, 20, 20.01, 30, 30.01, null].map(tomTurnover)).toEqual(["bom", "bom", "neutro", "neutro", "atencao", "atencao", "ruim", "neutro"]);
+  });
+});
 
 describe("fórmula do turnover aplicada", () => {
   it("escreve as duas contas com os números do mês", () => {

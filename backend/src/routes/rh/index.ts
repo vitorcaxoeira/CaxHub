@@ -59,6 +59,8 @@ function handleError(res: Response, error: unknown, label: string) {
 // Terceiros e parceiros não têm férias por período aquisitivo e o ponto deles distorce o índice (na
 // Soeltech, os "terceiros" têm 67% de ausência por falta lançada sem escala real).
 const SO_EMPREGADOS = [1];
+// Turnover abre com o recorte da planilha do DHO: parceiros ficam de fora enquanto o usuário não escolher o tipo.
+const EMPREGADOS_E_TERCEIROS = [1, 2];
 
 type Calculo = (f: FiltroRh, individual: boolean) => Promise<object>;
 
@@ -84,7 +86,7 @@ tela("/quadro", "quadro", quadro);
 tela("/folha", "folha", folha);
 tela("/rescisoes", "rescisoes", rescisoes);
 tela("/reajustes", "reajustes", reajustes);
-tela("/turnover", "turnover", turnover);
+tela("/turnover", "turnover", turnover, EMPREGADOS_E_TERCEIROS);
 tela("/absenteismo", "absenteismo", absenteismo, SO_EMPREGADOS);
 tela("/ponto", "ponto", ponto, SO_EMPREGADOS);
 tela("/jornada", "jornada", jornada, SO_EMPREGADOS);
@@ -125,7 +127,7 @@ rhRouter.get("/turnover/detalhe", async (req: Request, res: Response) => {
       res.status(403).json({ error: "O detalhe nominal do turnover fica com o papel RH" });
       return;
     }
-    const f = lerFiltro(req);
+    const f = lerFiltro(req, EMPREGADOS_E_TERCEIROS);
     const { nomeLocal } = req.query;
     const mes = lerMes(req.query.mes, f);
     if (typeof nomeLocal !== "string" || !nomeLocal || !mes) {

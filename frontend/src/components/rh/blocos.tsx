@@ -23,6 +23,7 @@ export function PaginaRh({
   erro,
   children,
   rodape,
+  escopoPadrao = "Só empregados (padrão desta tela: terceiros e parceiros não seguem a jornada CLT).",
 }: {
   titulo: string;
   /** A pergunta de negócio que a tela responde, em uma frase. */
@@ -32,6 +33,8 @@ export function PaginaRh({
   erro: string | null;
   children: ReactNode;
   rodape?: ReactNode;
+  /** Aviso do recorte de tipo de colaborador, quando ele vem do padrão da tela e não de uma escolha. */
+  escopoPadrao?: string;
 }) {
   const escopoImplicito = resposta?.filtro.tipcolImplicito;
   return (
@@ -42,7 +45,7 @@ export function PaginaRh({
         <p className="mt-1 max-w-3xl text-sm text-muted">{pergunta}</p>
       </header>
 
-      <BarraFiltrosRh escopoPadrao={escopoImplicito ? "Só empregados (padrão desta tela: terceiros e parceiros não seguem a jornada CLT)." : undefined} />
+      <BarraFiltrosRh escopoPadrao={escopoImplicito ? escopoPadrao : undefined} />
 
       {resposta && !resposta.acesso.individual && (
         <Aviso tom="info">

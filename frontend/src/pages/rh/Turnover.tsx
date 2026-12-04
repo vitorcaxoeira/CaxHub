@@ -1,9 +1,18 @@
 import { useState } from "react";
 import { GradeKpis, Kpi, PaginaRh, Painel } from "../../components/rh/blocos";
 import { BarrasH, Colunas, GradeDePaineis, MatrizCalor, Rosca } from "../../components/rh/graficos";
-import { fmtDec, fmtInt, fmtPct } from "../../components/rh/formato";
+import { fmtData, fmtDec, fmtInt, fmtPct } from "../../components/rh/formato";
+import { LEGENDA_FAIXAS, tomTurnover } from "../../components/rh/formulaTurnover";
 import { CelulaDoTurnover, ModalDetalheTurnover } from "../../components/rh/ModalDetalheTurnover";
+import { MesDoTurnover, TabelaTurnoverMensal } from "../../components/rh/TabelaTurnoverMensal";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
+
+interface ResumoDeTurnover {
+  admissoes: number;
+  desligamentos: number;
+  headcountMedio: number;
+  turnover: number | null;
+}
 
 interface Turnover extends RespostaBase {
   periodo: { meses: number };
@@ -22,16 +31,9 @@ interface Turnover extends RespostaBase {
     retencao180: { retencao: number | null; base: number };
     retencao365: { retencao: number | null; base: number };
   };
-  meses: {
-    rotulo: string;
-    headcountInicio: number;
-    headcountFim: number;
-    admissoes: number;
-    desligamentos: number;
-    desligamentosVoluntarios: number;
-    desligamentosPelaEmpresa: number;
-    turnover: number | null;
-  }[];
+  ano: ResumoDeTurnover & { ano: number; ate: string };
+  mesAtual: ResumoDeTurnover & { rotulo: string };
+  meses: (MesDoTurnover & { desligamentosVoluntarios: number; desligamentosPelaEmpresa: number })[];
   porLocal: {
     rotulo: string;
     headcountMedio: number;
@@ -46,12 +48,10 @@ interface Turnover extends RespostaBase {
   desligamentosPorCentroCusto: { rotulo: string; qtd: number }[];
 }
 
-// Referências de mercado para a cor do KPI: não são metas do cliente (as metas moram em Administração >
-// Metas), só um semáforo para quem abre a tela sem contexto. Turnover anual até ~20% é comum em serviços.
-function tomTurnover(v: number | null) {
-  if (v == null) return "neutro" as const;
-  return v <= 20 ? ("bom" as const) : v <= 35 ? ("atencao" as const) : ("ruim" as const);
-}
+const movimento = (m: { admissoes: number; desligamentos: number; headcountMedio: number }) =>
+  `${fmtInt(m.admissoes)} adm. · ${fmtInt(m.desligamentos)} desl. · HC médio ${fmtDec(m.headcountMedio)}`;
+
+// Referências para a cor do KPI de retenção: não são metas do cliente, só um semáforo para quem abre a tela sem contexto.
 function tomRetencao(v: number | null) {
   if (v == null) return "neutro" as const;
   return v >= 90 ? ("bom" as const) : v >= 75 ? ("atencao" as const) : ("ruim" as const);
@@ -73,17 +73,40 @@ export function Turnover() {
       resposta={d}
       carregando={carregando}
       erro={erro}
+      escopoPadrao="Empregados e terceiros (padrão desta tela, como na planilha do DHO)."
     >
       {d && k && (
         <>
-          <GradeKpis colunas={5}>
+          <GradeKpis colunas={4}>
             <Kpi
               rotulo="Turnover do período"
               valor={fmtPct(k.turnover, 1)}
               tom={tomTurnover(k.turnover)}
-              sub={k.turnoverMensalMedio != null ? `${fmtPct(k.turnoverMensalMedio, 1)} ao mês em média` : undefined}
-              ajuda={`((admissões + desligamentos) ÷ 2) ÷ headcount médio. Janela de ${d.periodo.meses} meses: não é anualizado, então períodos de tamanhos diferentes não se comparam diretamente.`}
+              sub={`${fmtInt(d.periodo.meses)} ${d.periodo.meses === 1 ? "mês" : "meses"} no filtro`}
+              ajuda={`((admissões + desligamentos) ÷ 2) ÷ headcount médio. Não é anualizado, então períodos de tamanhos diferentes não se comparam diretamente. ${LEGENDA_FAIXAS}`}
             />
+            <Kpi
+              rotulo={`Turnover de ${d.mesAtual.rotulo}`}
+              valor={fmtPct(d.mesAtual.turnover, 1)}
+              sub={movimento(d.mesAtual)}
+              ajuda="Último mês já encerrado até a data final do filtro. Mesma fórmula do período."
+            />
+            <Kpi
+              rotulo={`Turnover de ${d.ano.ano}`}
+              valor={fmtPct(d.ano.turnover, 1)}
+              tom={tomTurnover(d.ano.turnover)}
+              sub={`até ${fmtData(d.ano.ate)} · ${movimento(d.ano)}`}
+              ajuda={`Do dia 1º de janeiro até a data final do filtro. ${LEGENDA_FAIXAS}`}
+            />
+            <Kpi
+              rotulo="Média mensal"
+              valor={fmtPct(k.turnoverMensalMedio, 1)}
+              sub={`${fmtInt(d.meses.filter((m) => m.turnover != null).length)} ${d.meses.filter((m) => m.turnover != null).length === 1 ? "mês" : "meses"} com headcount`}
+              ajuda="Média simples do turnover de cada mês do período, como na planilha do DHO. O mês em andamento entra com o que já aconteceu nele."
+            />
+          </GradeKpis>
+
+          <GradeKpis colunas={4}>
             <Kpi
               rotulo="Taxa de desligamento"
               valor={fmtPct(k.taxaDesligamento, 1)}
@@ -116,6 +139,13 @@ export function Turnover() {
                 { nome: "Turnover do mês", cor: "warning", tipo: "linha", eixoDireito: true },
               ]}
               formatoDireito={(v) => fmtPct(v, 1)}
+            />
+          </Painel>
+
+          <Painel titulo="Turnover mês a mês" descricao="Os números de cada mês do período." ajuda="Turnover do mês = ((admissões + desligamentos) ÷ 2) ÷ HC médio, e o HC médio é a média entre o início e o fim do mês. A linha de total traz o início do primeiro mês, o fim do último e o turnover do período.">
+            <TabelaTurnoverMensal
+              meses={d.meses}
+              total={{ mes: "", rotulo: "Total", headcountInicio: k.headcountInicio, admissoes: k.admissoes, desligamentos: k.desligamentos, headcountFim: k.headcountFim, headcountMedio: k.headcountMedio, turnover: k.turnover }}
             />
           </Painel>
 

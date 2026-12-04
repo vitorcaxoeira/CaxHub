@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Request } from "express";
 import { condicoesColaborador, lerFiltro, lerMes, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
-import { turnoverDoMes } from "./turnover";
+import { mediaMensal, mesFechadoAte, resumoDosMeses, turnoverDoMes } from "./turnover";
 import { pct, suprimir } from "./comum";
 import { iniciativaDaCausa } from "./dominios";
 
@@ -35,6 +35,8 @@ test("filtro: tipo de colaborador explícito vence o padrão da tela; sem ele, o
   const implicito = lerFiltro(req({}), [1]);
   assert.deepEqual(implicito.tipcol, [1]);
   assert.equal(implicito.tipcolImplicito, true);
+  const doTurnover = lerFiltro(req({}), [1, 2]);
+  assert.deepEqual([doTurnover.tipcol, doTurnover.tipcolImplicito], [[1, 2], true]);
   assert.equal(lerFiltro(req({})).tipcol, undefined);
 });
 
@@ -122,6 +124,26 @@ test("detalhe do turnover: só aceita mês do período, e a fórmula do mês", (
   for (const ruim of [undefined, "", "2026-02", "2026-12", "2026-13", "2026-3", ["2026-03"], "2026-03-01"]) assert.equal(lerMes(ruim, f), null);
   assert.equal(turnoverDoMes({ hcIni: 29, hcFim: 31, adm: 3, desl: 1 }), 6.67);
   assert.equal(turnoverDoMes({ hcIni: 0, hcFim: 0, adm: 1, desl: 1 }), null);
+});
+
+test("turnover: último mês fechado até a data final", () => {
+  assert.equal(mesFechadoAte("2026-10-31"), "2026-10");
+  assert.equal(mesFechadoAte("2026-10-30"), "2026-09");
+  assert.equal(mesFechadoAte("2028-02-29"), "2028-02");
+  assert.equal(mesFechadoAte("2026-01-15"), "2025-12");
+});
+
+test("turnover: total do período e média simples dos meses com headcount", () => {
+  const meses = [
+    { headcountInicio: 48, headcountFim: 46, admissoes: 2, desligamentos: 4 },
+    { headcountInicio: 46, headcountFim: 51, admissoes: 5, desligamentos: 0 },
+    { headcountInicio: 0, headcountFim: 0, admissoes: 0, desligamentos: 0 },
+  ];
+  // jan 6,383% e fev 5,155%; o mês vazio não entra na média, mas entra no headcount médio do período
+  assert.equal(mediaMensal(meses), 5.77);
+  assert.deepEqual(resumoDosMeses(meses.slice(0, 2)), { admissoes: 7, desligamentos: 4, headcountMedio: 47.75, turnover: 11.52 });
+  assert.equal(mediaMensal([meses[2]]), null);
+  assert.equal(resumoDosMeses([]).turnover, null);
 });
 
 test("detalhe nominal: a pessoa não colide com o tipcol do filtro da tela", () => {

@@ -169,7 +169,8 @@ export async function detalheTurnover(f: FiltroRh, local: string, mes: string) {
   };
 }
 
-export async function turnover(f: FiltroRh, individual: boolean) {
+/** O quadro de cada mês do período: headcount no início e no fim, movimentos e o turnover do mês. */
+async function contagemMensal(f: FiltroRh) {
   const cond = condicoesColaborador(f);
 
   const mensal = await consulta<{ mes: string; hc_ini: number; hc_fim: number; adm: number; desl: number; desl_voluntarios: number; desl_empresa: number }>(Prisma.sql`
@@ -191,13 +192,14 @@ export async function turnover(f: FiltroRh, individual: boolean) {
     FROM ${mesesDoPeriodo(f)}
     ORDER BY ms.mes`);
 
-  const meses = mensal.map((m) => {
+  return mensal.map((m) => {
     const medio = (m.hc_ini + m.hc_fim) / 2;
     return {
       mes: m.mes,
       rotulo: rotuloMes(m.mes),
       headcountInicio: m.hc_ini,
       headcountFim: m.hc_fim,
+      headcountMedio: medio,
       admissoes: m.adm,
       desligamentos: m.desl,
       desligamentosVoluntarios: m.desl_voluntarios,
@@ -205,16 +207,56 @@ export async function turnover(f: FiltroRh, individual: boolean) {
       turnover: medio ? pct((m.adm + m.desl) / 2, medio, 2) : null,
     };
   });
+}
 
-  const adm = meses.reduce((s, m) => s + m.admissoes, 0);
-  const desl = meses.reduce((s, m) => s + m.desligamentos, 0);
+type MesDoQuadro = Awaited<ReturnType<typeof contagemMensal>>[number];
+
+type MovimentoDoMes = Pick<MesDoQuadro, "headcountInicio" | "headcountFim" | "admissoes" | "desligamentos">;
+
+/** Totais de uma sequência de meses e o turnover dela: ((adm + desl) / 2) sobre a média dos headcounts médios mensais. */
+export function resumoDosMeses(meses: MovimentoDoMes[]) {
+  const admissoes = meses.reduce((s, m) => s + m.admissoes, 0);
+  const desligamentos = meses.reduce((s, m) => s + m.desligamentos, 0);
+  const headcountMedio = meses.length ? meses.reduce((s, m) => s + (m.headcountInicio + m.headcountFim) / 2, 0) / meses.length : 0;
+  return { admissoes, desligamentos, headcountMedio, turnover: headcountMedio ? pct((admissoes + desligamentos) / 2, headcountMedio, 2) : null };
+}
+
+/** Média simples dos turnovers de cada mês (a "média mensal" da planilha do DHO). Mês sem headcount não entra. */
+export function mediaMensal(meses: MovimentoDoMes[]): number | null {
+  const taxas = meses
+    .map((m) => ({ medio: (m.headcountInicio + m.headcountFim) / 2, giro: (m.admissoes + m.desligamentos) / 2 }))
+    .filter((m) => m.medio)
+    .map((m) => (m.giro / m.medio) * 100);
+  return taxas.length ? Math.round((taxas.reduce((s, v) => s + v, 0) / taxas.length) * 100) / 100 : null;
+}
+
+/** "AAAA-MM" do último mês já encerrado em `ate`: o próprio mês se `ate` é o último dia dele; senão o anterior. */
+export function mesFechadoAte(ate: string): string {
+  const mes = ate.slice(0, 7);
+  return dia(ate, 1).slice(0, 7) !== mes ? mes : somarMeses(`${mes}-01`, -1).slice(0, 7);
+}
+
+export async function turnover(f: FiltroRh, individual: boolean) {
+  const cond = condicoesColaborador(f);
+
+  const meses = await contagemMensal(f);
+  const total = resumoDosMeses(meses);
+  const { admissoes: adm, desligamentos: desl, headcountMedio: hcMedio } = total;
   const voluntarios = meses.reduce((s, m) => s + m.desligamentosVoluntarios, 0);
   const pelaEmpresa = meses.reduce((s, m) => s + m.desligamentosPelaEmpresa, 0);
-  const medios = meses.map((m) => (m.headcountInicio + m.headcountFim) / 2);
-  const hcMedio = medios.length ? medios.reduce((s, v) => s + v, 0) / medios.length : 0;
   const hcInicio = meses[0]?.headcountInicio ?? 0;
   const hcFim = meses[meses.length - 1]?.headcountFim ?? 0;
   const mesesNoPeriodo = meses.length || 1;
+
+  // Ano de `ate` e último mês fechado: mesmos recortes de pessoas do filtro, com datas próprias.
+  const mesRef = mesFechadoAte(f.ate);
+  const [mesesDoAno, mesesDeRef] = await Promise.all([
+    contagemMensal({ ...f, de: `${f.ate.slice(0, 4)}-01-01` }),
+    contagemMensal({ ...f, de: `${mesRef}-01`, ate: dia(somarMeses(`${mesRef}-01`, 1), -1) }),
+  ]);
+  const doAno = resumoDosMeses(mesesDoAno);
+  const doMes = resumoDosMeses(mesesDeRef);
+  const umaCasa = (v: number) => Math.round(v * 10) / 10;
 
   // Coortes de admissão dos últimos 24 meses até `ate`, base dos KPIs de retenção. Um horizonte só
   // conta quando a coorte já "amadureceu" (fim do mês da coorte + horizonte <= ate); antes disso a
@@ -279,8 +321,8 @@ export async function turnover(f: FiltroRh, individual: boolean) {
   return {
     periodo: { de: f.de, ate: f.ate, meses: mesesNoPeriodo },
     kpis: {
-      turnover: hcMedio ? pct((adm + desl) / 2, hcMedio, 2) : null,
-      turnoverMensalMedio: hcMedio ? pct((adm + desl) / 2 / mesesNoPeriodo, hcMedio, 2) : null,
+      turnover: total.turnover,
+      turnoverMensalMedio: mediaMensal(meses),
       taxaDesligamento: hcMedio ? pct(desl, hcMedio, 2) : null,
       taxaDesligamentoVoluntario: hcMedio ? pct(voluntarios, hcMedio, 2) : null,
       taxaDesligamentoPelaEmpresa: hcMedio ? pct(pelaEmpresa, hcMedio, 2) : null,
@@ -293,6 +335,8 @@ export async function turnover(f: FiltroRh, individual: boolean) {
       retencao180: agregada("a180", 180),
       retencao365: agregada("a365", 365),
     },
+    ano: { ano: Number(f.ate.slice(0, 4)), ate: f.ate, ...doAno, headcountMedio: umaCasa(doAno.headcountMedio) },
+    mesAtual: { mes: mesRef, rotulo: rotuloMes(mesRef), ...doMes, headcountMedio: umaCasa(doMes.headcountMedio) },
     meses,
     porLocal: await turnoverPorLocal(f, individual),
     desligamentosPorTempoDeCasa: semPrefixo(porTempo.map((t) => ({ rotulo: t.faixa, qtd: t.qtd }))),

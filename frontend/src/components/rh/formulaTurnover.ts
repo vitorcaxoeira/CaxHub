@@ -11,6 +11,14 @@ export interface NumerosDoMes {
   turnover: number | null;
 }
 
+/** Faixas da planilha do DHO para um turnover acumulado (período ou ano). A planilha não nomeia de 20% a 30%: aqui é "atenção". */
+export function tomTurnover(v: number | null) {
+  if (v == null || (v > 12 && v <= 20)) return "neutro" as const;
+  return v <= 12 ? ("bom" as const) : v <= 30 ? ("atencao" as const) : ("ruim" as const);
+}
+
+export const LEGENDA_FAIXAS = "Faixas do DHO: até 12% bom, de 12% a 20% normal, de 20% a 30% atenção, acima de 30% crítico.";
+
 export const FORMULA_TURNOVER = "Turnover = ((admissões + desligamentos) ÷ 2) ÷ headcount médio";
 
 export function passosDoTurnover(n: NumerosDoMes): { rotulo: string; conta: string }[] {
