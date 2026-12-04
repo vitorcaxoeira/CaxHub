@@ -259,6 +259,7 @@ export const TABELAS_HCM: TabelaHcm[] = [
       { origem: "hordsr", cast: "bigint" },
       { origem: "horsab", cast: "int" },
       { origem: "ultcal", cast: "int" },
+      { origem: "cateso", cast: "int" },
     ],
   },
   {

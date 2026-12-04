@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { percentualDe } from "./bonificacao";
+import { colaboradorNaoIgnoradoSql } from "./hcmCategoriasIgnoradas";
 
 // Horas do mês de um atendente, usada pelas telas Horas Kyria x Trabalhadas e Análise de Tempos e pelo indicador "% do ponto apontado":
 //   extras                = CRÉDITOS do banco de horas no mês: lançamentos (HCM, R011LAN) DATADOS no mês, com sinal "+" e situação de crédito
@@ -9,6 +10,7 @@ import { percentualDe } from "./bonificacao";
 //   total do mês          = horas trabalhadas do ponto + extras
 //   ocioso                = total do mês − horas apontadas no Kyria
 //   %                     = horas do Kyria ÷ total do mês
+// Colaborador de categoria eSocial ignorada (domain/hcmCategoriasIgnoradas.ts) não tem linha nenhuma aqui: vale como sem vínculo HCM.
 // Lançamento apagado no Senior só fica de fora depois de marcado como removido (detecção de excluídos do job do HCM em "Marcar").
 // O saldo foi conferido com o relatório "Banco de Horas Analítico" do colaborador 62 em 10/2026: -02:53 (final 02:28 - inicial 05:21).
 
@@ -18,13 +20,15 @@ import { percentualDe } from "./bonificacao";
 /** Linhas do ponto que são horas trabalhadas no mês. Apelidos esperados: `sp` (hcm_situacao_ponto) e `st` (hcm_situacoes). */
 export function filtroPontoTrabalhadoSql(numemp: unknown, tipcol: unknown, numcad: unknown, ini: string, fim: string): Prisma.Sql {
   return Prisma.sql`sp.numemp = ${numemp} AND sp.tipcol = ${tipcol} AND sp.numcad = ${numcad}
-    AND st.conabs = 2 AND sp.removido_em_senior IS NULL AND sp.datapu >= ${ini}::date AND sp.datapu < ${fim}::date`;
+    AND st.conabs = 2 AND sp.removido_em_senior IS NULL AND sp.datapu >= ${ini}::date AND sp.datapu < ${fim}::date
+    AND ${colaboradorNaoIgnoradoSql(Prisma.sql`sp.numemp`, Prisma.sql`sp.tipcol`, Prisma.sql`sp.numcad`)}`;
 }
 
 /** Lançamentos do banco de horas datados no mês. Apelido esperado: `bh` (hcm_lancamentos_bh). */
 export function filtroBancoDoMesSql(numemp: unknown, tipcol: unknown, numcad: unknown, ini: string, fim: string): Prisma.Sql {
   return Prisma.sql`bh.numemp = ${numemp} AND bh.tipcol = ${tipcol} AND bh.numcad = ${numcad} AND bh.removido_em_senior IS NULL
-    AND bh.datlan >= ${ini}::date AND bh.datlan < ${fim}::date`;
+    AND bh.datlan >= ${ini}::date AND bh.datlan < ${fim}::date
+    AND ${colaboradorNaoIgnoradoSql(Prisma.sql`bh.numemp`, Prisma.sql`bh.tipcol`, Prisma.sql`bh.numcad`)}`;
 }
 
 /** Apontamentos do Kyria com duração, iniciados no mês (dias de Brasília). Apelido esperado: `en` (kyria_time_entries). */

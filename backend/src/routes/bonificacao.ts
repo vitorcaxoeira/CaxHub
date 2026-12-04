@@ -27,6 +27,7 @@ import {
 } from "../domain/bonificacao";
 import { escopoDoUsuario, escopoSql, podeAdministrarBonificacao, podeVerConsultor, type EscopoBonificacao } from "../domain/bonificacaoAcesso";
 import { bancoDoMesSql, filtroKyriaNoMesSql, filtroPontoTrabalhadoSql } from "../domain/bonificacaoHoras";
+import { colaboradorIgnoradoSql } from "../domain/hcmCategoriasIgnoradas";
 import { eTipoComprovante, linhasDoBanco, linhasDoKyria, linhasDoPonto, resumoDoBanco } from "../domain/bonificacaoComprovante";
 import { capturarFilaDoDia } from "../domain/bonificacaoApuracao";
 import { ErroBonificacao, apurarFechamento, auditarBonificacao, dec, faixasDoBanco, horasKyriaPorTime, informarResultado, isoCompetencia, isoDia } from "../domain/bonificacaoDados";
@@ -1234,6 +1235,7 @@ registrarListaConsultavel(
                CASE WHEN co.codusu IS NULL THEN 'Consultor não encontrado'
                     WHEN NOT EXISTS (SELECT 1 FROM kyria_members m WHERE m.codusu = co.codusu) THEN 'Sem vínculo com o Kyria'
                     WHEN v.hcm_numcad IS NULL THEN 'Sem vínculo com o HCM'
+                    WHEN ${colaboradorIgnoradoSql(Prisma.sql`v.hcm_numemp`, Prisma.sql`v.hcm_tipcol`, Prisma.sql`v.hcm_numcad`)} THEN 'Categoria eSocial ignorada'
                     WHEN COALESCE(pt.minutos, 0) = 0 THEN 'Sem horas trabalhadas no ponto neste mês' END AS motivo
         FROM (
           SELECT DISTINCT p.id AS processo_id, p.nome AS processo, e.codemp, e.codfor

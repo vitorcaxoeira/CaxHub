@@ -1,4 +1,5 @@
 import { ReactNode, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 import { Skeleton } from "../ui/Skeleton";
 import { TabelaLocal } from "../colunas/TabelaLocal";
@@ -46,6 +47,15 @@ export function PaginaRh({
       {resposta && !resposta.acesso.individual && (
         <Aviso tom="info">
           Visão agregada: nomes e valores individuais ficam com o RH, e grupos com menos de 3 pessoas não são detalhados.
+        </Aviso>
+      )}
+      {!!resposta?.categoriasIgnoradas && (
+        <Aviso tom="info">
+          {resposta.categoriasIgnoradas === 1 ? "1 categoria eSocial ignorada" : `${resposta.categoriasIgnoradas} categorias eSocial ignoradas`}: os
+          colaboradores {resposta.categoriasIgnoradas === 1 ? "dela" : "delas"} não entram em nenhum número.{" "}
+          <Link to="/rh/configuracao" className="font-medium text-primary underline underline-offset-2">
+            Ver configuração
+          </Link>
         </Aviso>
       )}
       {erro && <Aviso tom="erro">{erro}</Aviso>}

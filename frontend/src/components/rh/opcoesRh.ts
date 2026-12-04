@@ -34,3 +34,8 @@ export function buscarOpcoes(): Promise<OpcoesRh> {
   }
   return promessaOpcoes;
 }
+
+/** Quem muda o recorte da base (as categorias ignoradas) descarta as opções guardadas. */
+export function esquecerOpcoes(): void {
+  promessaOpcoes = null;
+}

@@ -68,6 +68,7 @@ model User {
   viagensCotacoes           SolicitacaoViagemCotacao[]
   viagensAnexos             SolicitacaoViagemAnexo[]
   comprovantesRat           ComprovanteRat[]
+  categoriasEsocialIgnoradas RhCategoriaEsocialIgnorada[]
 }
 
 // Limiar mínimo de caixa configurado por usuário na Curva de Caixa Projetada (Fluxo de Caixa).
@@ -4131,6 +4132,59 @@ model HcmColaborador {
   hordsr            Int?
   horsab            Int?
   ultcal            Int?
+  /// Código da categoria eSocial. Domínio "LCateSo":
+  /// 101=Empregado - Geral, inclusive o empregado público da administração direta ou indireta contratado pela CLT,
+  /// 102=Empregado - Trabalhador Rural por Pequeno Prazo da Lei 11.718/2008,
+  /// 103=Empregado - Aprendiz,
+  /// 104=Empregado - Doméstico,
+  /// 105=Empregado - contrato a termo firmado nos termos da Lei 9601/98,
+  /// 106=Trabalhador Temporário - contrato nos termos da Lei 6019/74,
+  /// 107=[Válida até 31/12/2022] Empregado - Contrato de trabalho Verde e Amarelo - sem acordo para antecipação mensal da multa rescisória do FGTS,
+  /// 108=[Válida até 31/12/2022] Empregado - Contrato de trabalho Verde e Amarelo - com acordo para antecipação mensal da multa rescisória do FGTS,
+  /// 111=Empregado - contrato de trabalho intermitente,
+  /// 201=Trabalhador Avulso - Portuário,
+  /// 202=Trabalhador Avulso - Não Portuário,
+  /// 301=Servidor Público - Titular de Cargo Efetivo, Magistrado, Ministro de Tribunal de Contas, Conselheiro de Tribunal Contas e Membro do Ministério Público,
+  /// 302=Servidor Público - Ocupante de Cargo exclusivo em comissão,
+  /// 303=Exercente de mandato eletivo,
+  /// 304=Servidor público exercente de mandato eletivo, inclusive com exercício de cargo em comissão,
+  /// 305=Servidor público indicado para conselho ou órgão representativo, na condição de representante do governo, órgão ou entidade da administração pública,
+  /// 306=Servidor público contratado por tempo determinado, sujeito a regime administrativo especial definido em lei própria,
+  /// 307=Militar dos Estados e Distrito Federal,
+  /// 308=[Válida até 25/04/2023] Conscrito,
+  /// 309=Agente Público - Outros,
+  /// 310=Servidor público eventual,
+  /// 311=Ministros, juízes, procuradores, promotores ou oficiais de justiça à disposição da Justiça Eleitoral,
+  /// 312=Auxiliar local,
+  /// 313=Servidor público exercente de atividade de instrutoria, curso ou concurso, convocado para pareceres técnicos, depoimentos ou aditância no exterior,
+  /// 401=Dirigente Sindical - informação prestada pelo Sindicato,
+  /// 410=Trabalhador cedido/exercício em outro órgão/juiz auxiliar - Informação prestada pelo cessionário/destino,
+  /// 501=Dirigente sindical - Segurado especial,
+  /// 701=Contribuinte individual - Autônomo em geral, exceto se enquadrado em uma das demais categorias de contribuinte individual,
+  /// 711=Contribuinte individual - Transportador autônomo de passageiros,
+  /// 712=Contribuinte individual - Transportador autônomo de carga,
+  /// 721=Contribuinte individual - Diretor não empregado com FGTS,
+  /// 722=Contribuinte individual - Diretor não empregado sem FGTS,
+  /// 723=Contribuinte individual - empresários, sócios e membro de conselho de administração ou fiscal,
+  /// 731=Contribuinte individual - Cooperado que presta serviços a empresa por intermédio de cooperativa de trabalho,
+  /// 734=Contribuinte individual - Transportador Cooperado que presta serviços por intermédio de cooperativa de trabalho,
+  /// 738=Contribuinte individual - Cooperado filiado a Cooperativa de Produção,
+  /// 741=Contribuinte individual - Micro Empreendedor Individual,
+  /// 751=Contribuinte individual - magistrado classista temporário da Justiça do Trabalho ou da Justiça Eleitoral que seja aposentado de qualquer regime previdenciário,
+  /// 761=Contribuinte individual - Associado eleito para direção de Cooperativa, associação ou entidade de classe de qualquer natureza ou finalidade, bem como o síndico ou adm., desde que recebam remuneração,
+  /// 771=Contribuinte individual - Membro de conselho tutelar, nos termos da Lei nº 8.069, de 13 de julho de 1990,
+  /// 781=Ministro de confissão religiosa ou membro de vida consagrada, de congregação ou de ordem religiosa,
+  /// 901=Estagiário,
+  /// 902=Médico residente, residente em área profissional de saúde ou médico em curso de formação,
+  /// 903=Bolsista,
+  /// 904=Participante de curso de formação, como etapa de concurso público, sem vínculo de emprego/estatutário,
+  /// 905=[Válida até 09/05/2021] Atleta não profissional em formação que receba bolsa,
+  /// 906=Beneficiário do Programa Nacional de Prestação de Serviço Civil Voluntário,
+  /// 9995=Beneficiário Ente Público,
+  /// 9996=Beneficiário Ente Público - Somente Cadastro Beneficio,
+  /// 9997=Demitido com data anterior à sucessão (categoria exclusiva Senior),
+  /// 9999=Não se aplica
+  cateso            Int?
   vistoEmSync      DateTime? @map("visto_em_sync") @db.Timestamptz(6)
   removidoEmSenior DateTime? @map("removido_em_senior") @db.Timestamptz(6)
 
@@ -4138,6 +4192,18 @@ model HcmColaborador {
 
   @@id([numemp, tipcol, numcad])
   @@map("hcm_colaboradores")
+}
+
+// Categorias eSocial (R034FUN.CateSo) IGNORADAS nos dashboards do HCM (03/12/2026). Conceito só do CaxHub: colaborador cuja categoria
+// está aqui fica fora das telas de Pessoas, da bonificação pelo ponto, do custo-hora da folha e das Análises Kyria
+// (domain/hcmCategoriasIgnoradas.ts). Sem linha nenhuma, nada é ignorado: a migration não semeia.
+model RhCategoriaEsocialIgnorada {
+  cateso    Int      @id
+  criadoEm  DateTime @default(now()) @map("criado_em") @db.Timestamptz(6)
+  criadoPor Int?     @map("criado_por")
+  usuario   User?    @relation(fields: [criadoPor], references: [id], onDelete: SetNull)
+
+  @@map("rh_categorias_esocial_ignoradas")
 }
 
 // Espelho de R038AFA (HCM): Afastamentos.

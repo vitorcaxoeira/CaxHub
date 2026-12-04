@@ -6,6 +6,7 @@ import { validarPeriodoMensal, valorManualEm } from "../domain/custoHora";
 import { linhaDoTempoDoContrato, type LinhaDoTempoValorHora } from "../domain/valorHoraConsultor";
 import { contratoFixoDe } from "../domain/contratoFixo";
 import { sugerirAtendenteKyria, sugerirColaboradorHcm, type Confianca } from "../domain/vinculoConsultor";
+import { categoriaNaoIgnoradaSql } from "../domain/hcmCategoriasIgnoradas";
 import { RESTRICOES_VINCULO, ROLES_VINCULAVEIS_KYRIA } from "../kyria/dadosSincronizados";
 
 // Administração > Vínculo de Consultores (custo-hora real, bloco C da Rentabilidade, 18/11/2026). Liga cada CONSULTOR (Senior) ao atendente do Kyria
@@ -49,11 +50,14 @@ interface FuncionarioHcm {
   dessit: string | null;
   datadm: Date | null;
   datafa: Date | null;
+  /** Categoria eSocial ignorada nos dados do HCM: continua na lista (o vínculo é cadastro), mas marcado. */
+  ignorado: boolean;
 }
 
 function funcionariosHcm(): Promise<FuncionarioHcm[]> {
   return prisma.$queryRaw<FuncionarioHcm[]>`
-    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun, c.sitafa, btrim(s.dessit) AS dessit, c.datadm, c.datafa
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun, c.sitafa, btrim(s.dessit) AS dessit, c.datadm, c.datafa,
+           NOT ${categoriaNaoIgnoradaSql("c")} AS ignorado
     FROM hcm_colaboradores c
     LEFT JOIN hcm_situacoes s ON s.codsit = c.sitafa
     WHERE c.removido_em_senior IS NULL
@@ -64,7 +68,7 @@ function funcionariosHcm(): Promise<FuncionarioHcm[]> {
 function rotuloFuncionario(f: FuncionarioHcm): string {
   const dataFim = f.datafa ? f.datafa.toISOString().slice(0, 10).split("-").reverse().join("/") : null;
   const situacao = f.sitafa === 7 ? `DEMITIDO${dataFim ? ` em ${dataFim}` : ""}` : f.sitafa === 1 || f.sitafa == null ? null : (f.dessit ?? `situação ${f.sitafa}`).toLowerCase();
-  return `${f.nomfun ?? "(sem nome)"} · mat. ${f.numcad} · emp ${f.numemp} tipo ${f.tipcol}${situacao ? ` · ${situacao}` : ""}`;
+  return `${f.nomfun ?? "(sem nome)"} · mat. ${f.numcad} · emp ${f.numemp} tipo ${f.tipcol}${situacao ? ` · ${situacao}` : ""}${f.ignorado ? " · categoria eSocial ignorada" : ""}`;
 }
 
 type Regime = "pj" | "folha" | "ambos" | "indefinido";
@@ -193,6 +197,8 @@ async function montarPainel(incluirInativos: boolean) {
   const atendentesLivres = atendentes.filter((m) => ROLES_VINCULAVEIS_KYRIA.includes(m.role) && m.codusu == null);
   const funcionariosLivres = funcionarios.filter((f) => !consultorDoFuncionario.has(chaveHcm(f.numemp, f.tipcol, f.numcad)));
 
+  const ignorados = new Set(funcionarios.filter((f) => f.ignorado).map((f) => chaveHcm(f.numemp, f.tipcol, f.numcad)));
+
   const linhas = consultores.map((c) => {
     const contrato = contratoPorConsultor.get(`${c.codemp}-${c.codusu}`) ?? null;
     const temValorHora = !!contrato && contrato.vlrhor != null;
@@ -224,7 +230,8 @@ async function montarPainel(incluirInativos: boolean) {
       depexeLabel: depexeLabel(c.depexe),
       contrato: contrato ? { numctr: contrato.numctr, codmot: contrato.codmot, vlrhor: numero(contrato.vlrhor), qtdctr: numero(contrato.qtdctr), fixo: fixoDoContrato(contrato) } : null,
       valorHora,
-      regime: regimeDoConsultor(temValorHora, hcm !== null),
+      // Folha de categoria ignorada não entra no custo (domain/custoHoraJob.ts), então não conta como regime.
+      regime: regimeDoConsultor(temValorHora, hcm !== null && !ignorados.has(hcm)),
       kyriaMemberIds,
       hcm,
       valorManual: { vigencias: manualPorConsultor.get(`${c.codemp}-${c.codusu}`)?.length ?? 0, atual: valorManualEm(manualPorConsultor.get(`${c.codemp}-${c.codusu}`) ?? [], primeiroDiaDoMes) },

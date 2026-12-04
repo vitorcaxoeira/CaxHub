@@ -79,6 +79,7 @@ import { PontoHoras } from "./pages/rh/PontoHoras";
 import { ConformidadeJornada } from "./pages/rh/ConformidadeJornada";
 import { Ferias } from "./pages/rh/Ferias";
 import { DreRh } from "./pages/rh/DreRh";
+import { ConfiguracoesRh } from "./pages/rh/ConfiguracoesRh";
 import { SincronizacaoKyria } from "./pages/admin/SincronizacaoKyria";
 import { LeiturasKyria } from "./pages/admin/LeiturasKyria";
 import { MapeamentoKyria } from "./pages/admin/MapeamentoKyria";
@@ -332,6 +333,7 @@ export default function App() {
                 <Route path="/rh/jornada" element={<ConformidadeJornada />} />
                 <Route path="/rh/ferias" element={<Ferias />} />
                 <Route path="/rh/dre" element={<DreRh />} />
+                <Route path="/rh/configuracao" element={<ConfiguracoesRh />} />
               </Route>
               <Route element={<RequireRole roles={["admin", "comercial"]} />}>
                 <Route path="/projetos/propostas" element={<Propostas />} />

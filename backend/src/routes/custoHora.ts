@@ -1,4 +1,5 @@
 import { Router, Response } from "express";
+import { Prisma } from "@prisma/client";
 import { requireAuth, requireRole, AuthenticatedRequest } from "../auth/middleware";
 import { prisma } from "../db/prisma";
 import {
@@ -20,6 +21,7 @@ import {
 } from "../domain/custoHora";
 import { executarJobCustoHora, JOB_NAME as JOB_CUSTO_HORA } from "../domain/custoHoraJob";
 import { carregarPlano } from "../domain/rentabilidade/calculo";
+import { colaboradorNaoIgnoradoSql } from "../domain/hcmCategoriasIgnoradas";
 import { vigenciaEm } from "../domain/valorHoraConsultor";
 import { historicoValorHoraDoConsultor } from "./consultoresVinculos";
 
@@ -137,7 +139,8 @@ interface MovimentoConta {
 custoHoraRouter.get("/contas-folha/usadas", async (_req, res) => {
   try {
     const contas = await prisma.$queryRaw<{ codemp: number; ctared: number }[]>`
-      SELECT DISTINCT numemp AS codemp, ctared FROM hcm_contabilizacao_folha WHERE ctared IS NOT NULL ORDER BY 1, 2`;
+      SELECT DISTINCT c.numemp AS codemp, c.ctared FROM hcm_contabilizacao_folha c
+      WHERE c.ctared IS NOT NULL AND ${colaboradorNaoIgnoradoSql(Prisma.sql`c.numemp`, Prisma.sql`c.tipcol`, Prisma.sql`c.numcad`)} ORDER BY 1, 2`;
     res.json({ contas });
   } catch (error) {
     handleError(res, error, "contas-folha-usadas");
@@ -166,6 +169,7 @@ custoHoraRouter.get("/contas-folha/movimento", async (req, res) => {
         FROM hcm_contabilizacao_folha c
         LEFT JOIN plano_contabil pc ON pc.codemp = c.numemp AND pc.ctared = c.ctared
         WHERE c.ctared IS NOT NULL AND c.datlan >= ${competencia}::date AND c.datlan < ${mesSeguinte(competencia)}::date
+          AND ${colaboradorNaoIgnoradoSql(Prisma.sql`c.numemp`, Prisma.sql`c.tipcol`, Prisma.sql`c.numcad`)}
         GROUP BY c.numemp, c.ctared, pc.clacta, pc.descta, pc.anasin
         ORDER BY pc.clacta NULLS LAST, c.ctared`,
       prisma.custoContaFolha.findMany(),
