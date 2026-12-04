@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 import { fmtCompacto, fmtInt, fmtPct } from "./formato";
 import { VazioRh } from "./blocos";
@@ -30,6 +30,26 @@ const COR: Record<CorSerie, string> = {
 };
 
 // ---------------------------------------------------------------------------------------------
+// Regra dos cards de Pessoas (Vitor, 04/12/2026): todo card traz TODOS os registros e não cresce; o que passa da altura padrão
+// aparece rolando dentro dele. Por isso a rolagem é o padrão destes componentes. Exceção: um indicador "Top N" declarado, com o
+// número no próprio título (ex.: "Top 10 maiores salários"), que corta os dados de propósito.
+// ---------------------------------------------------------------------------------------------
+
+/** Altura máxima da lista = fim da N-ésima linha, medida no DOM (linhas com detalhe são mais altas; um valor fixo erraria o card).
+ * Sem rolagem (até N itens) devolve undefined e a lista fica com a altura natural. */
+function useAlturaDeLinhas<E extends HTMLElement>(visiveis: number, total: number) {
+  const ref = useRef<E>(null);
+  const rola = total > visiveis;
+  const [altura, setAltura] = useState<number>();
+  useLayoutEffect(() => {
+    const ultima = rola ? (ref.current?.children[visiveis - 1] as HTMLElement | undefined) : undefined;
+    const nova = ultima ? ultima.offsetTop + ultima.offsetHeight || undefined : undefined;
+    setAltura((atual) => (atual === nova ? atual : nova));
+  });
+  return { ref, rola, estilo: altura ? { maxHeight: altura } : undefined };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Barras horizontais: ranking, distribuição.
 // ---------------------------------------------------------------------------------------------
 
@@ -46,24 +66,31 @@ export interface ItemBarra {
 export function BarrasH({
   itens,
   formato = fmtInt,
-  limite,
+  linhasVisiveis = 10,
   vazio = "Sem dados no período.",
   maximo,
   aoClicar,
 }: {
   itens: ItemBarra[];
   formato?: (v: number) => string;
-  limite?: number;
+  /** Altura do card em linhas (padrão 10): todas as barras entram, e o que passar disso aparece rolando dentro dele. */
+  linhasVisiveis?: number;
   vazio?: string;
   maximo?: number;
   /** Barra que abre os dados de origem: devolva a ação do item ou undefined se ele não abre nada. */
   aoClicar?: (item: ItemBarra) => (() => void) | undefined;
 }) {
-  const lista = (limite ? itens.slice(0, limite) : itens).filter((i) => i.valor != null || i.texto);
+  const lista = itens.filter((i) => i.valor != null || i.texto);
+  const { ref, rola, estilo } = useAlturaDeLinhas<HTMLUListElement>(linhasVisiveis, lista.length);
   if (!lista.length) return <VazioRh>{vazio}</VazioRh>;
   const max = maximo ?? Math.max(...lista.map((i) => Math.abs(i.valor ?? 0)), 1);
   return (
-    <ul className="space-y-2">
+    <ul
+      ref={ref}
+      className={cn("space-y-2", rola && "relative -mx-1 overflow-y-auto px-1 pr-3")}
+      style={estilo}
+      tabIndex={rola ? 0 : undefined}
+    >
       {lista.map((i) => {
         const pct = Math.min(100, (Math.abs(i.valor ?? 0) / max) * 100);
         const abrir = aoClicar?.(i);
@@ -76,7 +103,7 @@ export function BarrasH({
               onClick={abrir}
               className={cn(
                 "grid w-full grid-cols-[minmax(0,13rem)_1fr_auto] items-center gap-3 text-left text-[12.5px]",
-                abrir && "-mx-1 cursor-pointer rounded px-1 py-0.5 hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                abrir && "-mx-1 cursor-pointer rounded px-1 py-0.5 hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               )}
             >
             <div className="min-w-0">
@@ -104,18 +131,22 @@ export function Rosca({
   centro,
   formato = fmtInt,
   vazio = "Sem dados no período.",
+  itensVisiveis = 8,
   aoClicar,
 }: {
   itens: { rotulo: string; valor: number }[];
   centro?: { valor: string; rotulo: string };
   formato?: (v: number) => string;
   vazio?: string;
+  /** Itens da legenda sem rolar (padrão 8): a rosca mostra todas as fatias e a legenda rola dentro do card. */
+  itensVisiveis?: number;
   /** Fatia que abre os dados de origem: devolva a ação do item ou undefined se ele não abre nada. */
   aoClicar?: (item: { rotulo: string; valor: number }) => (() => void) | undefined;
 }) {
   const lista = itens.filter((i) => i.valor > 0);
   const total = lista.reduce((s, i) => s + i.valor, 0);
   const [destaque, setDestaque] = useState<number | null>(null);
+  const legenda = useAlturaDeLinhas<HTMLUListElement>(itensVisiveis, lista.length);
   if (!lista.length) return <VazioRh>{vazio}</VazioRh>;
 
   const R = 15.9155; // circunferência 100
@@ -155,7 +186,12 @@ export function Rosca({
           <span className="max-w-[6rem] text-[10.5px] leading-tight text-muted">{destaque != null ? lista[destaque].rotulo : (centro?.rotulo ?? "total")}</span>
         </div>
       </div>
-      <ul className="min-w-[10rem] flex-1 space-y-1.5 text-[12.5px]">
+      <ul
+        ref={legenda.ref}
+        className={cn("min-w-[10rem] flex-1 space-y-1.5 text-[12.5px]", legenda.rola && "relative overflow-y-auto pr-2")}
+        style={legenda.estilo}
+        tabIndex={legenda.rola ? 0 : undefined}
+      >
         {lista.map((i, idx) => {
           const abrir = aoClicar?.(i);
           const Raiz = abrir ? "button" : "div";
@@ -168,7 +204,7 @@ export function Rosca({
                 className={cn(
                   "flex w-full items-center gap-2 rounded px-1 text-left",
                   destaque === idx && "bg-surface-2",
-                  abrir && "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  abrir && "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 )}
               >
                 <span className="h-2.5 w-2.5 flex-none rounded-sm" style={{ background: PALETA[idx % PALETA.length] }} />
@@ -410,6 +446,7 @@ export function MatrizCalor({
   tituloVazio = "Sem dados",
   /** Índices de colunas que ficam sem cor (ex.: total do período, fora da escala das demais). */
   colunasNeutras = [],
+  alturaMax = "max-h-[34rem]",
   aoClicar,
 }: {
   colunas: string[];
@@ -421,19 +458,21 @@ export function MatrizCalor({
   vazio?: string;
   tituloVazio?: string;
   colunasNeutras?: number[];
+  /** Classe de altura máxima: todas as linhas entram e o resto rola, com os títulos das colunas parados. */
+  alturaMax?: string;
   /** Célula que abre detalhe: devolva a ação da célula (linha, coluna) ou undefined se ela não abre nada. */
   aoClicar?: (linha: number, coluna: number) => (() => void) | undefined;
 }) {
   if (!linhas.length) return <VazioRh>{vazio}</VazioRh>;
   const cor = altoEhRuim ? "var(--destructive)" : "var(--primary)";
   return (
-    <div className="overflow-x-auto">
+    <div className={cn("overflow-auto", alturaMax)}>
       <table className="w-full border-separate border-spacing-1 text-[12px]">
         <thead>
           <tr>
-            <th className="sticky left-0 z-[1] bg-surface" />
+            <th className="sticky left-0 top-0 z-[2] bg-surface" />
             {colunas.map((c) => (
-              <th key={c} className="px-1 pb-1 text-center font-mono text-[10px] font-medium uppercase tracking-wider text-muted">
+              <th key={c} className="sticky top-0 z-[1] bg-surface px-1 pb-1 text-center font-mono text-[10px] font-medium uppercase tracking-wider text-muted">
                 {c}
               </th>
             ))}

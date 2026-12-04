@@ -113,10 +113,10 @@ export function Absenteismo() {
               <BarrasH itens={d.porDiaDaSemana.map((x) => ({ rotulo: x.rotulo, valor: x.indice, texto: fmtPct(x.indice), detalhe: fmtHoras(x.horasAusencia) }))} maximo={Math.max(...d.porDiaDaSemana.map((x) => x.indice ?? 0), 5)} aoClicar={porGrupo("diaSemana")} />
             </Painel>
             <Painel titulo="Por centro de custo" descricao="Índice e horas de ausência.">
-              <BarrasH itens={barrasGrupo(d.porCentroCusto)} limite={10} maximo={Math.max(...d.porCentroCusto.map((x) => x.indice ?? 0), 5)} aoClicar={porGrupo("centroCusto")} />
+              <BarrasH itens={barrasGrupo(d.porCentroCusto)} maximo={Math.max(...d.porCentroCusto.map((x) => x.indice ?? 0), 5)} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={barrasGrupo(d.porCargo)} limite={10} maximo={Math.max(...d.porCargo.map((x) => x.indice ?? 0), 5)} aoClicar={porGrupo("cargo")} />
+              <BarrasH itens={barrasGrupo(d.porCargo)} maximo={Math.max(...d.porCargo.map((x) => x.indice ?? 0), 5)} aoClicar={porGrupo("cargo")} />
             </Painel>
           </GradeDePaineis>
 

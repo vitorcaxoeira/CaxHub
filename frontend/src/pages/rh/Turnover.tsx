@@ -202,7 +202,7 @@ export function Turnover() {
               <BarrasH itens={d.desligamentosPorCausa.map((x) => ({ rotulo: x.rotulo, valor: x.qtd, texto: fmtInt(x.qtd) }))} aoClicar={porGrupo("causa")} />
             </Painel>
             <Painel titulo="Desligamentos por centro de custo">
-              <BarrasH itens={d.desligamentosPorCentroCusto.map((x) => ({ rotulo: x.rotulo, valor: x.qtd, texto: fmtInt(x.qtd) }))} limite={10} aoClicar={porGrupo("centroCusto")} />
+              <BarrasH itens={d.desligamentosPorCentroCusto.map((x) => ({ rotulo: x.rotulo, valor: x.qtd, texto: fmtInt(x.qtd) }))} aoClicar={porGrupo("centroCusto")} />
             </Painel>
           </GradeDePaineis>
 

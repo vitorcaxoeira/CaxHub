@@ -111,10 +111,10 @@ export function PontoHoras() {
               <BarrasH itens={d.porSituacao.map((s) => ({ rotulo: s.rotulo, valor: s.horas, texto: fmtHoras(s.horas), detalhe: `${fmtInt(s.ocorrencias)} ocorrências` }))} formato={fmtHoras} aoClicar={porGrupo("situacao")} />
             </Painel>
             <Painel titulo="Por centro de custo" descricao="Horas extras e peso sobre as trabalhadas.">
-              <BarrasH itens={barrasGrupo(d.porCentroCusto)} limite={10} formato={fmtHoras} aoClicar={porGrupo("centroCusto")} />
+              <BarrasH itens={barrasGrupo(d.porCentroCusto)} formato={fmtHoras} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={barrasGrupo(d.porCargo)} limite={10} formato={fmtHoras} aoClicar={porGrupo("cargo")} />
+              <BarrasH itens={barrasGrupo(d.porCargo)} formato={fmtHoras} aoClicar={porGrupo("cargo")} />
             </Painel>
             <Painel titulo="Por dia da semana">
               <BarrasH itens={d.porDiaDaSemana.map((x) => ({ rotulo: x.rotulo, valor: x.horas, texto: fmtHoras(x.horas) }))} formato={fmtHoras} aoClicar={porGrupo("diaSemana")} />

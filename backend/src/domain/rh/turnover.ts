@@ -324,7 +324,7 @@ export async function turnover(f: FiltroRh, individual: boolean) {
     SELECT ${Prisma.raw(rotuloCcu())} AS rotulo, count(*)::int AS qtd
     FROM hcm_colaboradores c ${Prisma.raw(joinCcu())}
     WHERE ${cond} AND c.sitafa = 7 AND c.datafa BETWEEN ${f.de}::date AND ${f.ate}::date
-    GROUP BY 1 ORDER BY 2 DESC LIMIT 15`);
+    GROUP BY 1 ORDER BY 2 DESC`);
 
   const semPrefixo = (g: Grupo[]) => g.map((x) => ({ ...x, rotulo: x.rotulo.replace(/^\d /, "") }));
 

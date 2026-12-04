@@ -94,7 +94,7 @@ export async function reajustes(f: FiltroRh, individual: boolean) {
       SELECT ${Prisma.raw(expr)} AS rotulo, count(*) FILTER (WHERE a.pct > 0)::int AS qtd,
              round((percentile_cont(0.5) WITHIN GROUP (ORDER BY a.pct) FILTER (WHERE a.pct > 0))::numeric, 2)::float8 AS mediana
       FROM a ${Prisma.raw(join)}
-      GROUP BY 1 HAVING count(*) FILTER (WHERE a.pct > 0) > 0 ORDER BY 2 DESC, 1 LIMIT 20`);
+      GROUP BY 1 HAVING count(*) FILTER (WHERE a.pct > 0) > 0 ORDER BY 2 DESC, 1`);
   const [porCentroCusto, porCargo] = await Promise.all([
     dimensao(rotuloCcu("a"), joinCcu("a")),
     dimensao(rotuloCargo("a"), joinCargo("a")),
@@ -113,7 +113,7 @@ export async function reajustes(f: FiltroRh, individual: boolean) {
         ${cte}
         SELECT a.nomfun AS nome, a.datalt, m.nommot AS motivo, a.pct, a.valsal::float8 AS salario
         FROM a LEFT JOIN hcm_motivos_alteracao m ON m.codmot = a.codmot
-        WHERE a.pct > 0 ORDER BY a.pct DESC, a.datalt DESC LIMIT 15`)
+        WHERE a.pct > 0 ORDER BY a.pct DESC, a.datalt DESC`)
     : null;
 
   const limpa = (g: { rotulo: string | null; qtd: number; mediana?: number | null; media?: number | null }[]) =>

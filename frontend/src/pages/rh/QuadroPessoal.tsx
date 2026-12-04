@@ -116,16 +116,16 @@ export function QuadroPessoal() {
 
           <GradeDePaineis>
             <Painel titulo="Por centro de custo">
-              <BarrasH itens={itens(d.porCentroCusto)} limite={12} aoClicar={porGrupo("porCentroCusto")} />
+              <BarrasH itens={itens(d.porCentroCusto)} linhasVisiveis={12} aoClicar={porGrupo("porCentroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={itens(d.porCargo)} limite={12} aoClicar={porGrupo("porCargo")} />
+              <BarrasH itens={itens(d.porCargo)} linhasVisiveis={12} aoClicar={porGrupo("porCargo")} />
             </Painel>
             <Painel titulo="Por local de trabalho">
-              <BarrasH itens={itens(d.porLocal)} limite={12} aoClicar={porGrupo("porLocal")} />
+              <BarrasH itens={itens(d.porLocal)} linhasVisiveis={12} aoClicar={porGrupo("porLocal")} />
             </Painel>
             <Painel titulo="Por posto de trabalho">
-              <BarrasH itens={itens(d.porPosto)} limite={12} aoClicar={porGrupo("porPosto")} />
+              <BarrasH itens={itens(d.porPosto)} linhasVisiveis={12} aoClicar={porGrupo("porPosto")} />
             </Painel>
           </GradeDePaineis>
 

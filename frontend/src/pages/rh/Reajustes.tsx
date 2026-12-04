@@ -87,10 +87,10 @@ export function Reajustes() {
               <BarrasH itens={d.distribuicao.map((x) => ({ rotulo: x.rotulo, valor: x.qtd, texto: fmtInt(x.qtd) }))} aoClicar={porGrupo("faixa")} />
             </Painel>
             <Painel titulo="Por centro de custo">
-              <BarrasH itens={barrasMediana(d.porCentroCusto)} limite={10} aoClicar={porGrupo("centroCusto")} />
+              <BarrasH itens={barrasMediana(d.porCentroCusto)} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={barrasMediana(d.porCargo)} limite={10} aoClicar={porGrupo("cargo")} />
+              <BarrasH itens={barrasMediana(d.porCargo)} aoClicar={porGrupo("cargo")} />
             </Painel>
           </GradeDePaineis>
 

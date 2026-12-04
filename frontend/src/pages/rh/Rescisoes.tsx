@@ -105,16 +105,16 @@ export function Rescisoes() {
 
           <GradeDePaineis>
             <Painel titulo="Tipos de evento" descricao="O que compõe as rescisões (saldo de salário, férias, aviso, FGTS, líquido).">
-              <BarrasH itens={d.eventos.map((e) => ({ rotulo: e.rotulo, valor: Math.abs(e.valor), texto: fmtMoedaCompacta(e.valor), detalhe: `${fmtInt(e.qtd)} rescis${e.qtd === 1 ? "ão" : "ões"}` }))} limite={10} vazio="Sem eventos no recorte (ou restritos ao papel RH)." aoClicar={porGrupo("tipoEvento")} />
+              <BarrasH itens={d.eventos.map((e) => ({ rotulo: e.rotulo, valor: Math.abs(e.valor), texto: fmtMoedaCompacta(e.valor), detalhe: `${fmtInt(e.qtd)} rescis${e.qtd === 1 ? "ão" : "ões"}` }))} vazio="Sem eventos no recorte (ou restritos ao papel RH)." aoClicar={porGrupo("tipoEvento")} />
             </Painel>
             <Painel titulo="Por centro de custo">
-              <BarrasH itens={grupoBarras(d.porCentroCusto)} limite={10} aoClicar={porGrupo("centroCusto")} />
+              <BarrasH itens={grupoBarras(d.porCentroCusto)} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={grupoBarras(d.porCargo)} limite={10} aoClicar={porGrupo("cargo")} />
+              <BarrasH itens={grupoBarras(d.porCargo)} aoClicar={porGrupo("cargo")} />
             </Painel>
             <Painel titulo="Por posto de trabalho">
-              <BarrasH itens={grupoBarras(d.porPosto)} limite={10} aoClicar={porGrupo("posto")} />
+              <BarrasH itens={grupoBarras(d.porPosto)} aoClicar={porGrupo("posto")} />
             </Painel>
           </GradeDePaineis>
 

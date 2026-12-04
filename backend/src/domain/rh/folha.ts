@@ -100,7 +100,7 @@ export async function folha(f: FiltroRh, individual: boolean) {
     SELECT btrim(e.deseve) AS evento, e.tipeve, COALESCE(sum(v.valeve), 0)::float8 AS valor,
            count(DISTINCT (v.numemp, v.tipcol, v.numcad))::int AS colab
     ${baseVerbas(cond, f.de, f.ate)} AND e.tipeve IN (1, 2, 3)
-    GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 15`);
+    GROUP BY 1, 2 ORDER BY 3 DESC`);
 
   // Ponte da última competência: quanto da variação do bruto veio de quem entrou, de quem saiu e de
   // quem ficou (reajuste, horas extras, variáveis). Fecha por construção: entradas − saídas + permanece

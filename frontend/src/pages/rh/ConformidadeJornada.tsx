@@ -107,7 +107,7 @@ export function ConformidadeJornada() {
 
           <GradeDePaineis>
             <Painel titulo="Por centro de custo" descricao="Ocorrências e pessoas envolvidas.">
-              <BarrasH itens={d.porCentroCusto.map((c) => ({ rotulo: c.rotulo, valor: c.ocorrencias ?? c.qtd, texto: c.ocorrencias == null ? `${fmtPessoas(c.qtd)}` : fmtInt(c.ocorrencias), detalhe: `${fmtPessoas(c.qtd)}` }))} limite={10} aoClicar={porGrupo("centroCusto")} />
+              <BarrasH itens={d.porCentroCusto.map((c) => ({ rotulo: c.rotulo, valor: c.ocorrencias ?? c.qtd, texto: c.ocorrencias == null ? `${fmtPessoas(c.qtd)}` : fmtInt(c.ocorrencias), detalhe: `${fmtPessoas(c.qtd)}` }))} aoClicar={porGrupo("centroCusto")} />
             </Painel>
             {d.ranking ? (
               <Painel titulo="Quem mais acumulou ocorrências" descricao="Lista nominal, só para o papel RH.">
