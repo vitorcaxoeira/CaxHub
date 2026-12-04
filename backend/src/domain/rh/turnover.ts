@@ -19,22 +19,43 @@ interface ContagemLocal {
 
 const hcMedioDe = (meses: ContagemLocal[]) => (meses.length ? meses.reduce((s, m) => s + (m.hcIni + m.hcFim) / 2, 0) / meses.length : 0);
 
+/** Turnover de um mês, em %. Sem ninguém no início nem no fim não há por quem dividir: null. */
+export function turnoverDoMes(m: ContagemLocal): number | null {
+  const medio = (m.hcIni + m.hcFim) / 2;
+  return medio ? pct((m.adm + m.desl) / 2, medio, 2) : null;
+}
+
+// Local da matriz: agrupa pelo NOME, então o detalhe de uma célula filtra pela mesma expressão.
+const ROTULO_LOCAL = Prisma.sql`COALESCE(NULLIF(btrim(lo.nomloc), ''), c.numloc::text, 'Sem local')`;
+const JUNCAO_LOCAL = Prisma.sql`LEFT JOIN hcm_locais lo ON lo.taborg = c.taborg AND lo.numloc = c.numloc`;
+
+/** Quem conta em cada termo da fórmula no mês `ms.mes`. A matriz conta e o detalhe lista pelas mesmas condições. */
+function criteriosDoMes(f: FiltroRh) {
+  const inicio = inicioDoMes("ms.mes", f);
+  const fim = fimDoMes("ms.mes", f);
+  return {
+    noInicio: Prisma.sql`(c.datadm < ${inicio} AND (c.sitafa <> 7 OR c.datafa >= ${inicio}))`,
+    noFim: Prisma.sql`(c.datadm <= ${fim} AND (c.sitafa <> 7 OR c.datafa > ${fim}))`,
+    admitido: Prisma.sql`(c.datadm BETWEEN ${inicio} AND ${fim})`,
+    desligado: Prisma.sql`(c.sitafa = 7 AND c.datafa BETWEEN ${inicio} AND ${fim})`,
+  };
+}
+
 /** Turnover de cada local de trabalho (o atual do cadastro), mês a mês e no período, com as mesmas
  * condições de data e a mesma fórmula do quadro mensal geral. */
 async function turnoverPorLocal(f: FiltroRh, individual: boolean) {
   const cond = condicoesColaborador(f);
+  const k = criteriosDoMes(f);
   const linhas = await consulta<{ mes: string; local: string; hc_ini: number; hc_fim: number; adm: number; desl: number }>(Prisma.sql`
     SELECT to_char(ms.mes, 'YYYY-MM') AS mes,
-      COALESCE(NULLIF(btrim(lo.nomloc), ''), c.numloc::text, 'Sem local') AS local,
-      count(*) FILTER (WHERE c.datadm < ${inicioDoMes("ms.mes", f)}
-        AND (c.sitafa <> 7 OR c.datafa >= ${inicioDoMes("ms.mes", f)}))::int AS hc_ini,
-      count(*) FILTER (WHERE c.datadm <= ${fimDoMes("ms.mes", f)}
-        AND (c.sitafa <> 7 OR c.datafa > ${fimDoMes("ms.mes", f)}))::int AS hc_fim,
-      count(*) FILTER (WHERE c.datadm BETWEEN ${inicioDoMes("ms.mes", f)} AND ${fimDoMes("ms.mes", f)})::int AS adm,
-      count(*) FILTER (WHERE c.sitafa = 7 AND c.datafa BETWEEN ${inicioDoMes("ms.mes", f)} AND ${fimDoMes("ms.mes", f)})::int AS desl
+      ${ROTULO_LOCAL} AS local,
+      count(*) FILTER (WHERE ${k.noInicio})::int AS hc_ini,
+      count(*) FILTER (WHERE ${k.noFim})::int AS hc_fim,
+      count(*) FILTER (WHERE ${k.admitido})::int AS adm,
+      count(*) FILTER (WHERE ${k.desligado})::int AS desl
     FROM ${mesesDoPeriodo(f)}
     CROSS JOIN hcm_colaboradores c
-    LEFT JOIN hcm_locais lo ON lo.taborg = c.taborg AND lo.numloc = c.numloc
+    ${JUNCAO_LOCAL}
     WHERE ${cond}
     GROUP BY 1, 2
     ORDER BY 1, 2`);
@@ -77,13 +98,75 @@ async function turnoverPorLocal(f: FiltroRh, individual: boolean) {
         admissoes: adm,
         desligamentos: desl,
         turnover: medio ? pct((adm + desl) / 2, medio, 2) : null,
-        meses: l.meses.map((m) => {
-          const hc = (m.hcIni + m.hcFim) / 2;
-          return { mes: m.mes, rotulo: rotuloMes(m.mes), admissoes: m.adm, desligamentos: m.desl, turnover: hc ? pct((m.adm + m.desl) / 2, hc, 2) : null };
-        }),
+        meses: l.meses.map((m) => ({ mes: m.mes, rotulo: rotuloMes(m.mes), admissoes: m.adm, desligamentos: m.desl, turnover: turnoverDoMes(m) })),
       };
     })
     .sort((a, b) => b.headcountMedio - a.headcountMedio || a.rotulo.localeCompare(b.rotulo, "pt-BR"));
+}
+
+/** As pessoas por trás de uma célula de "Turnover por local" (um local num mês), com o mesmo filtro da tela. Os contadores saem da
+ * própria lista, então fecham com ela. */
+export async function detalheTurnover(f: FiltroRh, local: string, mes: string) {
+  const k = criteriosDoMes(f);
+  const linhas = await consulta<{
+    numemp: number; tipcol: number; numcad: number; nomfun: string | null; datadm: Date | null; datdem: Date | null; causa: string | null;
+    no_inicio: boolean; no_fim: boolean; admitido: boolean; desligado: boolean;
+  }>(Prisma.sql`
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun, c.datadm,
+      CASE WHEN c.sitafa = 7 THEN c.datafa END AS datdem,
+      CASE WHEN c.sitafa = 7 THEN btrim(ca.desdem) END AS causa,
+      COALESCE(${k.noInicio}, false) AS no_inicio,
+      COALESCE(${k.noFim}, false) AS no_fim,
+      COALESCE(${k.admitido}, false) AS admitido,
+      COALESCE(${k.desligado}, false) AS desligado
+    FROM (SELECT ${`${mes}-01`}::date AS mes) ms
+    CROSS JOIN hcm_colaboradores c
+    ${JUNCAO_LOCAL}
+    LEFT JOIN hcm_causas_demissao ca ON ca.caudem = c.caudem
+    WHERE ${condicoesColaborador(f)} AND ${ROTULO_LOCAL} = ${local}
+      AND (${k.noInicio} OR ${k.noFim} OR ${k.admitido} OR ${k.desligado})
+    ORDER BY c.nomfun, c.numemp, c.tipcol, c.numcad`);
+
+  const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+  const pessoas = linhas.map((l) => ({
+    numemp: l.numemp,
+    tipcol: l.tipcol,
+    numcad: l.numcad,
+    nome: l.nomfun,
+    admissao: iso(l.datadm),
+    desligamento: iso(l.datdem),
+    causa: l.causa,
+    noInicio: l.no_inicio,
+    noFim: l.no_fim,
+    admitido: l.admitido,
+    desligado: l.desligado,
+  }));
+  // Quem entrou ou saiu no mês vem primeiro (é o numerador da conta); dentro de cada grupo, a ordem por nome da consulta.
+  const movimento = (p: (typeof pessoas)[number]) => Number(p.admitido || p.desligado);
+  pessoas.sort((a, b) => movimento(b) - movimento(a));
+  const contagem = {
+    hcIni: pessoas.filter((p) => p.noInicio).length,
+    hcFim: pessoas.filter((p) => p.noFim).length,
+    adm: pessoas.filter((p) => p.admitido).length,
+    desl: pessoas.filter((p) => p.desligado).length,
+  };
+  // O primeiro e o último mês podem estar cortados pelo período.
+  const primeiro = `${mes}-01`;
+  const ultimo = dia(somarMeses(primeiro, 1), -1);
+  return {
+    local,
+    mes,
+    rotulo: rotuloMes(mes),
+    inicio: primeiro > f.de ? primeiro : f.de,
+    fim: ultimo < f.ate ? ultimo : f.ate,
+    headcountInicio: contagem.hcIni,
+    headcountFim: contagem.hcFim,
+    headcountMedio: (contagem.hcIni + contagem.hcFim) / 2,
+    admissoes: contagem.adm,
+    desligamentos: contagem.desl,
+    turnover: turnoverDoMes(contagem),
+    pessoas,
+  };
 }
 
 export async function turnover(f: FiltroRh, individual: boolean) {

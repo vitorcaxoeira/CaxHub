@@ -15,13 +15,13 @@ import {
 } from "../../domain/hcmCategoriasIgnoradas";
 import { getFieldDomainValues } from "../../soap/metadata";
 import { comCache } from "../../soap/metadataCache";
-import { FiltroRh, lerFiltro, lerPessoa, veIndividual } from "../../domain/rh/filtros";
+import { FiltroRh, lerFiltro, lerMes, lerPessoa, veIndividual } from "../../domain/rh/filtros";
 import { TIPO_COLABORADOR } from "../../domain/rh/dominios";
 import { quadro } from "../../domain/rh/quadro";
 import { folha } from "../../domain/rh/folha";
 import { rescisoes } from "../../domain/rh/rescisoes";
 import { reajustes } from "../../domain/rh/reajustes";
-import { turnover } from "../../domain/rh/turnover";
+import { detalheTurnover, turnover } from "../../domain/rh/turnover";
 import { absenteismo, detalheAbsenteismo } from "../../domain/rh/absenteismo";
 import { ponto } from "../../domain/rh/ponto";
 import { jornada } from "../../domain/rh/jornada";
@@ -113,6 +113,33 @@ rhRouter.get("/absenteismo/detalhe", async (req: Request, res: Response) => {
     });
   } catch (error) {
     handleError(res, error, "absenteismo-detalhe");
+  }
+});
+
+// GET /turnover/detalhe?nomeLocal=...&mes=AAAA-MM: as pessoas e os números de uma célula de "Turnover por local". O parâmetro não se chama
+// `local` porque o filtro da tela vai na mesma query e já usa esse nome.
+rhRouter.get("/turnover/detalhe", async (req: Request, res: Response) => {
+  try {
+    const individual = veIndividual(req);
+    if (!individual) {
+      res.status(403).json({ error: "O detalhe nominal do turnover fica com o papel RH" });
+      return;
+    }
+    const f = lerFiltro(req);
+    const { nomeLocal } = req.query;
+    const mes = lerMes(req.query.mes, f);
+    if (typeof nomeLocal !== "string" || !nomeLocal || !mes) {
+      res.status(400).json({ error: "Informe o local e um mês do período (AAAA-MM)" });
+      return;
+    }
+    res.json({
+      ...(await detalheTurnover(f, nomeLocal, mes)),
+      categoriasIgnoradas: await contarCategoriasIgnoradas(),
+      acesso: { individual },
+      filtro: { ...f, tipcol: f.tipcol ?? null },
+    });
+  } catch (error) {
+    handleError(res, error, "turnover-detalhe");
   }
 });
 

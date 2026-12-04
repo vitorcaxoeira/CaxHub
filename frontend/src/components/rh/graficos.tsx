@@ -367,6 +367,7 @@ export function MatrizCalor({
   tituloVazio = "Sem dados",
   /** Índices de colunas que ficam sem cor (ex.: total do período, fora da escala das demais). */
   colunasNeutras = [],
+  aoClicar,
 }: {
   colunas: string[];
   /** `dicas`: complemento do tooltip, na mesma ordem das células. */
@@ -377,6 +378,8 @@ export function MatrizCalor({
   vazio?: string;
   tituloVazio?: string;
   colunasNeutras?: number[];
+  /** Célula que abre detalhe: devolva a ação da célula (linha, coluna) ou undefined se ela não abre nada. */
+  aoClicar?: (linha: number, coluna: number) => (() => void) | undefined;
 }) {
   if (!linhas.length) return <VazioRh>{vazio}</VazioRh>;
   const cor = altoEhRuim ? "var(--destructive)" : "var(--primary)";
@@ -394,26 +397,42 @@ export function MatrizCalor({
           </tr>
         </thead>
         <tbody>
-          {linhas.map((l) => (
+          {linhas.map((l, iLinha) => (
             <tr key={l.rotulo}>
               <td className="sticky left-0 z-[1] whitespace-nowrap bg-surface pr-2 text-left text-foreground">
                 {l.rotulo}
                 {l.detalhe && <span className="ml-1.5 text-[11px] text-muted">{l.detalhe}</span>}
               </td>
-              {l.celulas.map((v, i) => (
-                <td
-                  key={i}
-                  className="min-w-14 rounded px-2 py-1.5 text-center font-medium tabular-nums"
-                  style={
-                    v == null || colunasNeutras.includes(i)
-                      ? { background: "var(--surface-2)", color: v == null ? "var(--muted)" : "var(--foreground)" }
-                      : { background: `color-mix(in srgb, ${cor} ${Math.round(Math.min(v / maximo, 1) * 80 + 8)}%, var(--surface))`, color: "var(--foreground)" }
-                  }
-                  title={[v == null ? tituloVazio : formato(v), l.dicas?.[i]].filter(Boolean).join(" · ")}
-                >
-                  {v == null ? "—" : formato(v)}
-                </td>
-              ))}
+              {l.celulas.map((v, i) => {
+                const abrir = aoClicar?.(iLinha, i);
+                const texto = v == null ? "—" : formato(v);
+                const dica = [v == null ? tituloVazio : formato(v), l.dicas?.[i]].filter(Boolean).join(" · ");
+                return (
+                  <td
+                    key={i}
+                    className={`min-w-14 rounded text-center font-medium tabular-nums ${abrir ? "p-0" : "px-2 py-1.5"}`}
+                    style={
+                      v == null || colunasNeutras.includes(i)
+                        ? { background: "var(--surface-2)", color: v == null ? "var(--muted)" : "var(--foreground)" }
+                        : { background: `color-mix(in srgb, ${cor} ${Math.round(Math.min(v / maximo, 1) * 80 + 8)}%, var(--surface))`, color: "var(--foreground)" }
+                    }
+                    title={dica}
+                  >
+                    {abrir ? (
+                      <button
+                        type="button"
+                        className="block w-full cursor-pointer rounded px-2 py-1.5 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`${l.rotulo}, ${colunas[i]}: ${dica}. Ver o cálculo`}
+                        onClick={abrir}
+                      >
+                        {texto}
+                      </button>
+                    ) : (
+                      texto
+                    )}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
