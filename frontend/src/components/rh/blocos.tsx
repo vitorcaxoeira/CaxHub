@@ -263,7 +263,7 @@ export interface ColunaTabelaRh<T> {
 }
 
 /**
- * Tabela simples e legível (sem paginação: as listas de RH têm no máximo dezenas de linhas). Com `chave`, ganha filtro e ordem por coluna,
+ * Tabela simples e legível (sem paginação: lista longa rola dentro do card, ver `alturaMax`). Com `chave`, ganha filtro e ordem por coluna,
  * resumo no rodapé (soma, média...) e colunas calculadas por fórmula (29/10/2026): aí cada coluna precisa de `nome` e `tipo` (e `valor`).
  */
 export function Tabela<T>({
@@ -271,18 +271,22 @@ export function Tabela<T>({
   linhas,
   vazio = "Sem dados no período.",
   chave,
+  alturaMax = "max-h-[34rem]",
 }: {
   colunas: ColunaTabelaRh<T>[];
   linhas: T[];
   vazio?: string;
   chave?: string;
+  /** Classe de altura máxima (padrão "max-h-[34rem]", regra dos cards de Pessoas): todas as linhas entram e o resto rola, com o
+   * cabeçalho (e o resumo, com `chave`) parado. Só um "Top N" declarado no título corta linhas. */
+  alturaMax?: string;
 }) {
   if (!linhas.length) return <VazioRh>{vazio}</VazioRh>;
-  if (chave) return <TabelaRhConfiguravel chave={chave} colunas={colunas} linhas={linhas} />;
+  if (chave) return <TabelaRhConfiguravel chave={chave} colunas={colunas} linhas={linhas} alturaMax={alturaMax} />;
   return (
-    <div className="overflow-x-auto">
+    <div className={cn("overflow-auto", alturaMax)}>
       <table className="w-full border-collapse text-[13px]">
-        <thead>
+        <thead className="sticky top-0 z-[1] bg-surface">
           <tr className="border-b border-border">
             {colunas.map((c) => (
               <th
@@ -312,7 +316,7 @@ export function Tabela<T>({
 }
 
 /** A Tabela com o kit de colunas: as definições vêm das colunas da tela (a assinatura estável evita refazer os hooks a cada render do pai). */
-function TabelaRhConfiguravel<T>({ chave, colunas, linhas }: { chave: string; colunas: ColunaTabelaRh<T>[]; linhas: T[] }) {
+function TabelaRhConfiguravel<T>({ chave, colunas, linhas, alturaMax }: { chave: string; colunas: ColunaTabelaRh<T>[]; linhas: T[]; alturaMax?: string }) {
   const ultimas = useRef(colunas);
   ultimas.current = colunas;
   const assinatura = colunas.map((c) => `${c.nome ?? c.titulo}|${c.titulo}|${c.alinhar ?? ""}|${c.tipo ?? ""}`).join(";");
@@ -341,5 +345,5 @@ function TabelaRhConfiguravel<T>({ chave, colunas, linhas }: { chave: string; co
     },
     [],
   );
-  return <TabelaLocal<T> chave={chave} defs={defs} colunas={locais} linhas={linhas} ler={ler} chaveLinha={(_, i) => String(i)} vazio="" />;
+  return <TabelaLocal<T> chave={chave} defs={defs} colunas={locais} linhas={linhas} ler={ler} chaveLinha={(_, i) => String(i)} vazio="" alturaMax={alturaMax} />;
 }

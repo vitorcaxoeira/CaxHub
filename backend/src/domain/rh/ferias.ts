@@ -106,7 +106,7 @@ export async function ferias(f: FiltroRh, individual: boolean) {
           a.salario += custoDaDobra(p);
           porPessoa.set(chave, a);
         }
-        return [...porPessoa.values()].sort((a, b) => b.dias - a.dias).slice(0, 20).map((a) => ({
+        return [...porPessoa.values()].sort((a, b) => b.dias - a.dias).map((a) => ({
           nome: nomeVisivel(a.nome, true), periodosVencidos: a.periodos, diasVencidos: Math.round(a.dias * 10) / 10,
           limiteMaisAntigo: a.maisAntigoLimite, passivoEstimado: Math.round(a.salario),
         }));

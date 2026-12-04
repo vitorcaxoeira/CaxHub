@@ -35,7 +35,6 @@ interface Dimensao {
   expr: (ate: string) => string;
   join?: string;
   ordem?: string;
-  limite?: number;
   mapa?: Record<string | number, string>;
   /** Faixas com prefixo de ordem ("1 Menos de 1 ano"): o prefixo sai do rótulo. */
   prefixo?: boolean;
@@ -52,10 +51,10 @@ export const DIMENSOES_QUADRO = {
   porSituacao: { titulo: "Situação hoje", expr: () => "COALESCE(s.dessit, c.sitafa::text)", join: J_SITUACAO },
   porFaixaEtaria: { titulo: "Faixa etária", expr: FAIXA_ETARIA, ordem: "1", prefixo: true },
   porTempoDeCasa: { titulo: "Tempo de casa", expr: FAIXA_TEMPO_CASA, ordem: "1", prefixo: true },
-  porCentroCusto: { titulo: "Centro de custo", expr: () => rotuloCcu(), join: joinCcu(), limite: 30 },
-  porCargo: { titulo: "Cargo", expr: () => rotuloCargo(), join: joinCargo(), limite: 30 },
-  porLocal: { titulo: "Local de trabalho", expr: () => "COALESCE(NULLIF(btrim(lo.nomloc), ''), c.numloc::text)", join: J_LOCAL, limite: 30 },
-  porPosto: { titulo: "Posto de trabalho", expr: () => ROTULO_POSTO, join: JOIN_POSTO, limite: 30 },
+  porCentroCusto: { titulo: "Centro de custo", expr: () => rotuloCcu(), join: joinCcu() },
+  porCargo: { titulo: "Cargo", expr: () => rotuloCargo(), join: joinCargo() },
+  porLocal: { titulo: "Local de trabalho", expr: () => "COALESCE(NULLIF(btrim(lo.nomloc), ''), c.numloc::text)", join: J_LOCAL },
+  porPosto: { titulo: "Posto de trabalho", expr: () => ROTULO_POSTO, join: JOIN_POSTO },
 } satisfies Record<string, Dimensao>;
 
 type ChaveDimensao = keyof typeof DIMENSOES_QUADRO;
@@ -74,8 +73,7 @@ async function distribuicao(f: FiltroRh, d: Dimensao): Promise<Grupo[]> {
     FROM hcm_colaboradores c ${Prisma.raw(d.join ?? "")}
     WHERE ${cond} AND ${ativoEm("c", f.ate)}
     GROUP BY 1
-    ORDER BY ${Prisma.raw(d.ordem ?? "2 DESC, 1")}
-    ${Prisma.raw(d.limite ? `LIMIT ${Number(d.limite)}` : "")}`);
+    ORDER BY ${Prisma.raw(d.ordem ?? "2 DESC, 1")}`);
   return linhas.map((l) => ({ rotulo: rotuloDoGrupo(d, l.chave), qtd: l.qtd }));
 }
 

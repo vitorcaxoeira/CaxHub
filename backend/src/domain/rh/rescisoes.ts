@@ -73,7 +73,7 @@ export async function rescisoes(f: FiltroRh, individual: boolean) {
       JOIN hcm_colaboradores c ON c.numemp = r.numemp AND c.tipcol = r.tipcol AND c.numcad = r.numcad
       ${Prisma.raw(join)}
       WHERE ${cond} AND r.removido_em_senior IS NULL AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
-      GROUP BY 1 ORDER BY 2 DESC, 3 DESC LIMIT 20`);
+      GROUP BY 1 ORDER BY 2 DESC, 3 DESC`);
 
   const [porCentroCusto, porCargo, porPosto] = await Promise.all([
     dimensao(rotuloCcu(), joinCcu()),
@@ -92,7 +92,7 @@ export async function rescisoes(f: FiltroRh, individual: boolean) {
         JOIN hcm_colaboradores c ON c.numemp = r.numemp AND c.tipcol = r.tipcol AND c.numcad = r.numcad
         LEFT JOIN hcm_causas_demissao ca ON ca.caudem = r.caudem
         WHERE ${cond} AND r.removido_em_senior IS NULL AND r.datdem BETWEEN ${f.de}::date AND ${f.ate}::date
-        ORDER BY r.datdem DESC, c.nomfun LIMIT 100`)
+        ORDER BY r.datdem DESC, c.nomfun`)
     : null;
 
   const liquido = t.proventos - t.descontos;

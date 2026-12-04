@@ -100,7 +100,7 @@ export async function ponto(f: FiltroRh, individual: boolean) {
       JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
       ${Prisma.raw(join)}
       WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
-      GROUP BY 1 HAVING ${SOMA([...HE_PAGAS, ...BH_CREDITO])} > 0 ORDER BY 3 DESC LIMIT 20`);
+      GROUP BY 1 HAVING ${SOMA([...HE_PAGAS, ...BH_CREDITO])} > 0 ORDER BY 3 DESC`);
   const [porCentroCusto, porCargo] = await Promise.all([
     dimensao(rotuloCcu(), joinCcu()),
     dimensao(rotuloCargo(), joinCargo()),
@@ -124,7 +124,7 @@ export async function ponto(f: FiltroRh, individual: boolean) {
   }
 
   const maioresSaldos = individual
-    ? [...comSaldo].sort((a, b) => b.saldo - a.saldo).slice(0, 15).map((s) => ({ nome: nomeVisivel(s.nome, true), saldoHoras: horas(s.saldo) }))
+    ? [...comSaldo].sort((a, b) => b.saldo - a.saldo).map((s) => ({ nome: nomeVisivel(s.nome, true), saldoHoras: horas(s.saldo) }))
     : null;
 
   return {

@@ -108,7 +108,7 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
              COALESCE(${TRABALHADAS}, 0)::float8 AS trab, COALESCE(${AUSENCIA}, 0)::float8 AS ausencia
       ${base(f, cond, Prisma.raw(join))}
       GROUP BY 1 HAVING COALESCE(${AUSENCIA}, 0) + COALESCE(${TRABALHADAS}, 0) > 0
-      ORDER BY 4 DESC LIMIT 20`);
+      ORDER BY 4 DESC`);
   const [porCentroCusto, porCargo] = await Promise.all([
     dimensao(rotuloCcu(), joinCcu()),
     dimensao(rotuloCargo(), joinCargo()),
@@ -135,7 +135,7 @@ export async function absenteismo(f: FiltroRh, individual: boolean) {
         SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, COALESCE(${AUSENCIA}, 0)::float8 AS ausencia, COALESCE(${TRABALHADAS}, 0)::float8 AS trab,
                count(DISTINCT sp.datapu) FILTER (WHERE st.conabs IN (3, 4, 5))::int AS dias
         ${b} GROUP BY c.numemp, c.tipcol, c.numcad, c.nomfun
-        HAVING COALESCE(${AUSENCIA}, 0) > 0 ORDER BY ausencia DESC, c.nomfun LIMIT 15`)
+        HAVING COALESCE(${AUSENCIA}, 0) > 0 ORDER BY ausencia DESC, c.nomfun`)
     : null;
 
   return {

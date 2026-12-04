@@ -167,7 +167,7 @@ export async function jornada(f: FiltroRh, individual: boolean) {
   }
 
   const ranking = individual
-    ? [...porPessoa.values()].sort((a, b) => b.total - a.total).slice(0, 15).map((p) => ({
+    ? [...porPessoa.values()].sort((a, b) => b.total - a.total).map((p) => ({
         nome: nomeVisivel(p.nome, true), total: p.total,
         ...Object.fromEntries(EVENTOS_JORNADA.map((ev, i) => [ev.chave, p.porTipo[i]])),
       }))

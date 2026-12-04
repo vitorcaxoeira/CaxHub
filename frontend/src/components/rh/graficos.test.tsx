@@ -21,6 +21,24 @@ describe("gráficos clicáveis", () => {
     expect(html).toContain("Analista: 5. Ver os dados de origem");
   });
 
+  it("lista longa rola dentro do card sem perder nenhuma barra", () => {
+    const muitos = Array.from({ length: 34 }, (_, i) => ({ rotulo: `Cargo ${i + 1}`, valor: 34 - i }));
+    const html = renderToStaticMarkup(<BarrasH itens={muitos} linhasVisiveis={12} />);
+    expect((html.match(/<li/g) ?? []).length).toBe(34);
+    expect(html).toContain("overflow-y-auto");
+    expect(renderToStaticMarkup(<BarrasH itens={muitos.slice(0, 12)} linhasVisiveis={12} />)).not.toContain("overflow-y-auto");
+  });
+
+  it("rolagem é o padrão: barras acima de 10 e legenda da rosca acima de 8", () => {
+    const itens = (n: number) => Array.from({ length: n }, (_, i) => ({ rotulo: `Grupo ${i + 1}`, valor: n - i }));
+    expect(renderToStaticMarkup(<BarrasH itens={itens(11)} />)).toContain("overflow-y-auto");
+    expect(renderToStaticMarkup(<BarrasH itens={itens(10)} />)).not.toContain("overflow-y-auto");
+    const rosca = renderToStaticMarkup(<Rosca itens={itens(9)} />);
+    expect(rosca).toContain("overflow-y-auto");
+    expect((rosca.match(/<li/g) ?? []).length).toBe(9);
+    expect(renderToStaticMarkup(<Rosca itens={itens(8)} />)).not.toContain("overflow-y-auto");
+  });
+
   it("fatia e legenda da rosca", () => {
     expect(botoes(renderToStaticMarkup(<Rosca itens={itens} />))).toBe(0);
     expect(botoes(renderToStaticMarkup(<Rosca itens={itens} aoClicar={(i) => (grupoAbre(i.rotulo) ? abrir : undefined)} />))).toBe(1);
