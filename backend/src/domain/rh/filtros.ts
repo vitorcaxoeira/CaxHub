@@ -101,6 +101,12 @@ export function lerPessoa(v: unknown): PessoaPonto | null {
   return m ? { numemp: Number(m[1]), tipcol: Number(m[2]), numcad: Number(m[3]) } : null;
 }
 
+/** "AAAA-MM" de um detalhe mensal. Só vale mês que está dentro do período do filtro. */
+export function lerMes(v: unknown, f: FiltroRh): string | null {
+  if (typeof v !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) return null;
+  return v >= f.de.slice(0, 7) && v <= f.ate.slice(0, 7) ? v : null;
+}
+
 /** Condições (AND) sobre a tabela de colaboradores de alias `c`. Sempre retorna um fragmento
  * válido: no mínimo, deixa de fora quem já foi removido no Senior (a varredura da sincronização só
  * marca a linha; TODA consulta do RH sobre tabela de fatos `hcm_*` precisa ignorar as marcadas) e

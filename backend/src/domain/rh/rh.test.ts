@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Request } from "express";
-import { condicoesColaborador, lerFiltro, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
+import { condicoesColaborador, lerFiltro, lerMes, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
+import { turnoverDoMes } from "./turnover";
 import { pct, suprimir } from "./comum";
 import { iniciativaDaCausa } from "./dominios";
 
@@ -112,6 +113,15 @@ test("causas de demissão: iniciativa", () => {
   assert.equal(iniciativaDaCausa(26), "acordo");
   assert.equal(iniciativaDaCausa(8), "outros");
   assert.equal(iniciativaDaCausa(null), "outros");
+});
+
+test("detalhe do turnover: só aceita mês do período, e a fórmula do mês", () => {
+  const f = lerFiltro(req({ de: "2026-03-15", ate: "2026-11-20", local: "4" }));
+  assert.equal(lerMes("2026-03", f), "2026-03");
+  assert.equal(lerMes("2026-11", f), "2026-11");
+  for (const ruim of [undefined, "", "2026-02", "2026-12", "2026-13", "2026-3", ["2026-03"], "2026-03-01"]) assert.equal(lerMes(ruim, f), null);
+  assert.equal(turnoverDoMes({ hcIni: 29, hcFim: 31, adm: 3, desl: 1 }), 6.67);
+  assert.equal(turnoverDoMes({ hcIni: 0, hcFim: 0, adm: 1, desl: 1 }), null);
 });
 
 test("detalhe nominal: a pessoa não colide com o tipcol do filtro da tela", () => {

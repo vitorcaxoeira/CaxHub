@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { GradeKpis, Kpi, PaginaRh, Painel } from "../../components/rh/blocos";
 import { BarrasH, Colunas, GradeDePaineis, MatrizCalor, Rosca } from "../../components/rh/graficos";
 import { fmtDec, fmtInt, fmtPct } from "../../components/rh/formato";
+import { CelulaDoTurnover, ModalDetalheTurnover } from "../../components/rh/ModalDetalheTurnover";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
 
 interface Turnover extends RespostaBase {
@@ -36,7 +38,7 @@ interface Turnover extends RespostaBase {
     admissoes: number;
     desligamentos: number;
     turnover: number | null;
-    meses: { rotulo: string; admissoes: number; desligamentos: number; turnover: number | null }[];
+    meses: { mes: string; rotulo: string; admissoes: number; desligamentos: number; turnover: number | null }[];
   }[];
   desligamentosPorTempoDeCasa: { rotulo: string; qtd: number }[];
   desligamentosPorCausa: { rotulo: string; qtd: number }[];
@@ -60,6 +62,7 @@ const dicaMovimento = (m: { admissoes: number; desligamentos: number }) => `${fm
 export function Turnover() {
   const { dados: d, carregando, erro } = useRh<Turnover>("turnover");
   const k = d?.kpis;
+  const [celula, setCelula] = useState<CelulaDoTurnover | null>(null);
   // A escala de cor vai até o maior turnover MENSAL: o do período acumula vários meses e ficaria fora dela.
   const maiorMensal = Math.max(1, ...(d?.porLocal ?? []).flatMap((l) => l.meses.map((m) => m.turnover ?? 0)));
 
@@ -118,7 +121,7 @@ export function Turnover() {
 
           <Painel
             titulo="Turnover por local"
-            descricao="Turnover de cada local de trabalho, mês a mês, e o do período."
+            descricao="Turnover de cada local de trabalho, mês a mês, e o do período. Clique em um mês para ver o cálculo e quem entrou nele."
             ajuda="((admissões + desligamentos) ÷ 2) ÷ headcount médio do local. Vale o local atual do cadastro de cada colaborador. O traço (—) indica mês sem ninguém no local. Passe o mouse na célula para ver admissões e desligamentos. A coluna Período não é anualizada."
           >
             <MatrizCalor
@@ -135,7 +138,14 @@ export function Turnover() {
               altoEhRuim
               tituloVazio="Sem headcount no mês"
               vazio="Sem colaboradores no período."
+              aoClicar={(iLinha, iColuna) => {
+                const local = d.porLocal[iLinha];
+                const m = local.meses[iColuna]; // a coluna Período não tem mês
+                if (!d.acesso.individual || !m || (m.turnover == null && !m.admissoes && !m.desligamentos)) return undefined;
+                return () => setCelula({ local: local.rotulo, mes: m.mes });
+              }}
             />
+            {celula && <ModalDetalheTurnover celula={celula} onClose={() => setCelula(null)} />}
           </Painel>
 
           <GradeDePaineis>
