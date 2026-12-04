@@ -1,4 +1,6 @@
-import { Aviso, GradeKpis, Kpi, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
+import { Aviso, GradeKpis, Kpi, LinkOrigem, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
+import { grupoAbre, ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
+import { TIPOS_FOLHA } from "../../components/rh/origem/folha";
 import { BarrasH, Colunas, GradeDePaineis, Ponte } from "../../components/rh/graficos";
 import { fmtInt, fmtMoeda, fmtMoedaCompacta } from "../../components/rh/formato";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
@@ -44,9 +46,13 @@ interface Folha extends RespostaBase {
   porCentroCusto: { rotulo: string; qtd: number; bruto: number | null; descontos: number | null }[];
 }
 
+/** Os degraus da ponte, na ordem em que o gráfico desenha. */
+const DEGRAUS_DA_PONTE = ["anterior", "entradas", "saidas", "permanece", "atual"];
+
 export function FolhaPagamento() {
   const { dados: d, carregando, erro } = useRh<Folha>("folha");
   const u = d?.ultimoFechamento;
+  const { pedido, abrir, porGrupo, fechar } = usePedidoDeOrigem();
 
   return (
     <PaginaRh
@@ -66,13 +72,14 @@ export function FolhaPagamento() {
                 valor={fmtMoeda(u.bruto)}
                 variacao={u.variacaoMesAnterior}
                 vsRotulo="vs mês anterior"
+                onClick={abrir({ indicador: "bruto" })}
                 sub={`${u.variacaoAnoAnterior == null ? "sem ano anterior" : `${u.variacaoAnoAnterior > 0 ? "+" : ""}${u.variacaoAnoAnterior}% vs ano anterior`}`}
                 ajuda="Proventos (tipo 1) + vantagens (tipo 2) do cálculo mensal da última competência fechada no período."
               />
-              <Kpi rotulo="Descontos" valor={fmtMoeda(u.descontos)} ajuda="Eventos de desconto (tipo 3): INSS, IRRF, adiantamentos, etc." />
-              <Kpi rotulo="Folha líquida" valor={fmtMoeda(u.liquido)} ajuda="Bruto menos descontos. Não inclui encargos patronais." />
-              <Kpi rotulo="Colaboradores na folha" valor={fmtInt(u.colaboradores)} sub="com provento na competência" />
-              <Kpi rotulo="Custo médio por colaborador" valor={fmtMoeda(u.custoMedio)} sub="bruto ÷ colaboradores" />
+              <Kpi rotulo="Descontos" valor={fmtMoeda(u.descontos)} onClick={abrir({ indicador: "descontos" })} ajuda="Eventos de desconto (tipo 3): INSS, IRRF, adiantamentos, etc." />
+              <Kpi rotulo="Folha líquida" valor={fmtMoeda(u.liquido)} onClick={abrir({ indicador: "liquido" })} ajuda="Bruto menos descontos. Não inclui encargos patronais." />
+              <Kpi rotulo="Colaboradores na folha" valor={fmtInt(u.colaboradores)} sub="com provento na competência" onClick={abrir({ indicador: "colaboradores" })} />
+              <Kpi rotulo="Custo médio por colaborador" valor={fmtMoeda(u.custoMedio)} sub="bruto ÷ colaboradores" onClick={abrir({ indicador: "custoMedio" })} />
             </GradeKpis>
           )}
 
@@ -90,6 +97,7 @@ export function FolhaPagamento() {
               ]}
               formato={fmtMoedaCompacta}
               formatoDireito={(v) => `${v.toFixed(0)}%`}
+              aoClicar={(i) => (d.evolucao[i].bruto == null ? undefined : abrir({ indicador: "mes", mes: d.evolucao[i].comp }))}
             />
           </Painel>
 
@@ -109,6 +117,7 @@ export function FolhaPagamento() {
                   ]}
                   fim={{ rotulo: d.ponte.para, valor: d.ponte.brutoAtual }}
                   formato={fmtMoedaCompacta}
+                  aoClicar={(i) => abrir({ indicador: "ponte", grupo: DEGRAUS_DA_PONTE[i] })}
                 />
               ) : d.ponte ? (
                 <p className="text-sm text-muted">
@@ -120,7 +129,7 @@ export function FolhaPagamento() {
               )}
             </Painel>
             <Painel titulo="Tipos de evento" descricao="Valor do período por natureza do evento.">
-              <BarrasH itens={d.porTipoDeEvento.map((t) => ({ rotulo: t.rotulo, valor: t.valor, texto: fmtMoedaCompacta(t.valor) }))} />
+              <BarrasH itens={d.porTipoDeEvento.map((t) => ({ rotulo: t.rotulo, valor: t.valor, texto: fmtMoedaCompacta(t.valor) }))} aoClicar={porGrupo("tipoEvento")} />
             </Painel>
           </GradeDePaineis>
 
@@ -129,7 +138,7 @@ export function FolhaPagamento() {
               <Tabela
                 chave="rh.folha.maiores-eventos"
                 colunas={[
-                  { nome: "evento", tipo: "texto", titulo: "Evento", render: (l) => l.evento },
+                  { nome: "evento", tipo: "texto", titulo: "Evento", render: (l) => <LinkOrigem onClick={abrir({ indicador: "evento", grupo: `${l.tipo}: ${l.evento}` })}>{l.evento}</LinkOrigem> },
                   { nome: "tipo", tipo: "texto", titulo: "Tipo", render: (l) => <span className="text-muted">{l.tipo}</span> },
                   { nome: "colaboradores", tipo: "inteiro", titulo: "Pessoas", render: (l) => fmtInt(l.colaboradores), alinhar: "dir" },
                   { nome: "valor", tipo: "decimal", titulo: "Valor", render: (l) => fmtMoeda(l.valor), alinhar: "dir", formatarResumo: (v) => fmtMoeda(v) },
@@ -141,7 +150,7 @@ export function FolhaPagamento() {
               <Tabela
                 chave="rh.folha.por-centro-custo"
                 colunas={[
-                  { nome: "rotulo", tipo: "texto", titulo: "Centro de custo", render: (l) => l.rotulo },
+                  { nome: "rotulo", tipo: "texto", titulo: "Centro de custo", render: (l) => (grupoAbre(l.rotulo) ? <LinkOrigem onClick={abrir({ indicador: "centroCusto", grupo: l.rotulo })}>{l.rotulo}</LinkOrigem> : l.rotulo) },
                   { nome: "qtd", tipo: "inteiro", titulo: "Pessoas", render: (l) => fmtInt(l.qtd), alinhar: "dir", formatarResumo: (v) => fmtInt(v) },
                   { nome: "bruto", tipo: "decimal", titulo: "Bruto", render: (l) => fmtMoeda(l.bruto), alinhar: "dir", formatarResumo: (v) => fmtMoeda(v) },
                   { nome: "medio", tipo: "decimal", titulo: "Médio", render: (l) => (l.bruto != null && l.qtd ? fmtMoeda(l.bruto / l.qtd) : "—"), valor: (l) => (l.bruto != null && l.qtd ? l.bruto / l.qtd : null), alinhar: "dir" },
@@ -153,13 +162,15 @@ export function FolhaPagamento() {
 
           <Painel titulo="Totais do período" descricao="Todos os tipos de cálculo, inclusive 13º, PLR e adiantamentos.">
             <GradeKpis colunas={5}>
-              <Kpi rotulo="Bruto" valor={fmtMoeda(d.totaisDoPeriodo.bruto)} />
-              <Kpi rotulo="Descontos" valor={fmtMoeda(d.totaisDoPeriodo.descontos)} />
-              <Kpi rotulo="Líquido" valor={fmtMoeda(d.totaisDoPeriodo.liquido)} />
-              <Kpi rotulo="13º e especiais" valor={fmtMoeda(d.totaisDoPeriodo.decimoTerceiroEEspeciais)} />
-              <Kpi rotulo="Bases e encargos informativos" valor={fmtMoeda(d.totaisDoPeriodo.outros)} sub="não são pagos ao colaborador" />
+              <Kpi rotulo="Bruto" valor={fmtMoeda(d.totaisDoPeriodo.bruto)} onClick={abrir({ indicador: "totalBruto" })} />
+              <Kpi rotulo="Descontos" valor={fmtMoeda(d.totaisDoPeriodo.descontos)} onClick={abrir({ indicador: "totalDescontos" })} />
+              <Kpi rotulo="Líquido" valor={fmtMoeda(d.totaisDoPeriodo.liquido)} onClick={abrir({ indicador: "totalLiquido" })} />
+              <Kpi rotulo="13º e especiais" valor={fmtMoeda(d.totaisDoPeriodo.decimoTerceiroEEspeciais)} onClick={abrir({ indicador: "decimo" })} />
+              <Kpi rotulo="Bases e encargos informativos" valor={fmtMoeda(d.totaisDoPeriodo.outros)} sub="não são pagos ao colaborador" onClick={abrir({ indicador: "outros" })} />
             </GradeKpis>
           </Painel>
+
+          {pedido && <ModalOrigemRh tela="folha" pedido={pedido} tipos={TIPOS_FOLHA} onClose={fechar} />}
         </>
       )}
     </PaginaRh>

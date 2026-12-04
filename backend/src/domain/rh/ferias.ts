@@ -1,5 +1,8 @@
 import { Prisma } from "@prisma/client";
-import { consulta, nomeVisivel, num, rotuloMes, suprimir } from "./comum";
+import {
+  arred, consulta, dataBr, exigirGrupo, nomeVisivel, num, numBr, PassoDaConta, PedidoDeDetalhe, PedidoInvalido, pessoasEm, respostaDeOrigem, rotuladorDeCentro,
+  rotuloMes, somaDe, suprimir,
+} from "./comum";
 import { condicoesColaborador, FiltroRh, somarMeses } from "./filtros";
 
 // Férias. Um período aquisitivo (R040PER) fica "aberto" (SitPer 0) até ser quitado. O colaborador só
@@ -14,14 +17,22 @@ import { condicoesColaborador, FiltroRh, somarMeses } from "./filtros";
 // Estimativa do passivo (só papel rh): cada dia vencido custa o salário diário + 1/3, a mais, porque
 // a dobra paga o período de novo. É uma ordem de grandeza para priorização, não provisão contábil.
 
-export async function ferias(f: FiltroRh, individual: boolean) {
-  const cond = condicoesColaborador(f);
-  const ate = f.ate;
+const FAIXAS = [
+  { chave: "vencida", rotulo: "Vencidas (risco de dobra)" },
+  { chave: "vence60", rotulo: "A vencer em até 60 dias" },
+  { chave: "vence120", rotulo: "A vencer em 61 a 120 dias" },
+  { chave: "noPrazo", rotulo: "No prazo" },
+  { chave: "aquisicao", rotulo: "Em aquisição" },
+];
 
-  const periodos = await consulta<{
-    numemp: number; tipcol: number; numcad: number; nome: string; ccu: string | null; iniper: Date; fimper: Date; limcon: Date;
-    saldo: number; valsal: number | null; classe: string;
-  }>(Prisma.sql`
+interface Periodo {
+  numemp: number; tipcol: number; numcad: number; nome: string; ccu: string | null; iniper: Date; fimper: Date; limcon: Date;
+  saldo: number; valsal: number | null; classe: string;
+}
+
+/** Períodos aquisitivos em aberto, com saldo, de quem está ativo, classificados na data `ate`. */
+function periodosEmAberto(cond: Prisma.Sql, ate: string): Promise<Periodo[]> {
+  return consulta<Periodo>(Prisma.sql`
     SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, c.codccu AS ccu, p.iniper, p.fimper, p.limcon,
            p.qtdsld::float8 AS saldo, c.valsal::float8 AS valsal,
            CASE WHEN p.fimper > ${ate}::date THEN 'aquisicao'
@@ -31,29 +42,32 @@ export async function ferias(f: FiltroRh, individual: boolean) {
                 ELSE 'noPrazo' END AS classe
     FROM hcm_periodos_ferias p
     JOIN hcm_colaboradores c ON c.numemp = p.numemp AND c.tipcol = p.tipcol AND c.numcad = p.numcad
-    WHERE ${cond} AND c.sitafa <> 7 AND c.datadm <= ${ate}::date AND p.removido_em_senior IS NULL AND p.sitper = 0 AND p.qtdsld > 0 AND p.iniper <= ${ate}::date`);
+    WHERE ${cond} AND c.sitafa <> 7 AND c.datadm <= ${ate}::date AND p.removido_em_senior IS NULL AND p.sitper = 0 AND p.qtdsld > 0 AND p.iniper <= ${ate}::date
+    ORDER BY p.limcon, c.nomfun`);
+}
+
+/** Estimativa do que a dobra paga a mais: dias vencidos × salário diário × 4/3. */
+const custoDaDobra = (p: { valsal: number | null; saldo: number }) => ((p.valsal ?? 0) / 30) * p.saldo * (1 + 1 / 3);
+
+export async function ferias(f: FiltroRh, individual: boolean) {
+  const cond = condicoesColaborador(f);
+  const ate = f.ate;
+
+  const periodos = await periodosEmAberto(cond, ate);
 
   const soma = (classe: string) => periodos.filter((p) => p.classe === classe);
   const pessoas = (lista: typeof periodos) => new Set(lista.map((p) => `${p.numemp}|${p.tipcol}|${p.numcad}`)).size;
   const dias = (lista: typeof periodos) => Math.round(lista.reduce((s, p) => s + p.saldo, 0) * 10) / 10;
   const vencidas = soma("vencida");
-  const passivo = vencidas.reduce((s, p) => s + ((p.valsal ?? 0) / 30) * p.saldo * (1 + 1 / 3), 0);
+  const passivo = vencidas.reduce((s, p) => s + custoDaDobra(p), 0);
 
-  const faixas = [
-    { chave: "vencida", rotulo: "Vencidas (risco de dobra)" },
-    { chave: "vence60", rotulo: "A vencer em até 60 dias" },
-    { chave: "vence120", rotulo: "A vencer em 61 a 120 dias" },
-    { chave: "noPrazo", rotulo: "No prazo" },
-    { chave: "aquisicao", rotulo: "Em aquisição" },
-  ].map((fx) => ({ rotulo: fx.rotulo, colaboradores: pessoas(soma(fx.chave)), periodos: soma(fx.chave).length, dias: dias(soma(fx.chave)) }));
+  const faixas = FAIXAS.map((fx) => ({ rotulo: fx.rotulo, colaboradores: pessoas(soma(fx.chave)), periodos: soma(fx.chave).length, dias: dias(soma(fx.chave)) }));
 
-  const ccuNomes = new Map(
-    (await consulta<{ codccu: string; nomccu: string }>(Prisma.sql`SELECT codccu, btrim(nomccu) AS nomccu FROM hcm_centros_custo`)).map((c) => [c.codccu, c.nomccu])
-  );
+  const centro = await rotuladorDeCentro();
   const porCcu = new Map<string, Set<string>>();
   const diasCcu = new Map<string, number>();
   for (const p of vencidas) {
-    const rot = (p.ccu && ccuNomes.get(p.ccu)) || p.ccu?.trim() || "Sem centro de custo";
+    const rot = centro(p.ccu);
     if (!porCcu.has(rot)) porCcu.set(rot, new Set());
     porCcu.get(rot)!.add(`${p.numemp}|${p.tipcol}|${p.numcad}`);
     diasCcu.set(rot, (diasCcu.get(rot) ?? 0) + p.saldo);
@@ -89,7 +103,7 @@ export async function ferias(f: FiltroRh, individual: boolean) {
           a.periodos += 1;
           a.dias += p.saldo;
           if (p.limcon < a.maisAntigoLimite) a.maisAntigoLimite = p.limcon;
-          a.salario += ((p.valsal ?? 0) / 30) * p.saldo * (1 + 1 / 3);
+          a.salario += custoDaDobra(p);
           porPessoa.set(chave, a);
         }
         return [...porPessoa.values()].sort((a, b) => b.dias - a.dias).slice(0, 20).map((a) => ({
@@ -126,4 +140,127 @@ export async function ferias(f: FiltroRh, individual: boolean) {
       escopo: "Por padrão só empregados (CLT): terceiros e parceiros não têm férias controladas por período aquisitivo.",
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detalhe de origem dos indicadores: GET /rh/ferias/detalhe?indicador=...&grupo=...
+// ---------------------------------------------------------------------------------------------
+
+export const INDICADORES_FERIAS = ["vencidas", "vence60", "vence120", "saldoTotal", "passivo", "faixa", "centroCusto", "programacao", "gozando"] as const;
+
+interface PeriodoDeOrigem {
+  numemp: number; tipcol: number; numcad: number; nome: string | null; inicio: string; fim: string; limite: string; saldo: number; situacao: string;
+  classe: string; passivo: number | null; centroCusto: string;
+}
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+interface FeriasProgramadas { numemp: number; tipcol: number; numcad: number; nome: string | null; mes: string; inicio: string; dias: number; abono: number; centroCusto: string }
+
+/** Férias programadas que começam nos 6 meses a partir de `ate` (a programação) ou que estão em curso nessa data. */
+async function feriasProgramadas(f: FiltroRh, quais: "proximas" | "emCurso"): Promise<FeriasProgramadas[]> {
+  const centro = await rotuladorDeCentro();
+  const quando =
+    quais === "proximas"
+      ? Prisma.sql`fe.inifer BETWEEN ${f.ate}::date AND (${somarMeses(f.ate, 6)}::date)`
+      : Prisma.sql`fe.inifer <= ${f.ate}::date AND fe.inifer + (fe.diafer + fe.diaabo)::int > ${f.ate}::date`;
+  const linhas = await consulta<{ numemp: number; tipcol: number; numcad: number; nome: string | null; ccu: string | null; inicio: string; dias: number; abono: number }>(Prisma.sql`
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, c.codccu AS ccu, fe.inifer::text AS inicio,
+           COALESCE(fe.diafer, 0)::float8 AS dias, COALESCE(fe.diaabo, 0)::float8 AS abono
+    FROM hcm_programacao_ferias fe
+    JOIN hcm_colaboradores c ON c.numemp = fe.numemp AND c.tipcol = fe.tipcol AND c.numcad = fe.numcad
+    WHERE ${condicoesColaborador(f)} AND c.sitafa <> 7 AND fe.removido_em_senior IS NULL AND ${quando}
+    ORDER BY fe.inifer, c.nomfun`);
+  return linhas.map((l) => ({ numemp: l.numemp, tipcol: l.tipcol, numcad: l.numcad, nome: l.nome, mes: l.inicio.slice(0, 7), inicio: l.inicio, dias: l.dias, abono: l.abono, centroCusto: centro(l.ccu) }));
+}
+
+export async function detalheFerias(f: FiltroRh, p: PedidoDeDetalhe, individual: boolean) {
+  const em = `em ${dataBr(f.ate)}`;
+  const umaCasa = (v: number) => Math.round(v * 10) / 10;
+
+  if (p.indicador === "programacao" || p.indicador === "gozando") {
+    const proximas = p.indicador === "programacao";
+    const todas = await feriasProgramadas(f, proximas ? "proximas" : "emCurso");
+    const g = proximas ? exigirGrupo(p) : null;
+    const linhas = g ? todas.filter((l) => rotuloMes(l.mes) === g) : todas;
+    const valor = pessoasEm(linhas);
+    return respostaDeOrigem<FeriasProgramadas>(
+      {
+        tipoLinha: "programacao", formato: "int", titulo: g ? `Férias programadas para ${g}` : "Gozando férias", subtitulo: g ? `a partir de ${dataBr(f.ate)}` : em, valor,
+        conta: [
+          { rotulo: "Pessoas", conta: `${valor}` },
+          { rotulo: "Dias de gozo", conta: `${numBr(umaCasa(somaDe(linhas, (l) => l.dias)))}` },
+        ],
+        nota: g ? "Programação de férias do Senior, pelo mês de início." : "Início até a data de referência, com o gozo (mais o abono) ainda não terminado.",
+        linhas,
+      },
+      individual, "centroCusto", ["dias"]
+    );
+  }
+
+  const centro = await rotuladorDeCentro();
+  const linha = (x: Periodo): PeriodoDeOrigem => ({
+    numemp: x.numemp, tipcol: x.tipcol, numcad: x.numcad, nome: x.nome, inicio: iso(x.iniper), fim: iso(x.fimper), limite: iso(x.limcon), saldo: x.saldo,
+    situacao: FAIXAS.find((fx) => fx.chave === x.classe)!.rotulo, classe: x.classe,
+    passivo: individual && x.classe === "vencida" ? arred(custoDaDobra(x)) : null, centroCusto: centro(x.ccu),
+  });
+  const abertos = await periodosEmAberto(condicoesColaborador(f), f.ate);
+  const NOTA = "Períodos aquisitivos em aberto (R040PER, situação 0) com saldo de dias, de quem está ativo.";
+  const devolver = (titulo: string, linhas: PeriodoDeOrigem[], valor: number | null, formato: "int" | "dias" | "moeda", conta: PassoDaConta[], nota = NOTA) =>
+    respostaDeOrigem<PeriodoDeOrigem>({ tipoLinha: "periodos", formato, titulo, subtitulo: em, valor, conta, nota, linhas }, individual, "centroCusto", ["saldo"]);
+  const doClasse = (...classes: string[]) => abertos.filter((x) => classes.includes(x.classe)).map(linha);
+  const dias = (linhas: PeriodoDeOrigem[]) => umaCasa(somaDe(linhas, (l) => l.saldo));
+  const resumo = (linhas: PeriodoDeOrigem[]): PassoDaConta[] => [
+    { rotulo: "Pessoas", conta: `${pessoasEm(linhas)}` },
+    { rotulo: "Períodos", conta: `${linhas.length}` },
+    { rotulo: "Dias de saldo", conta: `${numBr(dias(linhas))}` },
+  ];
+
+  switch (p.indicador) {
+    case "vencidas": { const l = doClasse("vencida"); return devolver("Com férias vencidas", l, pessoasEm(l), "int", resumo(l)); }
+    case "vence60": { const l = doClasse("vence60"); return devolver("Vencem em até 60 dias", l, pessoasEm(l), "int", resumo(l)); }
+    case "vence120": {
+      const a = doClasse("vence60");
+      const b = doClasse("vence120");
+      const valor = pessoasEm(a) + pessoasEm(b);
+      return devolver("Vencem em até 120 dias", [...a, ...b], valor, "int", [
+        { rotulo: "Até 60 dias", conta: `${pessoasEm(a)} pessoas` },
+        { rotulo: "De 61 a 120 dias", conta: `${pessoasEm(b)} pessoas` },
+        { rotulo: "Cartão", conta: `${pessoasEm(a)} + ${pessoasEm(b)} = ${valor}` },
+      ], `${NOTA} Quem tem um período em cada faixa conta nas duas.`);
+    }
+    case "saldoTotal": {
+      // A conta do cartão: períodos já completos (fim até a data), com saldo, de quem está ativo.
+      const completos = await consulta<Periodo>(Prisma.sql`
+        SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, c.codccu AS ccu, p.iniper, p.fimper, p.limcon, p.qtdsld::float8 AS saldo, c.valsal::float8 AS valsal,
+               CASE WHEN p.limcon < ${f.ate}::date THEN 'vencida' WHEN p.limcon <= ${f.ate}::date + 60 THEN 'vence60'
+                    WHEN p.limcon <= ${f.ate}::date + 120 THEN 'vence120' ELSE 'noPrazo' END AS classe
+        FROM hcm_periodos_ferias p
+        JOIN hcm_colaboradores c ON c.numemp = p.numemp AND c.tipcol = p.tipcol AND c.numcad = p.numcad
+        WHERE ${condicoesColaborador(f)} AND c.sitafa <> 7 AND p.removido_em_senior IS NULL AND p.sitper = 0 AND p.qtdsld > 0 AND p.fimper <= ${f.ate}::date
+        ORDER BY p.limcon, c.nomfun`);
+      const l = completos.map(linha);
+      return devolver("Saldo total de dias", l, dias(l), "dias", resumo(l), "Só períodos aquisitivos já completos (fim até a data de referência), com saldo.");
+    }
+    case "passivo": {
+      if (!individual) throw new PedidoInvalido("Indicador disponível só para o papel RH");
+      const l = doClasse("vencida");
+      const valor = Math.round(somaDe(abertos.filter((x) => x.classe === "vencida"), custoDaDobra));
+      return devolver("Passivo estimado da dobra", l, valor, "moeda", [
+        { rotulo: "Dias vencidos", conta: `${numBr(dias(l))} dias em ${l.length} períodos` },
+        { rotulo: "Passivo", conta: `Σ salário ÷ 30 × dias × 4/3 = ${numBr(valor)} (sem centavos)` },
+      ], "Salário atual do cadastro. Estimativa para priorizar; não é provisão contábil.");
+    }
+    case "faixa": {
+      const g = exigirGrupo(p);
+      const fx = FAIXAS.find((x) => x.rotulo === g);
+      const l = fx ? doClasse(fx.chave) : [];
+      return devolver(g, l, dias(l), "dias", resumo(l));
+    }
+    default: {
+      const g = exigirGrupo(p);
+      const l = doClasse("vencida").filter((x) => x.centroCusto === g);
+      return devolver(`Férias vencidas: ${g}`, l, dias(l), "dias", resumo(l));
+    }
+  }
 }

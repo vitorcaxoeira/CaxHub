@@ -1,31 +1,16 @@
 import { Prisma } from "@prisma/client";
-import { ativoEm, consulta, fimDoMes, Grupo, inicioDoMes, mesesDoPeriodo, nomeVisivel, num, rotuloMes, suprimir } from "./comum";
+import {
+  ativoEm, consulta, dataBr, fimDoMes, Grupo, inicioDoMes, mesesDoPeriodo, nomeVisivel, num, numBr, OrigemDoIndicador, PedidoDeDetalhe, PedidoInvalido,
+  respostaDeOrigem, rotuloMes, suprimir,
+} from "./comum";
 import { condicoesColaborador, FiltroRh } from "./filtros";
 import { ESTADO_CIVIL, GRAU_INSTRUCAO, SEXO, TIPO_COLABORADOR } from "./dominios";
+import { JOIN_POSTO, joinCargo, joinCcu, ROTULO_POSTO, rotuloCargo, rotuloCcu } from "./recortes";
 
 // Quadro de Pessoal: quem trabalha aqui na data final do período (`ate`), com o recorte de cadastro
 // do filtro. Headcount = admitido até a data e, se desligado, desligado depois dela; afastado conta.
 
 const DEMAIS_ROTULO = "Não informado";
-
-function rotular(linhas: { chave: string | number | null; qtd: number }[], mapa?: Record<string | number, string>): Grupo[] {
-  return linhas.map((l) => ({ rotulo: l.chave == null ? DEMAIS_ROTULO : (mapa?.[l.chave] ?? String(l.chave)), qtd: l.qtd }));
-}
-
-async function distribuicao(
-  f: FiltroRh,
-  expressao: string,
-  opcoes: { join?: string; ordem?: string; limite?: number } = {}
-): Promise<{ chave: string | number | null; qtd: number }[]> {
-  const cond = condicoesColaborador(f);
-  return consulta(Prisma.sql`
-    SELECT ${Prisma.raw(expressao)} AS chave, count(*)::int AS qtd
-    FROM hcm_colaboradores c ${Prisma.raw(opcoes.join ?? "")}
-    WHERE ${cond} AND ${ativoEm("c", f.ate)}
-    GROUP BY 1
-    ORDER BY ${Prisma.raw(opcoes.ordem ?? "2 DESC, 1")}
-    ${Prisma.raw(opcoes.limite ? `LIMIT ${Number(opcoes.limite)}` : "")}`);
-}
 
 const FAIXA_ETARIA = (ate: string) => `CASE
   WHEN c.datnas IS NULL THEN NULL
@@ -43,20 +28,74 @@ const FAIXA_TEMPO_CASA = (ate: string) => `CASE
   WHEN age('${ate}'::date, c.datadm) < interval '10 years' THEN '4 5 a 10 anos'
   ELSE '5 10 anos ou mais' END`;
 
-function semPrefixoDeOrdem(linhas: { chave: string | number | null; qtd: number }[]) {
-  return linhas.map((l) => ({ ...l, chave: typeof l.chave === "string" ? l.chave.replace(/^\d /, "") : l.chave }));
+/** Um recorte do quadro: a expressão SQL do grupo, o join que ela pede e como o valor vira rótulo. A tela e o detalhe usam a mesma
+ * definição, então o rótulo clicado é sempre o mesmo que o detalhe encontra. */
+interface Dimensao {
+  titulo: string;
+  expr: (ate: string) => string;
+  join?: string;
+  ordem?: string;
+  limite?: number;
+  mapa?: Record<string | number, string>;
+  /** Faixas com prefixo de ordem ("1 Menos de 1 ano"): o prefixo sai do rótulo. */
+  prefixo?: boolean;
+}
+
+const J_SITUACAO = "LEFT JOIN hcm_situacoes s ON s.codsit = c.sitafa";
+const J_LOCAL = "LEFT JOIN hcm_locais lo ON lo.taborg = c.taborg AND lo.numloc = c.numloc";
+
+export const DIMENSOES_QUADRO = {
+  porTipo: { titulo: "Tipo de colaborador", expr: () => "c.tipcol", mapa: TIPO_COLABORADOR },
+  porSexo: { titulo: "Gênero", expr: () => "c.tipsex", mapa: SEXO },
+  porEstadoCivil: { titulo: "Estado civil", expr: () => "c.estciv", mapa: ESTADO_CIVIL },
+  porEscolaridade: { titulo: "Escolaridade", expr: () => "c.grains", ordem: "1", mapa: GRAU_INSTRUCAO },
+  porSituacao: { titulo: "Situação hoje", expr: () => "COALESCE(s.dessit, c.sitafa::text)", join: J_SITUACAO },
+  porFaixaEtaria: { titulo: "Faixa etária", expr: FAIXA_ETARIA, ordem: "1", prefixo: true },
+  porTempoDeCasa: { titulo: "Tempo de casa", expr: FAIXA_TEMPO_CASA, ordem: "1", prefixo: true },
+  porCentroCusto: { titulo: "Centro de custo", expr: () => rotuloCcu(), join: joinCcu(), limite: 30 },
+  porCargo: { titulo: "Cargo", expr: () => rotuloCargo(), join: joinCargo(), limite: 30 },
+  porLocal: { titulo: "Local de trabalho", expr: () => "COALESCE(NULLIF(btrim(lo.nomloc), ''), c.numloc::text)", join: J_LOCAL, limite: 30 },
+  porPosto: { titulo: "Posto de trabalho", expr: () => ROTULO_POSTO, join: JOIN_POSTO, limite: 30 },
+} satisfies Record<string, Dimensao>;
+
+type ChaveDimensao = keyof typeof DIMENSOES_QUADRO;
+const CHAVES_DIMENSAO = Object.keys(DIMENSOES_QUADRO) as ChaveDimensao[];
+
+function rotuloDoGrupo(d: Dimensao, chave: string | number | null): string {
+  if (chave == null) return DEMAIS_ROTULO;
+  if (d.prefixo && typeof chave === "string") return chave.replace(/^\d /, "");
+  return d.mapa?.[chave] ?? String(chave);
+}
+
+async function distribuicao(f: FiltroRh, d: Dimensao): Promise<Grupo[]> {
+  const cond = condicoesColaborador(f);
+  const linhas = await consulta<{ chave: string | number | null; qtd: number }>(Prisma.sql`
+    SELECT ${Prisma.raw(d.expr(f.ate))} AS chave, count(*)::int AS qtd
+    FROM hcm_colaboradores c ${Prisma.raw(d.join ?? "")}
+    WHERE ${cond} AND ${ativoEm("c", f.ate)}
+    GROUP BY 1
+    ORDER BY ${Prisma.raw(d.ordem ?? "2 DESC, 1")}
+    ${Prisma.raw(d.limite ? `LIMIT ${Number(d.limite)}` : "")}`);
+  return linhas.map((l) => ({ rotulo: rotuloDoGrupo(d, l.chave), qtd: l.qtd }));
+}
+
+/** Os números dos cartões de cima, sobre os ativos em `ate`. O detalhe usa a mesma conta. */
+async function kpisDoQuadro(f: FiltroRh) {
+  const cond = condicoesColaborador(f);
+  const [kpi] = await consulta<{ ativos: number; afastados: number; tempo_medio: number | null; idade_media: number | null }>(Prisma.sql`
+    SELECT count(*)::int AS ativos,
+           count(*) FILTER (WHERE c.sitafa NOT IN (1, 7))::int AS afastados,
+           round(avg((${f.ate}::date - c.datadm) / 365.25)::numeric, 1)::float8 AS tempo_medio,
+           round(avg(extract(year FROM age(${f.ate}::date, c.datnas)))::numeric, 1)::float8 AS idade_media
+    FROM hcm_colaboradores c WHERE ${cond} AND ${ativoEm("c", f.ate)}`);
+  return kpi;
 }
 
 export async function quadro(f: FiltroRh, individual: boolean) {
   const cond = condicoesColaborador(f);
   const ativos = Prisma.sql`FROM hcm_colaboradores c WHERE ${cond} AND ${ativoEm("c", f.ate)}`;
 
-  const [kpi] = await consulta<{ ativos: number; afastados: number; tempo_medio: number | null; idade_media: number | null }>(Prisma.sql`
-    SELECT count(*)::int AS ativos,
-           count(*) FILTER (WHERE c.sitafa NOT IN (1, 7))::int AS afastados,
-           round(avg((${f.ate}::date - c.datadm) / 365.25)::numeric, 1)::float8 AS tempo_medio,
-           round(avg(extract(year FROM age(${f.ate}::date, c.datnas)))::numeric, 1)::float8 AS idade_media
-    ${ativos}`);
+  const kpi = await kpisDoQuadro(f);
 
   const [mov] = await consulta<{ admitidos: number; desligados: number }>(Prisma.sql`
     SELECT count(*) FILTER (WHERE c.datadm BETWEEN ${f.de}::date AND ${f.ate}::date)::int AS admitidos,
@@ -72,34 +111,8 @@ export async function quadro(f: FiltroRh, individual: boolean) {
   const [maisAntigo] = await consulta<{ nome: string; datadm: Date }>(Prisma.sql`
     SELECT c.nomfun AS nome, c.datadm ${ativos} ORDER BY c.datadm ASC, c.numcad LIMIT 1`);
 
-  const [porTipo, porSexo, porEstadoCivil, porEscolaridade, porSituacao, porFaixa, porTempo] = await Promise.all([
-    distribuicao(f, "c.tipcol"),
-    distribuicao(f, "c.tipsex"),
-    distribuicao(f, "c.estciv"),
-    distribuicao(f, "c.grains", { ordem: "1" }),
-    distribuicao(f, "COALESCE(s.dessit, c.sitafa::text)", { join: "LEFT JOIN hcm_situacoes s ON s.codsit = c.sitafa" }),
-    distribuicao(f, FAIXA_ETARIA(f.ate), { ordem: "1" }),
-    distribuicao(f, FAIXA_TEMPO_CASA(f.ate), { ordem: "1" }),
-  ]);
-
-  const [porCentroCusto, porCargo, porLocal, porPosto] = await Promise.all([
-    distribuicao(f, "COALESCE(NULLIF(btrim(cc.nomccu), ''), NULLIF(btrim(c.codccu), ''), 'Sem centro de custo')", {
-      join: "LEFT JOIN hcm_centros_custo cc ON cc.numemp = c.numemp AND cc.codccu = c.codccu",
-      limite: 30,
-    }),
-    distribuicao(f, "COALESCE(NULLIF(btrim(ca.titred), ''), NULLIF(btrim(c.codcar), ''), 'Sem cargo')", {
-      join: "LEFT JOIN hcm_cargos ca ON ca.estcar = c.estcar AND ca.codcar = c.codcar",
-      limite: 30,
-    }),
-    distribuicao(f, "COALESCE(NULLIF(btrim(lo.nomloc), ''), c.numloc::text)", {
-      join: "LEFT JOIN hcm_locais lo ON lo.taborg = c.taborg AND lo.numloc = c.numloc",
-      limite: 30,
-    }),
-    distribuicao(f, "COALESCE(NULLIF(btrim(po.desred), ''), NULLIF(btrim(c.postra), ''), 'Sem posto')", {
-      join: "LEFT JOIN hcm_postos po ON po.estpos = c.estpos AND po.postra = c.postra",
-      limite: 30,
-    }),
-  ]);
+  const grupos = await Promise.all(CHAVES_DIMENSAO.map((k) => distribuicao(f, DIMENSOES_QUADRO[k])));
+  const porDimensao = Object.fromEntries(CHAVES_DIMENSAO.map((k, i) => [k, suprimir(grupos[i], individual)])) as Record<ChaveDimensao, Grupo[]>;
 
   const evolucao = await consulta<{ mes: string; headcount: number; admissoes: number; desligamentos: number }>(Prisma.sql`
     SELECT to_char(ms.mes, 'YYYY-MM') AS mes,
@@ -122,9 +135,6 @@ export async function quadro(f: FiltroRh, individual: boolean) {
       AND extract(year FROM c.datadm) < extract(year FROM ${f.ate}::date)
     ORDER BY extract(day FROM c.datadm), c.nomfun`);
 
-  const comRotulos = (linhas: { chave: string | number | null; qtd: number }[], mapa?: Record<string | number, string>) =>
-    suprimir(rotular(linhas, mapa), individual);
-
   return {
     referencia: f.ate,
     kpis: {
@@ -143,20 +153,214 @@ export async function quadro(f: FiltroRh, individual: boolean) {
           maisAntigo: maisAntigo ? { nome: nomeVisivel(maisAntigo.nome, individual), admissao: maisAntigo.datadm } : null,
         }
       : null,
-    porTipo: comRotulos(porTipo, TIPO_COLABORADOR),
-    porSexo: comRotulos(porSexo, SEXO),
-    porEstadoCivil: comRotulos(porEstadoCivil, ESTADO_CIVIL),
-    porEscolaridade: comRotulos(porEscolaridade, GRAU_INSTRUCAO),
-    porSituacao: comRotulos(porSituacao),
-    porFaixaEtaria: comRotulos(semPrefixoDeOrdem(porFaixa)),
-    porTempoDeCasa: comRotulos(semPrefixoDeOrdem(porTempo)),
-    porCentroCusto: comRotulos(porCentroCusto),
-    porCargo: comRotulos(porCargo),
-    porLocal: comRotulos(porLocal),
-    porPosto: comRotulos(porPosto),
+    ...porDimensao,
     evolucao: evolucao.map((e) => ({ mes: e.mes, rotulo: rotuloMes(e.mes), headcount: num(e.headcount), admissoes: e.admissoes, desligamentos: e.desligamentos })),
     aniversariosDeEmpresa: individual
       ? aniversarios.map((a) => ({ nome: a.nome, anos: a.anos, admissao: a.datadm }))
       : { quantidade: aniversarios.length },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detalhe de origem: GET /rh/quadro/detalhe?indicador=...&grupo=...&mes=...
+// ---------------------------------------------------------------------------------------------
+
+export const INDICADORES_QUADRO = ["headcount", "admitidos", "desligados", "afastados", "tempoMedio", "idadeMedia", "mes", ...CHAVES_DIMENSAO] as const;
+
+export interface ColaboradorDeOrigem {
+  numemp: number;
+  tipcol: number;
+  numcad: number;
+  nome: string | null;
+  tipo: string;
+  situacao: string;
+  admissao: string | null;
+  desligamento: string | null;
+  genero: string;
+  idade: number | null;
+  tempoCasa: number;
+  escolaridade: string;
+  centroCusto: string;
+  cargo: string;
+  local: string;
+  posto: string;
+  /** Só no detalhe de um mês da evolução. */
+  noFim?: boolean;
+  admitido?: boolean;
+  desligado?: boolean;
+}
+
+interface LinhaBruta {
+  numemp: number;
+  tipcol: number;
+  numcad: number;
+  nome: string | null;
+  admissao: string | null;
+  desligamento: string | null;
+  ativo: boolean;
+  afastado: boolean;
+  admitido_periodo: boolean;
+  desligado_periodo: boolean;
+  idade: number | null;
+  tempo_casa: number;
+  no_fim: boolean | null;
+  admitido_mes: boolean | null;
+  desligado_mes: boolean | null;
+  [chave: `d_${string}`]: string | number | null;
+}
+
+export async function detalheQuadro(f: FiltroRh, p: PedidoDeDetalhe, individual: boolean) {
+  const cond = condicoesColaborador(f);
+  const mes = p.indicador === "mes" ? p.mes : undefined;
+  if (p.indicador === "mes" && !mes) throw new PedidoInvalido("Informe um mês do período (AAAA-MM)");
+  const dimensao = (CHAVES_DIMENSAO as string[]).includes(p.indicador) ? DIMENSOES_QUADRO[p.indicador as ChaveDimensao] : undefined;
+  if (dimensao && !p.grupo) throw new PedidoInvalido("Informe o grupo");
+
+  // As mesmas datas do gráfico de evolução: o mês abre no início do período e fecha na data final.
+  const inicioMes = mes ? inicioDoMes(`'${mes}-01'`, f) : Prisma.sql`NULL::date`;
+  const fimMes = mes ? fimDoMes(`'${mes}-01'`, f) : Prisma.sql`NULL::date`;
+  const colunasDim = CHAVES_DIMENSAO.map((k) => `${DIMENSOES_QUADRO[k].expr(f.ate)} AS "d_${k}"`).join(",\n      ");
+  const joins = [...new Set(CHAVES_DIMENSAO.map((k) => (DIMENSOES_QUADRO[k] as Dimensao).join).filter(Boolean))].join("\n    ");
+
+  const brutas = await consulta<LinhaBruta>(Prisma.sql`
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, c.datadm::text AS admissao,
+      CASE WHEN c.sitafa = 7 THEN c.datafa::text END AS desligamento,
+      ${ativoEm("c", f.ate)} AS ativo,
+      (c.sitafa NOT IN (1, 7)) AS afastado,
+      (c.datadm BETWEEN ${f.de}::date AND ${f.ate}::date) AS admitido_periodo,
+      (c.sitafa = 7 AND c.datafa BETWEEN ${f.de}::date AND ${f.ate}::date) AS desligado_periodo,
+      extract(year FROM age(${f.ate}::date, c.datnas))::int AS idade,
+      ((${f.ate}::date - c.datadm) / 365.25)::float8 AS tempo_casa,
+      (c.datadm <= ${fimMes} AND (c.sitafa <> 7 OR c.datafa > ${fimMes})) AS no_fim,
+      (c.datadm BETWEEN ${inicioMes} AND ${fimMes}) AS admitido_mes,
+      (c.sitafa = 7 AND c.datafa BETWEEN ${inicioMes} AND ${fimMes}) AS desligado_mes,
+      ${Prisma.raw(colunasDim)}
+    FROM hcm_colaboradores c
+    ${Prisma.raw(joins)}
+    WHERE ${cond}
+    ORDER BY c.nomfun, c.numcad`);
+
+  const rotulo = (b: LinhaBruta, k: ChaveDimensao) => rotuloDoGrupo(DIMENSOES_QUADRO[k], b[`d_${k}`]);
+  const paraLinha = (b: LinhaBruta): ColaboradorDeOrigem => ({
+    numemp: b.numemp,
+    tipcol: b.tipcol,
+    numcad: b.numcad,
+    nome: b.nome,
+    tipo: rotulo(b, "porTipo"),
+    situacao: rotulo(b, "porSituacao"),
+    admissao: b.admissao,
+    desligamento: b.desligamento,
+    genero: rotulo(b, "porSexo"),
+    idade: b.idade,
+    tempoCasa: Math.round(b.tempo_casa * 100) / 100,
+    escolaridade: rotulo(b, "porEscolaridade"),
+    centroCusto: rotulo(b, "porCentroCusto"),
+    cargo: rotulo(b, "porCargo"),
+    local: rotulo(b, "porLocal"),
+    posto: rotulo(b, "porPosto"),
+    ...(mes ? { noFim: !!b.no_fim, admitido: !!b.admitido_mes, desligado: !!b.desligado_mes } : {}),
+  });
+
+  const ate = dataBr(f.ate);
+  const periodo = `${dataBr(f.de)} a ${ate}`;
+  const ativos = brutas.filter((b) => b.ativo);
+  let o: Omit<OrigemDoIndicador<ColaboradorDeOrigem>, "tipoLinha" | "formato">;
+
+  switch (p.indicador) {
+    case "headcount":
+      o = {
+        titulo: "Headcount",
+        subtitulo: `ativos em ${ate}`,
+        valor: ativos.length,
+        conta: [{ rotulo: "Headcount", conta: `admitidos até ${ate} e não desligados até essa data = ${ativos.length}` }],
+        nota: "Afastado (férias, licença, auxílio) conta como ativo. Recortes de cadastro usam o cadastro atual.",
+        linhas: ativos.map(paraLinha),
+      };
+      break;
+    case "admitidos": {
+      const l = brutas.filter((b) => b.admitido_periodo);
+      o = { titulo: "Admitidos no período", subtitulo: periodo, valor: l.length, conta: [{ rotulo: "Admitidos", conta: `data de admissão entre ${periodo} = ${l.length}` }], nota: "Pela data de admissão do cadastro.", linhas: l.map(paraLinha) };
+      break;
+    }
+    case "desligados": {
+      const l = brutas.filter((b) => b.desligado_periodo);
+      o = {
+        titulo: "Desligados no período",
+        subtitulo: periodo,
+        valor: l.length,
+        conta: [{ rotulo: "Desligados", conta: `situação Demitido com data entre ${periodo} = ${l.length}` }],
+        nota: "Pela data de afastamento da situação Demitido.",
+        linhas: l.map(paraLinha),
+      };
+      break;
+    }
+    case "afastados": {
+      const l = ativos.filter((b) => b.afastado);
+      o = {
+        titulo: "Afastados hoje",
+        subtitulo: `ativos em ${ate}`,
+        valor: l.length,
+        conta: [{ rotulo: "Afastados", conta: `ativos em ${ate} com situação diferente de Trabalhando e de Demitido = ${l.length}` }],
+        nota: "Férias, licenças e auxílios. A situação é a atual do cadastro.",
+        linhas: l.map(paraLinha),
+      };
+      break;
+    }
+    case "tempoMedio":
+    case "idadeMedia": {
+      const k = await kpisDoQuadro(f);
+      const tempo = p.indicador === "tempoMedio";
+      const base = tempo ? ativos : ativos.filter((b) => b.idade != null);
+      const soma = base.reduce((s, b) => s + (tempo ? b.tempo_casa : num(b.idade)), 0);
+      const valor = tempo ? k.tempo_medio : k.idade_media;
+      o = {
+        titulo: tempo ? "Tempo médio de casa" : "Idade média",
+        subtitulo: `ativos em ${ate}`,
+        valor,
+        conta: [
+          { rotulo: tempo ? "Soma do tempo de casa" : "Soma das idades", conta: `${numBr(soma)} anos (${base.length} pessoas)` },
+          { rotulo: "Média", conta: `${numBr(soma)} ÷ ${base.length} = ${numBr(valor)} anos` },
+        ],
+        nota: tempo
+          ? `Tempo de casa = (${ate} − admissão) ÷ 365,25.`
+          : `Idade completa em ${ate}. Quem não tem data de nascimento no cadastro fica de fora.`,
+        linhas: base.map(paraLinha),
+      };
+      break;
+    }
+    case "mes": {
+      const l = brutas.filter((b) => b.no_fim || b.admitido_mes || b.desligado_mes);
+      const hc = l.filter((b) => b.no_fim).length;
+      const adm = l.filter((b) => b.admitido_mes).length;
+      const desl = l.filter((b) => b.desligado_mes).length;
+      o = {
+        titulo: `Quadro de ${rotuloMes(mes!)}`,
+        subtitulo: "headcount no fim do mês e as entradas e saídas dele",
+        valor: hc,
+        conta: [
+          { rotulo: "Headcount no fim", conta: `${hc}` },
+          { rotulo: "Admissões", conta: `${adm}` },
+          { rotulo: "Desligamentos", conta: `${desl}` },
+        ],
+        nota: "Headcount no último dia do mês (o mês corrente fecha na data final do filtro). Lista quem estava no quadro no fim do mês e quem entrou ou saiu nele.",
+        linhas: l.map(paraLinha),
+      };
+      break;
+    }
+    default: {
+      const k = p.indicador as ChaveDimensao;
+      const d = DIMENSOES_QUADRO[k] as Dimensao;
+      const l = ativos.filter((b) => rotulo(b, k) === p.grupo);
+      o = {
+        titulo: `${d.titulo}: ${p.grupo}`,
+        subtitulo: `ativos em ${ate}`,
+        valor: l.length,
+        conta: [{ rotulo: p.grupo!, conta: `ativos em ${ate} com ${d.titulo.toLowerCase()} "${p.grupo}" = ${l.length}` }],
+        nota: "Recortes de cadastro usam o cadastro atual do colaborador.",
+        linhas: l.map(paraLinha),
+      };
+    }
+  }
+  const media = p.indicador === "tempoMedio" || p.indicador === "idadeMedia";
+  return respostaDeOrigem({ ...o, tipoLinha: mes ? "colaboradoresMes" : "colaboradores", formato: media ? "anos" : "int" }, individual, "centroCusto");
 }

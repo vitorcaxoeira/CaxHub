@@ -1,5 +1,9 @@
 import { Prisma } from "@prisma/client";
-import { consulta, horas, nomeVisivel, pct, rotuloMes, suprimir } from "./comum";
+import {
+  consulta, dataBr, exigirGrupo, exigirMes, horas, noMes, nomeVisivel, numBr, PassoDaConta, PedidoDeDetalhe, pct, periodoBr, pessoasEm, respostaDeOrigem,
+  rotuloMes, somaDe, suprimir,
+} from "./comum";
+import { joinCargo, joinCcu, rotuloCargo, rotuloCcu } from "./recortes";
 import { condicoesColaborador, FiltroRh } from "./filtros";
 
 // Horas extras e banco de horas.
@@ -22,6 +26,39 @@ const BH_DEBITO = [902];
 const DIAS_SEMANA = ["", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
 
 const SOMA = (codigos: number[]) => Prisma.sql`COALESCE(sum(sp.qtdhor) FILTER (WHERE sp.codsit IN (${Prisma.join(codigos)})), 0)::float8`;
+
+interface SaldoDoBanco {
+  numemp: number; tipcol: number; numcad: number; nome: string; ccu: string; cargo: string; saldo: number; c90: number; c180: number; cmais: number;
+}
+
+/** Banco de horas: saldo em aberto, na data final, de quem está ativo, e o crédito em aberto por idade do lançamento. */
+function saldosDoBanco(f: FiltroRh, cond: Prisma.Sql): Promise<SaldoDoBanco[]> {
+  return consulta<SaldoDoBanco>(Prisma.sql`
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, ${Prisma.raw(rotuloCcu())} AS ccu, ${Prisma.raw(rotuloCargo())} AS cargo,
+           COALESCE(sum((CASE l.sinlan WHEN '+' THEN 1 ELSE -1 END) * (l.qtdhor - COALESCE(l.qtdpag, 0))), 0)::float8 AS saldo,
+           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan <= 90), 0)::float8 AS c90,
+           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan BETWEEN 91 AND 180), 0)::float8 AS c180,
+           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan > 180), 0)::float8 AS cmais
+    FROM hcm_colaboradores c
+    LEFT JOIN hcm_lancamentos_bh l ON l.numemp = c.numemp AND l.tipcol = c.tipcol AND l.numcad = c.numcad AND l.datlan <= ${f.ate}::date AND l.removido_em_senior IS NULL
+    ${Prisma.raw(joinCcu())} ${Prisma.raw(joinCargo())}
+    WHERE ${cond} AND c.sitafa <> 7 AND c.datadm <= ${f.ate}::date
+    GROUP BY c.numemp, c.tipcol, c.numcad, c.nomfun, 5, 6`);
+}
+
+const FAIXAS_DO_SALDO = ["Até 90 dias", "91 a 180 dias", "Mais de 180 dias (acima do prazo de 6 meses)"];
+
+/** Quanto do saldo positivo cai em cada faixa de idade. O aging é FIFO: os débitos e compensações consomem primeiro os créditos mais
+ * antigos, então o que sobra do saldo positivo é o crédito mais novo. Sem isso, créditos antigos já compensados por débitos apareceriam
+ * como vencidos. */
+function idadeDoSaldo(s: { saldo: number; c90: number; c180: number; cmais: number }): number[] {
+  let resto = s.saldo;
+  return [s.c90, s.c180, s.cmais].map((credito) => {
+    const usado = Math.max(Math.min(resto, credito), 0);
+    resto -= usado;
+    return usado;
+  });
+}
 
 export async function ponto(f: FiltroRh, individual: boolean) {
   const cond = condicoesColaborador(f);
@@ -65,42 +102,23 @@ export async function ponto(f: FiltroRh, individual: boolean) {
       WHERE ${cond} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date
       GROUP BY 1 HAVING ${SOMA([...HE_PAGAS, ...BH_CREDITO])} > 0 ORDER BY 3 DESC LIMIT 20`);
   const [porCentroCusto, porCargo] = await Promise.all([
-    dimensao("COALESCE(NULLIF(btrim(cc.nomccu), ''), NULLIF(btrim(c.codccu), ''), 'Sem centro de custo')", "LEFT JOIN hcm_centros_custo cc ON cc.numemp = c.numemp AND cc.codccu = c.codccu"),
-    dimensao("COALESCE(NULLIF(btrim(ca.titred), ''), NULLIF(btrim(c.codcar), ''), 'Sem cargo')", "LEFT JOIN hcm_cargos ca ON ca.estcar = c.estcar AND ca.codcar = c.codcar"),
+    dimensao(rotuloCcu(), joinCcu()),
+    dimensao(rotuloCargo(), joinCargo()),
   ]);
   const grupo = (g: { rotulo: string | null; qtd: number; extras: number; trab: number }[]) =>
     suprimir(g.map((x) => ({ rotulo: x.rotulo ?? "Não informado", qtd: x.qtd, horasExtras: horas(x.extras), pctDasTrabalhadas: pct(x.extras, x.trab, 1) })), individual, ["horasExtras", "pctDasTrabalhadas"]);
 
-  // Banco de horas: saldo em aberto, na data final, de quem está ativo. O aging é FIFO: os débitos e
-  // compensações consomem primeiro os créditos mais antigos, então o que sobra do saldo positivo é o
-  // crédito mais novo. Sem isso, créditos antigos já compensados por débitos apareceriam como vencidos.
-  const saldos = await consulta<{ nome: string; saldo: number; c90: number; c180: number; cmais: number }>(Prisma.sql`
-    SELECT c.nomfun AS nome,
-           COALESCE(sum((CASE l.sinlan WHEN '+' THEN 1 ELSE -1 END) * (l.qtdhor - COALESCE(l.qtdpag, 0))), 0)::float8 AS saldo,
-           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan <= 90), 0)::float8 AS c90,
-           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan BETWEEN 91 AND 180), 0)::float8 AS c180,
-           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan > 180), 0)::float8 AS cmais
-    FROM hcm_colaboradores c
-    LEFT JOIN hcm_lancamentos_bh l ON l.numemp = c.numemp AND l.tipcol = c.tipcol AND l.numcad = c.numcad AND l.datlan <= ${f.ate}::date AND l.removido_em_senior IS NULL
-    WHERE ${cond} AND c.sitafa <> 7 AND c.datadm <= ${f.ate}::date
-    GROUP BY c.numemp, c.tipcol, c.numcad, c.nomfun`);
+  const saldos = await saldosDoBanco(f, cond);
   const comSaldo = saldos.filter((s) => Math.abs(s.saldo) > 0);
   const positivos = comSaldo.filter((s) => s.saldo > 0);
   const negativos = comSaldo.filter((s) => s.saldo < 0);
 
-  const faixas = [
-    { rotulo: "Até 90 dias", minutos: 0, colaboradores: 0 },
-    { rotulo: "91 a 180 dias", minutos: 0, colaboradores: 0 },
-    { rotulo: "Mais de 180 dias (acima do prazo de 6 meses)", minutos: 0, colaboradores: 0 },
-  ];
+  const faixas = FAIXAS_DO_SALDO.map((rotulo) => ({ rotulo, minutos: 0, colaboradores: 0 }));
   for (const s of positivos) {
-    let resto = s.saldo;
-    [s.c90, s.c180, s.cmais].forEach((credito, i) => {
-      const usado = Math.min(resto, credito);
+    idadeDoSaldo(s).forEach((usado, i) => {
       if (usado > 0) {
         faixas[i].minutos += usado;
         faixas[i].colaboradores += 1;
-        resto -= usado;
       }
     });
   }
@@ -141,4 +159,140 @@ export async function ponto(f: FiltroRh, individual: boolean) {
       aging: "Saldo positivo por idade, consumindo primeiro os créditos mais antigos (débitos e compensações abatem do mais velho). Acima de 180 dias passa do prazo legal do acordo individual (CLT art. 59, § 5º).",
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detalhe de origem dos indicadores: GET /rh/ponto/detalhe?indicador=...&grupo=...&mes=...
+// ---------------------------------------------------------------------------------------------
+
+export const INDICADORES_PONTO = ["totalExtras", "pagas", "creditadas", "pessoas", "saldoBanco", "mes", "aging", "situacao", "diaSemana", "centroCusto", "cargo", "pctExtras", "pctExtrasPeriodo"] as const;
+
+const EXTRAS = [...HE_PAGAS, ...BH_CREDITO];
+const familiaDe = (codsit: number) => (HE_PAGAS.includes(codsit) ? "Paga na folha" : BH_CREDITO.includes(codsit) ? "Crédito no banco" : "Débito no banco");
+
+interface LancamentoDeHora {
+  numemp: number; tipcol: number; numcad: number; nome: string | null; data: string; diaDaSemana: string; situacao: string; codsit: number;
+  familia: string; minutos: number; horas: number; centroCusto: string; cargo: string;
+}
+
+const baseDoPonto = (f: FiltroRh, join: Prisma.Sql = Prisma.empty) => Prisma.sql`
+  FROM hcm_situacao_ponto sp
+  JOIN hcm_situacoes st ON st.codsit = sp.codsit
+  JOIN hcm_colaboradores c ON c.numemp = sp.numemp AND c.tipcol = sp.tipcol AND c.numcad = sp.numcad
+  ${join}
+  WHERE ${condicoesColaborador(f)} AND sp.removido_em_senior IS NULL AND sp.datapu BETWEEN ${f.de}::date AND ${f.ate}::date`;
+
+async function lancamentosDeHora(f: FiltroRh): Promise<LancamentoDeHora[]> {
+  const linhas = await consulta<{ numemp: number; tipcol: number; numcad: number; nome: string | null; data: string; situacao: string; codsit: number; minutos: number; ccu: string; cargo: string }>(Prisma.sql`
+    SELECT sp.numemp, sp.tipcol, sp.numcad, c.nomfun AS nome, sp.datapu::text AS data, btrim(st.dessit) AS situacao, sp.codsit,
+           COALESCE(sum(sp.qtdhor), 0)::float8 AS minutos, ${Prisma.raw(rotuloCcu())} AS ccu, ${Prisma.raw(rotuloCargo())} AS cargo
+    ${baseDoPonto(f, Prisma.raw(`${joinCcu()} ${joinCargo()}`))} AND sp.codsit IN (${Prisma.join([...EXTRAS, ...BH_DEBITO])})
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 9, 10
+    ORDER BY 5 DESC, 4, 6`);
+  return linhas.map((l) => ({
+    numemp: l.numemp, tipcol: l.tipcol, numcad: l.numcad, nome: l.nome, data: l.data, diaDaSemana: DIAS_SEMANA[new Date(`${l.data}T00:00:00Z`).getUTCDay() || 7],
+    situacao: l.situacao, codsit: l.codsit, familia: familiaDe(l.codsit), minutos: l.minutos, horas: l.minutos / 60, centroCusto: l.ccu, cargo: l.cargo,
+  }));
+}
+
+async function minutosTrabalhados(f: FiltroRh): Promise<number> {
+  const [t] = await consulta<{ trab: number }>(Prisma.sql`SELECT COALESCE(sum(sp.qtdhor) FILTER (WHERE st.conabs = 2), 0)::float8 AS trab ${baseDoPonto(f)}`);
+  return t.trab;
+}
+
+interface PessoaComExtra { numemp: number; tipcol: number; numcad: number; nome: string | null; dias: number; horas: number; centroCusto: string; cargo: string }
+
+function extrasPorPessoa(linhas: LancamentoDeHora[]): PessoaComExtra[] {
+  const mapa = new Map<string, { l: LancamentoDeHora; datas: Set<string>; minutos: number }>();
+  for (const l of linhas) {
+    const chave = `${l.numemp}|${l.tipcol}|${l.numcad}`;
+    const p = mapa.get(chave) ?? { l, datas: new Set<string>(), minutos: 0 };
+    p.datas.add(l.data);
+    p.minutos += l.minutos;
+    mapa.set(chave, p);
+  }
+  return [...mapa.values()]
+    .map(({ l, datas, minutos }) => ({ numemp: l.numemp, tipcol: l.tipcol, numcad: l.numcad, nome: l.nome, dias: datas.size, horas: minutos / 60, centroCusto: l.centroCusto, cargo: l.cargo }))
+    .sort((a, b) => b.horas - a.horas);
+}
+
+interface LinhaDeSaldo { numemp: number; tipcol: number; numcad: number; nome: string | null; saldo: number; ate90: number; de91a180: number; acima180: number; centroCusto: string; cargo: string }
+
+const linhaDeSaldo = (s: SaldoDoBanco): LinhaDeSaldo => {
+  const [a, b, c] = s.saldo > 0 ? idadeDoSaldo(s) : [0, 0, 0];
+  return { numemp: s.numemp, tipcol: s.tipcol, numcad: s.numcad, nome: s.nome, saldo: s.saldo / 60, ate90: a / 60, de91a180: b / 60, acima180: c / 60, centroCusto: s.ccu, cargo: s.cargo };
+};
+
+export async function detalhePonto(f: FiltroRh, p: PedidoDeDetalhe, individual: boolean) {
+  const periodo = periodoBr(f);
+
+  if (p.indicador === "saldoBanco" || p.indicador === "aging") {
+    const saldos = (await saldosDoBanco(f, condicoesColaborador(f))).filter((s) => Math.abs(s.saldo) > 0).sort((a, b) => b.saldo - a.saldo);
+    const NOTA = "Σ sinal × (quantidade − parte já liquidada) dos lançamentos do banco até a data final, de quem está ativo. Na idade, os débitos consomem primeiro os créditos mais antigos.";
+    const devolver = (titulo: string, linhas: LinhaDeSaldo[], valor: number, conta: PassoDaConta[]) =>
+      respostaDeOrigem<LinhaDeSaldo>({ tipoLinha: "saldos", formato: "horas", titulo, subtitulo: `em ${dataBr(f.ate)}`, valor, conta, nota: NOTA, linhas }, individual, "centroCusto", ["saldo"]);
+    if (p.indicador === "saldoBanco") {
+      const valor = horas(somaDe(saldos, (s) => s.saldo));
+      const pos = saldos.filter((s) => s.saldo > 0);
+      const neg = saldos.filter((s) => s.saldo < 0);
+      return devolver("Saldo do banco de horas", saldos.map(linhaDeSaldo), valor, [
+        { rotulo: "A favor do colaborador", conta: `${pos.length} pessoas = ${numBr(horas(somaDe(pos, (s) => s.saldo)))} h` },
+        { rotulo: "Devendo horas", conta: `${neg.length} pessoas = ${numBr(horas(somaDe(neg, (s) => s.saldo)))} h` },
+        { rotulo: "Saldo", conta: `soma dos saldos = ${numBr(valor)} h` },
+      ]);
+    }
+    const g = exigirGrupo(p);
+    const i = FAIXAS_DO_SALDO.indexOf(g);
+    const daFaixa = i < 0 ? [] : saldos.filter((s) => s.saldo > 0 && idadeDoSaldo(s)[i] > 0).sort((a, b) => idadeDoSaldo(b)[i] - idadeDoSaldo(a)[i]);
+    const valor = horas(somaDe(daFaixa, (s) => idadeDoSaldo(s)[i]));
+    return devolver(`Saldo positivo: ${g}`, daFaixa.map(linhaDeSaldo), valor, [{ rotulo: g, conta: `soma da parcela desta faixa no saldo de ${daFaixa.length} pessoas = ${numBr(valor)} h` }]);
+  }
+
+  const todas = await lancamentosDeHora(f);
+  const extras = todas.filter((l) => EXTRAS.includes(l.codsit));
+  const minutos = (linhas: LancamentoDeHora[]) => somaDe(linhas, (l) => l.minutos);
+  const NOTA = "Situações do ponto: pagas (16, 66, 301 a 304), crédito de banco (901, 903, 911, 912) e débito de banco (902).";
+  const devolver = (titulo: string, subtitulo: string, linhas: LancamentoDeHora[], valor: number | null, formato: "horas" | "pct", conta: PassoDaConta[]) =>
+    respostaDeOrigem<LancamentoDeHora>({ tipoLinha: "lancamentos", formato, titulo, subtitulo, valor, conta, nota: NOTA, linhas }, individual, "centroCusto", ["horas"]);
+  const emHoras = (titulo: string, linhas: LancamentoDeHora[], subtitulo = periodo, extra: PassoDaConta[] = []) => {
+    const valor = horas(minutos(linhas));
+    return devolver(titulo, subtitulo, linhas, valor, "horas", [{ rotulo: titulo, conta: `soma de ${linhas.length} lançamentos (${pessoasEm(linhas)} pessoas) = ${numBr(valor)} h` }, ...extra]);
+  };
+
+  switch (p.indicador) {
+    case "totalExtras": return emHoras("Horas extras (pagas + crédito no banco)", extras);
+    case "pagas": return emHoras("Horas extras pagas na folha", todas.filter((l) => HE_PAGAS.includes(l.codsit)));
+    case "creditadas": return emHoras("Horas creditadas no banco", todas.filter((l) => BH_CREDITO.includes(l.codsit)));
+    case "pessoas": {
+      const linhas = extrasPorPessoa(extras);
+      return respostaDeOrigem<PessoaComExtra>(
+        { tipoLinha: "pessoasComExtra", formato: "int", titulo: "Pessoas com hora extra", subtitulo: periodo, valor: linhas.length, conta: [{ rotulo: "Pessoas", conta: `com hora extra paga ou creditada no período = ${linhas.length}` }], nota: NOTA, linhas },
+        individual, "centroCusto", ["horas"]
+      );
+    }
+    case "mes": {
+      const mes = exigirMes(p);
+      const doMes = todas.filter((l) => l.data.startsWith(mes));
+      return emHoras(`Horas extras de ${rotuloMes(mes)}`, doMes.filter((l) => EXTRAS.includes(l.codsit)), "mês da data de apuração do ponto", [
+        { rotulo: "Débito no banco no mês", conta: `${numBr(horas(minutos(doMes.filter((l) => BH_DEBITO.includes(l.codsit)))))} h (não entra nas extras)` },
+      ]);
+    }
+    case "situacao": { const g = exigirGrupo(p); return emHoras(g, todas.filter((l) => l.situacao === g)); }
+    case "diaSemana": { const g = exigirGrupo(p); return emHoras(`Dia da semana: ${g}`, extras.filter((l) => l.diaDaSemana === g)); }
+    case "centroCusto": { const g = exigirGrupo(p); return emHoras(`Centro de custo: ${g}`, extras.filter((l) => l.centroCusto === g)); }
+    case "cargo": { const g = exigirGrupo(p); return emHoras(`Cargo: ${g}`, extras.filter((l) => l.cargo === g)); }
+    default: {
+      // Linhas da DRE de RH: horas extras sobre trabalhadas, no mês (pctExtras, em minutos) ou no período (pctExtrasPeriodo, sobre as
+      // horas já arredondadas, como o total da DRE).
+      const mes = p.indicador === "pctExtras" ? exigirMes(p) : null;
+      const linhas = mes ? extras.filter((l) => l.data.startsWith(mes)) : extras;
+      const trab = await minutosTrabalhados(mes ? noMes(f, mes) : f);
+      const valor = mes ? pct(minutos(linhas), trab, 1) : pct(horas(minutos(linhas)), horas(trab), 1);
+      return devolver("Horas extras sobre trabalhadas", mes ? rotuloMes(mes) : periodo, linhas, valor, "pct", [
+        { rotulo: "Horas extras", conta: `${numBr(horas(minutos(linhas)))} h` },
+        { rotulo: "Horas trabalhadas", conta: `${numBr(horas(trab))} h` },
+        { rotulo: "Percentual", conta: `${numBr(horas(minutos(linhas)))} ÷ ${numBr(horas(trab))} = ${numBr(valor)}%` },
+      ]);
+    }
+  }
 }

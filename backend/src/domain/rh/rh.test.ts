@@ -4,8 +4,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Request } from "express";
 import { condicoesColaborador, lerFiltro, lerMes, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
-import { turnoverDoMes } from "./turnover";
-import { pct, suprimir } from "./comum";
+import { mediaMensal, mesFechadoAte, resumoDosMeses, turnoverDoMes } from "./turnover";
+import { agruparSemNomes, arred, media, mediana, noMes, pct, respostaDeOrigem, suprimir } from "./comum";
+import { INDICADORES_QUADRO } from "./quadro";
 import { iniciativaDaCausa } from "./dominios";
 
 const req = (query: Record<string, unknown>) => ({ query }) as unknown as Request;
@@ -35,6 +36,8 @@ test("filtro: tipo de colaborador explícito vence o padrão da tela; sem ele, o
   const implicito = lerFiltro(req({}), [1]);
   assert.deepEqual(implicito.tipcol, [1]);
   assert.equal(implicito.tipcolImplicito, true);
+  const doTurnover = lerFiltro(req({}), [1, 2]);
+  assert.deepEqual([doTurnover.tipcol, doTurnover.tipcolImplicito], [[1, 2], true]);
   assert.equal(lerFiltro(req({})).tipcol, undefined);
 });
 
@@ -124,9 +127,63 @@ test("detalhe do turnover: só aceita mês do período, e a fórmula do mês", (
   assert.equal(turnoverDoMes({ hcIni: 0, hcFim: 0, adm: 1, desl: 1 }), null);
 });
 
+test("turnover: último mês fechado até a data final", () => {
+  assert.equal(mesFechadoAte("2026-10-31"), "2026-10");
+  assert.equal(mesFechadoAte("2026-10-30"), "2026-09");
+  assert.equal(mesFechadoAte("2028-02-29"), "2028-02");
+  assert.equal(mesFechadoAte("2026-01-15"), "2025-12");
+});
+
+test("turnover: total do período e média simples dos meses com headcount", () => {
+  const meses = [
+    { headcountInicio: 48, headcountFim: 46, admissoes: 2, desligamentos: 4 },
+    { headcountInicio: 46, headcountFim: 51, admissoes: 5, desligamentos: 0 },
+    { headcountInicio: 0, headcountFim: 0, admissoes: 0, desligamentos: 0 },
+  ];
+  // jan 6,383% e fev 5,155%; o mês vazio não entra na média, mas entra no headcount médio do período
+  assert.equal(mediaMensal(meses), 5.77);
+  assert.deepEqual(resumoDosMeses(meses.slice(0, 2)), { admissoes: 7, desligamentos: 4, headcountMedio: 47.75, turnover: 11.52 });
+  assert.equal(mediaMensal([meses[2]]), null);
+  assert.equal(resumoDosMeses([]).turnover, null);
+});
+
 test("detalhe nominal: a pessoa não colide com o tipcol do filtro da tela", () => {
   const r = req({ tipcol: "1,3", pessoa: "1:1:42" });
   assert.deepEqual(lerFiltro(r).tipcol, [1, 3]);
   assert.deepEqual(lerPessoa(r.query.pessoa), { numemp: 1, tipcol: 1, numcad: 42 });
   for (const ruim of [undefined, "", "1:1", "1:1:x", ["1:1:42"], "1:1:42; DROP TABLE x"]) assert.equal(lerPessoa(ruim), null);
+});
+
+test("detalhe sem individual: agrupa por centro de custo, soma e suprime grupos pequenos", () => {
+  const l = (nome: string, centroCusto: string | null, valor: number) => ({ nome, centroCusto, valor });
+  const linhas = [l("A", "ERP", 10), l("B", "ERP", 5), l("C", "ERP", 1.255), l("D", "HCM", 3), l("E", null, 2), l("F", "", 1), l("G", "DHO", 7)];
+  assert.deepEqual(agruparSemNomes(linhas, "centroCusto", ["valor"]), [
+    { rotulo: "ERP", qtd: 3, valor: 16.26 },
+    { rotulo: "Demais (grupos com menos de 3)", qtd: 4, valor: null },
+  ]);
+  const o = { tipoLinha: "x", formato: "int" as const, titulo: "t", subtitulo: "s", valor: 7, conta: [], nota: "", linhas };
+  assert.equal(respostaDeOrigem(o, true, "centroCusto").linhas, linhas);
+  const sem = respostaDeOrigem(o, false, "centroCusto");
+  assert.equal(sem.linhas, null);
+  assert.ok(!JSON.stringify(sem.agrupado).includes('"nome"'));
+});
+
+test("detalhe do quadro: lista fechada de indicadores, com todas as dimensões da tela", () => {
+  for (const k of ["headcount", "mes", "porCargo", "porTempoDeCasa"]) assert.ok((INDICADORES_QUADRO as readonly string[]).includes(k));
+  assert.ok(!(INDICADORES_QUADRO as readonly string[]).includes("extremos"));
+});
+
+test("detalhe: arredonda, tira mediana e média como a consulta da tela", () => {
+  assert.equal(arred(4.105), 4.11);
+  assert.equal(arred(-4.105), -4.11);
+  assert.equal(mediana([4, 1, 3, 2]), 2.5);
+  assert.equal(mediana([]), null);
+  assert.equal(media([1, 2, 2]), 1.67);
+});
+
+test("detalhe: o mês corta o período do filtro nas pontas", () => {
+  const f = { de: "2026-03-15", ate: "2026-11-20" };
+  assert.deepEqual(noMes(f, "2026-03"), { de: "2026-03-15", ate: "2026-03-31" });
+  assert.deepEqual(noMes(f, "2026-04"), { de: "2026-04-01", ate: "2026-04-30" });
+  assert.deepEqual(noMes(f, "2026-11"), { de: "2026-11-01", ate: "2026-11-20" });
 });

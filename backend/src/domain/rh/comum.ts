@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
-import { FiltroRh, GRUPO_MINIMO } from "./filtros";
+import { FiltroRh, GRUPO_MINIMO, somarMeses } from "./filtros";
 
 // Peças compartilhadas pelas consultas de RH. Tudo aqui lê do espelho local (hcm_*): nenhuma tela
 // do RH consulta o Senior ao vivo.
@@ -75,4 +75,126 @@ export const MESES_ABREV = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ag
 export function rotuloMes(aaaaMm: string): string {
   const [a, m] = aaaaMm.split("-");
   return `${MESES_ABREV[Number(m) - 1]}/${a.slice(2)}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detalhe de origem dos indicadores (04/12/2026): cada tela de Pessoas tem GET /rh/<tela>/detalhe, que devolve as linhas por trás do
+// número clicado, com a mesma consulta da tela, e a conta aplicada. Quem não vê o individual recebe as linhas agrupadas, sem nomes.
+// ---------------------------------------------------------------------------------------------
+
+/** Qual número foi clicado: o indicador e, quando ele exige, o grupo (rótulo da barra ou da fatia, como a tela mostra) e o mês. */
+export interface PedidoDeDetalhe {
+  indicador: string;
+  grupo?: string;
+  mes?: string;
+}
+
+/** Pedido que a tela não sabe abrir (falta o grupo ou o mês que o indicador exige). A rota responde 400. */
+export class PedidoInvalido extends Error {}
+
+/** Um passo da conta mostrada no modal ("Headcount" = "ativos em 31/10/2026 = 51"). */
+export interface PassoDaConta {
+  rotulo: string;
+  conta: string;
+}
+
+/** Como o modal formata o número recalculado. */
+export type FormatoDoValor = "int" | "dec" | "anos" | "moeda" | "horas" | "pct" | "pct2" | "dias";
+
+export interface OrigemDoIndicador<T> {
+  /** Qual conjunto de colunas o modal usa (cada tela tem os seus). */
+  tipoLinha: string;
+  formato: FormatoDoValor;
+  titulo: string;
+  subtitulo: string;
+  /** O número da tela, recalculado a partir das mesmas linhas. */
+  valor: number | null;
+  conta: PassoDaConta[];
+  nota: string;
+  linhas: T[];
+}
+
+/** "2026-10-31" -> "31/10/2026", para a conta. */
+export function dataBr(iso: string): string {
+  const [a, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${a}`;
+}
+
+const fmtNum = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+/** Número da conta no formato brasileiro (2 casas no máximo). */
+export const numBr = (v: number | null | undefined) => (v == null ? "—" : fmtNum.format(v));
+
+/** Linhas sem nome, matrícula e valor individual: contagem (e somas) por `campo`, com os grupos pequenos suprimidos. */
+export function agruparSemNomes<T extends object>(linhas: T[], campo: keyof T & string, somas: (keyof T & string)[] = []): Grupo[] {
+  const mapa = new Map<string, Grupo>();
+  for (const linha of linhas) {
+    const l = linha as Record<string, unknown>;
+    const rotulo = l[campo] == null || l[campo] === "" ? "Não informado" : String(l[campo]);
+    const g = mapa.get(rotulo) ?? { rotulo, qtd: 0, ...Object.fromEntries(somas.map((s) => [s, 0])) };
+    g.qtd += 1;
+    for (const s of somas) g[s] = Math.round((num(g[s]) + num(l[s])) * 100) / 100;
+    mapa.set(rotulo, g);
+  }
+  const ordenados = [...mapa.values()].sort((a, b) => b.qtd - a.qtd || a.rotulo.localeCompare(b.rotulo));
+  return suprimir(ordenados, false, somas);
+}
+
+/** A resposta do detalhe: com o individual, as linhas; sem ele, só o agrupado por `agruparPor`. */
+export function respostaDeOrigem<T extends object>(o: OrigemDoIndicador<T>, individual: boolean, agruparPor: keyof T & string, somas: (keyof T & string)[] = []) {
+  if (individual) return { ...o, agrupado: null };
+  return { ...o, linhas: null, agrupado: agruparSemNomes(o.linhas, agruparPor, somas) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apoio aos detalhes de origem.
+// ---------------------------------------------------------------------------------------------
+
+export function exigirGrupo(p: PedidoDeDetalhe): string {
+  if (!p.grupo) throw new PedidoInvalido("Informe o grupo");
+  return p.grupo;
+}
+
+export function exigirMes(p: PedidoDeDetalhe): string {
+  if (!p.mes) throw new PedidoInvalido("Informe um mês do período (AAAA-MM)");
+  return p.mes;
+}
+
+export const periodoBr = (f: { de: string; ate: string }) => `${dataBr(f.de)} a ${dataBr(f.ate)}`;
+
+export const somaDe = <T>(linhas: T[], valor: (l: T) => number) => linhas.reduce((s, l) => s + valor(l), 0);
+
+/** Arredonda como o Postgres arredonda um float convertido para numeric (15 dígitos significativos): 4,105 vira 4,11. */
+export function arred(v: number, casas = 2): number {
+  const f = 10 ** casas;
+  return (Math.sign(v) * Math.round(Number((Math.abs(v) * f).toPrecision(15)))) / f;
+}
+
+/** A mediana do `percentile_cont(0.5)` do Postgres, em 2 casas; sem valores, null. */
+export function mediana(valores: number[]): number | null {
+  if (!valores.length) return null;
+  const v = [...valores].sort((a, b) => a - b);
+  const meio = (v.length - 1) / 2;
+  return arred((v[Math.floor(meio)] + v[Math.ceil(meio)]) / 2);
+}
+
+export const media = (valores: number[]): number | null => (valores.length ? arred(somaDe(valores, (v) => v) / valores.length) : null);
+
+/** Quantas pessoas diferentes há nas linhas. */
+export const pessoasEm = (linhas: { numemp: number; tipcol: number; numcad: number }[]) => new Set(linhas.map((l) => `${l.numemp}|${l.tipcol}|${l.numcad}`)).size;
+
+/** Nome do centro de custo pelo código, como as telas de Jornada e Férias mostram (o cadastro de centros é lido uma vez). */
+export async function rotuladorDeCentro(): Promise<(codccu: string | null) => string> {
+  const nomes = new Map(
+    (await consulta<{ codccu: string; nomccu: string }>(Prisma.sql`SELECT codccu, btrim(nomccu) AS nomccu FROM hcm_centros_custo`)).map((c) => [c.codccu, c.nomccu])
+  );
+  return (codccu) => (codccu && nomes.get(codccu)) || codccu?.trim() || "Sem centro de custo";
+}
+
+export const ultimoDiaDoMes = (mes: string) => new Date(Date.parse(`${somarMeses(`${mes}-01`, 1)}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+
+/** O mesmo filtro, com o período cortado no mês `mes` (o primeiro e o último mês podem estar incompletos). */
+export function noMes(f: FiltroRh, mes: string): FiltroRh {
+  const primeiro = `${mes}-01`;
+  const ultimo = ultimoDiaDoMes(mes);
+  return { ...f, de: primeiro > f.de ? primeiro : f.de, ate: ultimo < f.ate ? ultimo : f.ate };
 }

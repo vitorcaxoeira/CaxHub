@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { cn } from "../../lib/cn";
-import { PaginaRh, Painel, Aviso } from "../../components/rh/blocos";
+import { PaginaRh, Painel, Aviso, LinkOrigem } from "../../components/rh/blocos";
+import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
+import { TIPOS_DRE } from "../../components/rh/origem/dre";
 import { fmtDec, fmtInt, fmtMoeda, fmtPct } from "../../components/rh/formato";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
 
@@ -8,7 +10,7 @@ type Tipo = "moeda" | "horas" | "percentual" | "quantidade";
 
 interface Dre extends RespostaBase {
   meses: { mes: string; rotulo: string }[];
-  linhas: { grupo: string; rotulo: string; tipo: Tipo; valores: Record<string, number | null>; total: number | null; totalDe: "soma" | "ultimo" | "razao" }[];
+  linhas: { origem: string; grupo: string; rotulo: string; tipo: Tipo; valores: Record<string, number | null>; total: number | null; totalDe: "soma" | "ultimo" | "razao" }[];
   definicoes: { totais: string; origem: string };
 }
 
@@ -24,9 +26,25 @@ function formatar(tipo: Tipo, v: number | null): string {
 
 const ROTULO_TOTAL = { soma: "Total", ultimo: "Último mês", razao: "Período" } as const;
 
+/** Número da matriz: com dado, abre a origem; sem dado, é só o traço. */
+function Celula({ tipo, valor, abrir }: { tipo: Tipo; valor: number | null; abrir: () => void }) {
+  if (valor == null) return <>{formatar(tipo, valor)}</>;
+  return (
+    <LinkOrigem discreto onClick={abrir}>
+      {formatar(tipo, valor)}
+    </LinkOrigem>
+  );
+}
+
 export function DreRh() {
   const { dados: d, carregando, erro } = useRh<Dre>("dre");
   const [colapsados, setColapsados] = useState<Record<string, boolean>>({});
+  const { pedido, abrir, fechar } = usePedidoDeOrigem();
+  /** Célula: o mês dela; coluna do período: o total (nas linhas de "último mês", o último mês com dado). */
+  const abrirCelula = (l: Dre["linhas"][number], mes?: string) => {
+    const doTotal = l.totalDe === "ultimo" ? [...(d?.meses ?? [])].reverse().find((m) => l.valores[m.mes] != null)?.mes : undefined;
+    return abrir({ indicador: l.origem, mes: mes ?? doTotal });
+  };
 
   const grupos: { grupo: string; linhas: Dre["linhas"] }[] = [];
   for (const l of d?.linhas ?? []) {
@@ -46,7 +64,7 @@ export function DreRh() {
       {d && (
         <>
           <Aviso tom="info">{d.definicoes.totais}</Aviso>
-          <Painel titulo="Matriz mensal" descricao="Cada linha vem da tela correspondente; clique no nome do grupo para recolher.">
+          <Painel titulo="Matriz mensal" descricao="Cada linha vem da tela correspondente. Clique em um número para ver de onde ele vem, ou no nome do grupo para recolher.">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[720px] border-collapse text-[12.5px]">
                 <thead>
@@ -62,7 +80,7 @@ export function DreRh() {
                 </thead>
                 <tbody>
                   {grupos.map((g) => (
-                    <GrupoLinhas key={g.grupo} grupo={g.grupo} linhas={g.linhas} meses={d.meses} colapsado={!!colapsados[g.grupo]} alternar={() => setColapsados((c) => ({ ...c, [g.grupo]: !c[g.grupo] }))} />
+                    <GrupoLinhas key={g.grupo} grupo={g.grupo} linhas={g.linhas} meses={d.meses} colapsado={!!colapsados[g.grupo]} abrirCelula={abrirCelula} alternar={() => setColapsados((c) => ({ ...c, [g.grupo]: !c[g.grupo] }))} />
                   ))}
                 </tbody>
               </table>
@@ -72,6 +90,8 @@ export function DreRh() {
               {" "}{d.definicoes.origem}
             </p>
           </Painel>
+
+          {pedido && <ModalOrigemRh tela="dre" pedido={pedido} tipos={TIPOS_DRE} onClose={fechar} />}
         </>
       )}
     </PaginaRh>
@@ -84,12 +104,14 @@ function GrupoLinhas({
   meses,
   colapsado,
   alternar,
+  abrirCelula,
 }: {
   grupo: string;
   linhas: Dre["linhas"];
   meses: Dre["meses"];
   colapsado: boolean;
   alternar: () => void;
+  abrirCelula: (l: Dre["linhas"][number], mes?: string) => () => void;
 }) {
   return (
     <>
@@ -111,11 +133,11 @@ function GrupoLinhas({
               <td className={cn("sticky left-0 z-[1] whitespace-nowrap bg-surface px-2 py-1.5 pl-5", destaque ? "font-semibold text-foreground" : "text-foreground/90")}>{l.rotulo}</td>
               {meses.map((m) => (
                 <td key={m.mes} className={cn("px-2 py-1.5 text-right tabular-nums", destaque ? "font-semibold" : "", l.valores[m.mes] == null && "text-muted")}>
-                  {formatar(l.tipo, l.valores[m.mes])}
+                  <Celula tipo={l.tipo} valor={l.valores[m.mes]} abrir={abrirCelula(l, m.mes)} />
                 </td>
               ))}
               <td className="sticky right-0 z-[1] bg-surface-2 px-2 py-1.5 text-right font-semibold tabular-nums shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.35)]" title={ROTULO_TOTAL[l.totalDe]}>
-                {formatar(l.tipo, l.total)}
+                <Celula tipo={l.tipo} valor={l.total} abrir={abrirCelula(l)} />
               </td>
             </tr>
           );

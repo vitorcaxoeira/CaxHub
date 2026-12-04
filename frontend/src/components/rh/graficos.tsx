@@ -49,12 +49,15 @@ export function BarrasH({
   limite,
   vazio = "Sem dados no período.",
   maximo,
+  aoClicar,
 }: {
   itens: ItemBarra[];
   formato?: (v: number) => string;
   limite?: number;
   vazio?: string;
   maximo?: number;
+  /** Barra que abre os dados de origem: devolva a ação do item ou undefined se ele não abre nada. */
+  aoClicar?: (item: ItemBarra) => (() => void) | undefined;
 }) {
   const lista = (limite ? itens.slice(0, limite) : itens).filter((i) => i.valor != null || i.texto);
   if (!lista.length) return <VazioRh>{vazio}</VazioRh>;
@@ -63,8 +66,19 @@ export function BarrasH({
     <ul className="space-y-2">
       {lista.map((i) => {
         const pct = Math.min(100, (Math.abs(i.valor ?? 0) / max) * 100);
+        const abrir = aoClicar?.(i);
+        const Raiz = abrir ? "button" : "div";
+        const texto = i.texto ?? (i.valor == null ? "—" : formato(i.valor));
         return (
-          <li key={i.rotulo} className="grid grid-cols-[minmax(0,13rem)_1fr_auto] items-center gap-3 text-[12.5px]" title={`${i.rotulo}: ${i.texto ?? (i.valor == null ? "—" : formato(i.valor))}`}>
+          <li key={i.rotulo} title={abrir ? `${i.rotulo}: ${texto}. Ver os dados de origem` : `${i.rotulo}: ${texto}`}>
+            <Raiz
+              type={abrir ? "button" : undefined}
+              onClick={abrir}
+              className={cn(
+                "grid w-full grid-cols-[minmax(0,13rem)_1fr_auto] items-center gap-3 text-left text-[12.5px]",
+                abrir && "-mx-1 cursor-pointer rounded px-1 py-0.5 hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              )}
+            >
             <div className="min-w-0">
               <p className="truncate text-foreground">{i.rotulo}</p>
               {i.detalhe && <p className="truncate text-[11px] text-muted">{i.detalhe}</p>}
@@ -72,7 +86,8 @@ export function BarrasH({
             <div className="h-2.5 overflow-hidden rounded-full bg-surface-2">
               <div className="h-full rounded-full transition-[width]" style={{ width: `${pct}%`, background: COR[i.cor ?? "primary"] }} />
             </div>
-            <span className="min-w-14 text-right font-medium tabular-nums text-foreground">{i.texto ?? (i.valor == null ? "—" : formato(i.valor))}</span>
+            <span className={cn("min-w-14 text-right font-medium tabular-nums text-foreground", abrir && "underline decoration-dotted underline-offset-2")}>{texto}</span>
+            </Raiz>
           </li>
         );
       })}
@@ -89,11 +104,14 @@ export function Rosca({
   centro,
   formato = fmtInt,
   vazio = "Sem dados no período.",
+  aoClicar,
 }: {
   itens: { rotulo: string; valor: number }[];
   centro?: { valor: string; rotulo: string };
   formato?: (v: number) => string;
   vazio?: string;
+  /** Fatia que abre os dados de origem: devolva a ação do item ou undefined se ele não abre nada. */
+  aoClicar?: (item: { rotulo: string; valor: number }) => (() => void) | undefined;
 }) {
   const lista = itens.filter((i) => i.valor > 0);
   const total = lista.reduce((s, i) => s + i.valor, 0);
@@ -122,7 +140,8 @@ export function Rosca({
                 strokeWidth={destaque === idx ? 7 : 6}
                 strokeDasharray={dash}
                 strokeDashoffset={offset}
-                style={{ stroke: PALETA[idx % PALETA.length], transition: "stroke-width .15s" }}
+                style={{ stroke: PALETA[idx % PALETA.length], transition: "stroke-width .15s", cursor: aoClicar?.(i) ? "pointer" : undefined }}
+                onClick={aoClicar?.(i)}
                 onMouseEnter={() => setDestaque(idx)}
                 onMouseLeave={() => setDestaque(null)}
               >
@@ -137,21 +156,31 @@ export function Rosca({
         </div>
       </div>
       <ul className="min-w-[10rem] flex-1 space-y-1.5 text-[12.5px]">
-        {lista.map((i, idx) => (
-          <li
-            key={i.rotulo}
-            className={cn("flex items-center gap-2 rounded px-1", destaque === idx && "bg-surface-2")}
-            onMouseEnter={() => setDestaque(idx)}
-            onMouseLeave={() => setDestaque(null)}
-          >
-            <span className="h-2.5 w-2.5 flex-none rounded-sm" style={{ background: PALETA[idx % PALETA.length] }} />
-            <span className="min-w-0 flex-1 truncate text-foreground" title={i.rotulo}>
-              {i.rotulo}
-            </span>
-            <span className="tabular-nums text-muted">{formato(i.valor)}</span>
-            <span className="w-12 text-right font-medium tabular-nums text-foreground">{fmtPct((i.valor / total) * 100)}</span>
-          </li>
-        ))}
+        {lista.map((i, idx) => {
+          const abrir = aoClicar?.(i);
+          const Raiz = abrir ? "button" : "div";
+          return (
+            <li key={i.rotulo} onMouseEnter={() => setDestaque(idx)} onMouseLeave={() => setDestaque(null)}>
+              <Raiz
+                type={abrir ? "button" : undefined}
+                onClick={abrir}
+                title={abrir ? `${i.rotulo}: ver os dados de origem` : undefined}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded px-1 text-left",
+                  destaque === idx && "bg-surface-2",
+                  abrir && "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                )}
+              >
+                <span className="h-2.5 w-2.5 flex-none rounded-sm" style={{ background: PALETA[idx % PALETA.length] }} />
+                <span className="min-w-0 flex-1 truncate text-foreground" title={i.rotulo}>
+                  {i.rotulo}
+                </span>
+                <span className={cn("tabular-nums text-muted", abrir && "underline decoration-dotted underline-offset-2")}>{formato(i.valor)}</span>
+                <span className="w-12 text-right font-medium tabular-nums text-foreground">{fmtPct((i.valor / total) * 100)}</span>
+              </Raiz>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -196,6 +225,7 @@ export function Colunas({
   formatoDireito = (v) => fmtPct(v),
   vazio = "Sem dados no período.",
   mostrarValores = true,
+  aoClicar,
 }: {
   pontos: PontoColuna[];
   series: SerieColuna[];
@@ -204,6 +234,8 @@ export function Colunas({
   formatoDireito?: (v: number) => string;
   vazio?: string;
   mostrarValores?: boolean;
+  /** Mês (ponto) que abre os dados de origem: devolva a ação do ponto ou undefined se ele não abre nada. */
+  aoClicar?: (indice: number) => (() => void) | undefined;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const colunas = series.map((s, i) => ({ s, i })).filter(({ s }) => (s.tipo ?? "coluna") === "coluna");
@@ -261,8 +293,18 @@ export function Colunas({
         {pontos.map((p, idx) => {
           const x0 = M.l + idx * passo + (passo - larguraGrupo) / 2;
           let acum = 0;
+          const abrir = aoClicar?.(idx);
           return (
-            <g key={p.rotulo + idx} onMouseEnter={() => setHover(idx)}>
+            <g
+              key={p.rotulo + idx}
+              onMouseEnter={() => setHover(idx)}
+              onClick={abrir}
+              onKeyDown={abrir ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), abrir()) : undefined}
+              role={abrir ? "button" : undefined}
+              tabIndex={abrir ? 0 : undefined}
+              aria-label={abrir ? `${p.rotulo}: ver os dados de origem` : undefined}
+              className={abrir ? "cursor-pointer focus:outline-none [&:focus-visible>rect:first-child]:fill-[var(--surface-2)]" : undefined}
+            >
               <rect x={M.l + idx * passo} y={M.t} width={passo} height={alt} fill={hover === idx ? "var(--surface-2)" : "transparent"} opacity={0.6} />
               {colunas.map(({ s, i }, k) => {
                 const v = Math.max(p.valores[i] ?? 0, 0);
@@ -316,6 +358,7 @@ export function Colunas({
           style={{ left: `clamp(0px, calc(${((M.l + hover * passo + passo / 2) / L) * 100}% - 4.5rem), calc(100% - 9.5rem))` }}
         >
           <p className="mb-1 font-semibold text-foreground">{pontos[hover].rotulo}</p>
+          {aoClicar?.(hover) && <p className="mb-1 text-[11px] text-muted">Clique para ver os dados de origem</p>}
           {series.map((s, i) => {
             const v = pontos[hover].valores[i];
             const f = s.formato ?? (s.tipo === "linha" && s.eixoDireito ? formatoDireito : formato);
@@ -450,11 +493,14 @@ export function Ponte({
   passos,
   fim,
   formato,
+  aoClicar,
 }: {
   inicio: { rotulo: string; valor: number };
   passos: { rotulo: string; valor: number }[];
   fim: { rotulo: string; valor: number };
   formato: (v: number) => string;
+  /** Degrau que abre os dados de origem (0 = início, depois os passos, por último o fim). */
+  aoClicar?: (indice: number) => (() => void) | undefined;
 }) {
   const etapas: { rotulo: string; de: number; ate: number; tipo: "total" | "sobe" | "desce"; valor: number }[] = [{ rotulo: inicio.rotulo, de: 0, ate: inicio.valor, tipo: "total", valor: inicio.valor }];
   let corrente = inicio.valor;
@@ -483,8 +529,18 @@ export function Ponte({
         const topo = Math.min(y(e.de), y(e.ate));
         const h = Math.max(Math.abs(y(e.de) - y(e.ate)), 2);
         const cor = e.tipo === "total" ? "var(--primary)" : e.tipo === "sobe" ? "var(--warning)" : "var(--success)";
+        const abrir = aoClicar?.(i);
         return (
-          <g key={e.rotulo + i}>
+          <g
+            key={e.rotulo + i}
+            onClick={abrir}
+            onKeyDown={abrir ? (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), abrir()) : undefined}
+            role={abrir ? "button" : undefined}
+            tabIndex={abrir ? 0 : undefined}
+            aria-label={abrir ? `${e.rotulo}: ver os dados de origem` : undefined}
+            className={abrir ? "group cursor-pointer focus:outline-none" : undefined}
+          >
+            {abrir && <rect x={margem + i * passo} y={4} width={passo} height={H - 8} rx="3" className="fill-transparent group-hover:fill-[var(--surface-2)] group-focus-visible:fill-[var(--surface-2)]" />}
             <rect x={x} y={topo} width={w} height={h} rx="2" style={{ fill: cor }}>
               <title>{`${e.rotulo}: ${formato(e.valor)}`}</title>
             </rect>

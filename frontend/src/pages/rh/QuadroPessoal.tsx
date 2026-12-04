@@ -1,3 +1,5 @@
+import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
+import { TIPOS_QUADRO } from "../../components/rh/origem/quadro";
 import { Aviso, GradeKpis, Kpi, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
 import { BarrasH, Colunas, GradeDePaineis, Rosca } from "../../components/rh/graficos";
 import { fmtData, fmtDec, fmtInt, fmtPessoas } from "../../components/rh/formato";
@@ -36,12 +38,15 @@ interface Quadro extends RespostaBase {
 }
 
 const itens = (g: Grupo[]) => g.map((x) => ({ rotulo: x.rotulo, valor: x.qtd, texto: fmtInt(x.qtd) }));
+const anos = (v: number) => `${fmtDec(v)} anos`;
 
 export function QuadroPessoal() {
   const { dados: d, carregando, erro } = useRh<Quadro>("quadro");
   const k = d?.kpis;
   const variacaoQuadro = k && k.headcountInicioPeriodo ? Math.round(((k.headcount / k.headcountInicioPeriodo) - 1) * 1000) / 10 : null;
   const aniversarios = d?.aniversariosDeEmpresa;
+  // Indicador clicado: abre os colaboradores por trás do número, com o filtro da tela (GET /rh/quadro/detalhe).
+  const { pedido, abrir, porGrupo, fechar } = usePedidoDeOrigem();
 
   return (
     <PaginaRh
@@ -61,13 +66,14 @@ export function QuadroPessoal() {
               bomQuando="subir"
               vsRotulo="no período"
               sub={`${fmtInt(k.headcountInicioPeriodo)} no início`}
+              onClick={abrir({ indicador: "headcount" })}
               ajuda={`Quem estava admitido em ${fmtData(d.referencia)} e não tinha sido desligado até essa data. Afastado (férias, licença, auxílio) conta como ativo.`}
             />
-            <Kpi rotulo="Admitidos no período" valor={fmtInt(k.admitidosNoPeriodo)} tom="bom" />
-            <Kpi rotulo="Desligados no período" valor={fmtInt(k.desligadosNoPeriodo)} tom={k.desligadosNoPeriodo > k.admitidosNoPeriodo ? "ruim" : "neutro"} />
-            <Kpi rotulo="Afastados hoje" valor={fmtInt(k.afastados)} sub="férias, licenças e auxílios" />
-            <Kpi rotulo="Tempo médio de casa" valor={k.tempoMedioCasaAnos == null ? "—" : `${fmtDec(k.tempoMedioCasaAnos)} anos`} />
-            <Kpi rotulo="Idade média" valor={k.idadeMedia == null ? "—" : `${fmtDec(k.idadeMedia)} anos`} sub="só quem tem nascimento no cadastro" />
+            <Kpi rotulo="Admitidos no período" valor={fmtInt(k.admitidosNoPeriodo)} tom="bom" onClick={abrir({ indicador: "admitidos" })} />
+            <Kpi rotulo="Desligados no período" valor={fmtInt(k.desligadosNoPeriodo)} tom={k.desligadosNoPeriodo > k.admitidosNoPeriodo ? "ruim" : "neutro"} onClick={abrir({ indicador: "desligados" })} />
+            <Kpi rotulo="Afastados hoje" valor={fmtInt(k.afastados)} sub="férias, licenças e auxílios" onClick={abrir({ indicador: "afastados" })} />
+            <Kpi rotulo="Tempo médio de casa" valor={k.tempoMedioCasaAnos == null ? "—" : anos(k.tempoMedioCasaAnos)} onClick={abrir({ indicador: "tempoMedio" })} />
+            <Kpi rotulo="Idade média" valor={k.idadeMedia == null ? "—" : anos(k.idadeMedia)} sub="só quem tem nascimento no cadastro" onClick={abrir({ indicador: "idadeMedia" })} />
           </GradeKpis>
 
           <Painel
@@ -83,42 +89,43 @@ export function QuadroPessoal() {
                 { nome: "Headcount", cor: "foreground", tipo: "linha", eixoDireito: true, formato: fmtInt },
               ]}
               formatoDireito={fmtInt}
+              aoClicar={(i) => abrir({ indicador: "mes", mes: d.evolucao[i].mes })}
             />
           </Painel>
 
           <GradeDePaineis>
             <Painel titulo="Tipo de colaborador">
-              <Rosca itens={d.porTipo.map((g) => ({ rotulo: g.rotulo, valor: g.qtd }))} centro={{ valor: fmtInt(k.headcount), rotulo: "pessoas" }} />
+              <Rosca itens={d.porTipo.map((g) => ({ rotulo: g.rotulo, valor: g.qtd }))} centro={{ valor: fmtInt(k.headcount), rotulo: "pessoas" }} aoClicar={porGrupo("porTipo")} />
             </Painel>
             <Painel titulo="Gênero">
-              <Rosca itens={d.porSexo.map((g) => ({ rotulo: g.rotulo, valor: g.qtd }))} centro={{ valor: fmtInt(k.headcount), rotulo: "pessoas" }} />
+              <Rosca itens={d.porSexo.map((g) => ({ rotulo: g.rotulo, valor: g.qtd }))} centro={{ valor: fmtInt(k.headcount), rotulo: "pessoas" }} aoClicar={porGrupo("porSexo")} />
             </Painel>
             <Painel titulo="Tempo de casa" descricao="Quanto tempo de empresa o quadro atual tem.">
-              <BarrasH itens={itens(d.porTempoDeCasa)} />
+              <BarrasH itens={itens(d.porTempoDeCasa)} aoClicar={porGrupo("porTempoDeCasa")} />
             </Painel>
             <Painel titulo="Faixa etária">
-              <BarrasH itens={itens(d.porFaixaEtaria)} />
+              <BarrasH itens={itens(d.porFaixaEtaria)} aoClicar={porGrupo("porFaixaEtaria")} />
             </Painel>
             <Painel titulo="Escolaridade" descricao="Grau de instrução do cadastro.">
-              <BarrasH itens={itens(d.porEscolaridade)} />
+              <BarrasH itens={itens(d.porEscolaridade)} aoClicar={porGrupo("porEscolaridade")} />
             </Painel>
             <Painel titulo="Situação hoje" descricao="Situação do colaborador no cadastro do HCM.">
-              <BarrasH itens={itens(d.porSituacao)} />
+              <BarrasH itens={itens(d.porSituacao)} aoClicar={porGrupo("porSituacao")} />
             </Painel>
           </GradeDePaineis>
 
           <GradeDePaineis>
             <Painel titulo="Por centro de custo">
-              <BarrasH itens={itens(d.porCentroCusto)} limite={12} />
+              <BarrasH itens={itens(d.porCentroCusto)} limite={12} aoClicar={porGrupo("porCentroCusto")} />
             </Painel>
             <Painel titulo="Por cargo">
-              <BarrasH itens={itens(d.porCargo)} limite={12} />
+              <BarrasH itens={itens(d.porCargo)} limite={12} aoClicar={porGrupo("porCargo")} />
             </Painel>
             <Painel titulo="Por local de trabalho">
-              <BarrasH itens={itens(d.porLocal)} limite={12} />
+              <BarrasH itens={itens(d.porLocal)} limite={12} aoClicar={porGrupo("porLocal")} />
             </Painel>
             <Painel titulo="Por posto de trabalho">
-              <BarrasH itens={itens(d.porPosto)} limite={12} />
+              <BarrasH itens={itens(d.porPosto)} limite={12} aoClicar={porGrupo("porPosto")} />
             </Painel>
           </GradeDePaineis>
 
@@ -158,6 +165,7 @@ export function QuadroPessoal() {
             </Painel>
           </GradeDePaineis>
           <p className="text-[11.5px] text-muted">Recortes de cadastro (centro de custo, cargo, local) usam o cadastro atual do colaborador.</p>
+          {pedido && <ModalOrigemRh tela="quadro" pedido={pedido} tipos={TIPOS_QUADRO} onClose={fechar} />}
         </>
       )}
     </PaginaRh>
