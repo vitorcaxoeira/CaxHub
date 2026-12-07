@@ -4575,6 +4575,7 @@ model PlanoCiclo {
   indicadores     PlanoCicloIndicador[]
   apuracoes       PlanoApuracao[]
   avaliacoesClientes PlanoAvaliacaoCliente[]
+  anexos PlanoApuracaoAnexo[]
   resultadoGlobal PlanoCicloResultadoGlobal?
 
   @@unique([ano, semestre])
@@ -4620,6 +4621,7 @@ model PlanoParticipante {
   valoresBase PlanoValorBase[]
   apuracoes   PlanoApuracao[]
   avaliacoesClientes PlanoAvaliacaoCliente[]
+  anexos PlanoApuracaoAnexo[]
 
   @@map("plano_participantes")
 }
@@ -4686,6 +4688,9 @@ model PlanoApuracao {
   // Lançamentos do gestor (editáveis só no rascunho)
   contratoAtivoNoCiclo        Boolean  @default(true)
   cicloCompleto               Boolean  @default(true)
+  /// Interrupção formal (3.3): o REGISTRO são as datas; `interrupcaoDias` é derivado delas (fim − início + 1). Acima de 30 dias o ciclo do consultor é prorrogado por esse tanto.
+  interrupcaoInicio           DateTime? @db.Date
+  interrupcaoFim              DateTime? @db.Date
   interrupcaoDias             Int      @default(0)
   competenciasPct             Decimal? @db.Decimal(5, 2)
   certificacoesCumpriu        Boolean?
@@ -4732,6 +4737,9 @@ model PlanoApuracao {
   desfechoTexto           String?   @db.VarChar(1000)
   desfechoEm              DateTime?
   desfechoPor             Int?
+  /// Avisos do sino sobre o prazo de RESPOSTA da contestação (10 dias corridos): um de "vence em breve" e um de "venceu". Zeram quando entra nova contestação.
+  avisoPrazoEm            DateTime?
+  avisoVencidoEm          DateTime?
   encerradoEm             DateTime?
   encerradoPor            Int?
 
@@ -4776,6 +4784,31 @@ model PlanoAvaliacaoCliente {
 
   @@index([cicloId, participanteId])
   @@map("plano_avaliacoes_clientes")
+}
+
+// Evidências da apuração (regulamento 11.2): certificado oficial Senior, case (documento/apresentação) e a aprovação dele, e a Avaliação de
+// Competências. Presas ao par ciclo × participante (a linha de apuração só nasce no primeiro lançamento). Arquivo em disco (PLANO_EVIDENCIAS_DIR),
+// só o metadado aqui; download só por rota autenticada. "Cumprido" no certificado e no case só vale com anexo; certificado e case não se enviam
+// nem se excluem depois do corte de evidências (D+150) do consultor.
+model PlanoApuracaoAnexo {
+  id                  Int               @id @default(autoincrement())
+  cicloId             Int
+  ciclo               PlanoCiclo        @relation(fields: [cicloId], references: [id], onDelete: Restrict)
+  participanteId      Int
+  participante        PlanoParticipante @relation(fields: [participanteId], references: [id], onDelete: Restrict)
+  /// certificado | case | aprovacao_case | competencias
+  categoria           String            @db.VarChar(16)
+  nomeArquivo         String            @db.VarChar(255)
+  caminhoArquivo      String            @db.VarChar(500)
+  tamanhoBytes        Int
+  mimeType            String            @db.VarChar(100)
+  enviadoPor          Int
+  /// true quando quem enviou foi o próprio consultor, pelo Meu plano.
+  enviadoPeloConsultor Boolean          @default(false)
+  enviadoEm           DateTime          @default(now())
+
+  @@index([cicloId, participanteId, categoria])
+  @@map("plano_apuracao_anexos")
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

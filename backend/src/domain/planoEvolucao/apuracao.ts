@@ -54,6 +54,9 @@ export interface Lancamentos {
   /** Portão 2: os 6 meses integrais (a prorrogação por interrupção formal conta normalmente). */
   cicloCompleto: boolean;
   interrupcaoDias: number;
+  /** Registro formal da interrupção (3.3); os dias são derivados das duas datas. */
+  interrupcaoInicio?: string | null;
+  interrupcaoFim?: string | null;
   /** Portão 3: Avaliação de Competências, 0 a 100. */
   competenciasPct: number | null;
   certificacoesCumpriu: boolean | null;
@@ -70,6 +73,8 @@ export const lancamentosVazios = (): Lancamentos => ({
   contratoAtivoNoCiclo: true,
   cicloCompleto: true,
   interrupcaoDias: 0,
+  interrupcaoInicio: null,
+  interrupcaoFim: null,
   competenciasPct: null,
   certificacoesCumpriu: null,
   clientesMedia: null,
@@ -288,7 +293,7 @@ export function montarMemoriaDeCalculo(s: SnapshotApuracao, mostrarValores: bool
     nota: "Os três são eliminatórios: sem eles o ciclo não é apurado ou não pontua.",
     linhas: [
       { rotulo: "Contrato ativo durante o ciclo", valor: l.contratoAtivoNoCiclo ? "sim" : "não", tom: l.contratoAtivoNoCiclo ? "ok" : "bad" },
-      { rotulo: "Ciclo completo (6 meses)", valor: l.cicloCompleto ? "sim" : "não", tom: l.cicloCompleto ? "ok" : "bad", detalhe: l.interrupcaoDias > 30 ? `Interrupção formal de ${l.interrupcaoDias} dias: ciclo prorrogado pelo mesmo número de dias.` : undefined },
+      { rotulo: "Ciclo completo (6 meses)", valor: l.cicloCompleto ? "sim" : "não", tom: l.cicloCompleto ? "ok" : "bad", detalhe: l.interrupcaoDias > 0 ? (l.interrupcaoDias > 30 ? `Interrupção formal de ${l.interrupcaoDias} dias${l.interrupcaoInicio && l.interrupcaoFim ? ` (${l.interrupcaoInicio.split("-").reverse().join("/")} a ${l.interrupcaoFim.split("-").reverse().join("/")})` : ""}: ciclo prorrogado pelo mesmo número de dias, sem quebrar a sequência.` : `Interrupção formal de ${l.interrupcaoDias} dias (até 30 dias o ciclo não é prorrogado).`) : undefined },
       {
         rotulo: "Avaliação de Competências",
         valor: comp == null ? "não lançada" : `${nf1.format(comp)}%`,

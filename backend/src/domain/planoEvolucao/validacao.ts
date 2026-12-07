@@ -2,7 +2,7 @@
 // Mesmo desenho de domain/eficienciaAcoes.ts: `{ ok: true, dados } | { ok: false, erro }`, mensagens em português para a tela mostrar como estão.
 
 import { DEPEXE_LABELS } from "../propostasDominio";
-import { VIGENCIA_INICIO, dataIsoValida, periodoDoSemestre } from "./calendario";
+import { VIGENCIA_INICIO, dataIsoValida, diasDeInterrupcao, periodoDoSemestre } from "./calendario";
 import { CHAVES_INDICADORES, INDICADORES } from "./eficienciaIndividual";
 
 export type Validacao<T> = { ok: true; dados: T } | { ok: false; erro: string };
@@ -224,7 +224,9 @@ export const OBSERVACAO_MAX = 500;
 export interface EdicaoLancamentos {
   contratoAtivoNoCiclo?: boolean;
   cicloCompleto?: boolean;
-  interrupcaoDias?: number;
+  /** Registro formal da interrupção (3.3): as duas datas juntas, ou as duas nulas para limpar. */
+  interrupcaoInicio?: string | null;
+  interrupcaoFim?: string | null;
   competenciasPct?: number | null;
   certificacoesCumpriu?: boolean | null;
   caseCumpriu?: boolean | null;
@@ -247,10 +249,20 @@ export function validarLancamentos(corpo: unknown): Validacao<EdicaoLancamentos>
     saida[campo] = c[campo] as boolean;
   }
 
-  if (c.interrupcaoDias !== undefined) {
-    const n = Number(c.interrupcaoDias);
-    if (!Number.isInteger(n) || n < 0 || n > 366) return erro("A interrupção formal é um número de dias entre 0 e 366.");
-    saida.interrupcaoDias = n;
+  // A interrupção formal é registrada por DATAS (3.3); os dias saem delas. Digitar só o número de dias não vale mais.
+  if (c.interrupcaoDias !== undefined) return erro("Registre a interrupção formal pelas datas de início e de fim: os dias são calculados.");
+  if (c.interrupcaoInicio !== undefined || c.interrupcaoFim !== undefined) {
+    const vazio = (v: unknown) => v === undefined || v === null || v === "";
+    if (vazio(c.interrupcaoInicio) && vazio(c.interrupcaoFim)) {
+      saida.interrupcaoInicio = null;
+      saida.interrupcaoFim = null;
+    } else {
+      if (!dataIsoValida(c.interrupcaoInicio) || !dataIsoValida(c.interrupcaoFim)) return erro("Informe as duas datas da interrupção formal (início e fim).");
+      if (c.interrupcaoInicio > c.interrupcaoFim) return erro("O início da interrupção não pode ser depois do fim.");
+      if (diasDeInterrupcao(c.interrupcaoInicio, c.interrupcaoFim) > 366) return erro("A interrupção formal não pode passar de 366 dias.");
+      saida.interrupcaoInicio = c.interrupcaoInicio;
+      saida.interrupcaoFim = c.interrupcaoFim;
+    }
   }
 
   if (c.competenciasPct !== undefined) {

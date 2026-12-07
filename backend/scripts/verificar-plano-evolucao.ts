@@ -25,6 +25,9 @@ import {
 import { ItemNoCiclo, avaliarMeta, indiceDe, indicesDoCiclo } from "../src/domain/planoEvolucao/eficienciaItens";
 import { apontamentoOnline, avaliarOnline, cumpreEficienciaIndividual, ehOnline } from "../src/domain/planoEvolucao/eficienciaIndividual";
 import { PERGUNTAS_AVALIACAO, calcularMediaClientes, estadoDoLink, expiraEmDe, gerarToken, hashDoToken, tokenComFormatoValido, validarResposta } from "../src/domain/planoEvolucao/avaliacaoCliente";
+import { validarLancamentos } from "../src/domain/planoEvolucao/validacao";
+import { PRAZO_CONTESTAR_DIAS, PRAZO_RESPONDER_DIAS, calendarioDoParticipante, diasDeInterrupcao, prazoParaContestar, prazoParaResponder, prorrogacaoDias, situacaoDoPrazo } from "../src/domain/planoEvolucao/calendario";
+import { MAX_ANEXOS_POR_CATEGORIA, contagemVazia, contarPorCategoria, evidenciasFaltantes, recusaDeAnexo } from "../src/domain/planoEvolucao/evidencias";
 import { ItemEncerrado, avaliarCronograma, avaliarGlobal, calcularIndiceGlobal, cronogramaDoConsultor } from "../src/domain/planoEvolucao/eficienciaGlobal";
 import { INDICADORES_PADRAO, ParametrosDaPrevia, montarPrevia } from "../src/domain/planoEvolucao/previa";
 import {
@@ -518,6 +521,63 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
     estadoDoLink({ status: "respondido", expiraEm: exp }, new Date(exp.getTime() + 1e9)),
     estadoDoLink({ status: "cancelado", expiraEm: exp }, agora),
   ], ["gerado", "expirado", "respondido", "cancelado"]);
+}
+
+// 19. Prazos da contestação (11.3) e interrupção formal (3.3).
+{
+  confere("prazos: 5 dias para contestar e 10 para responder, corridos", [PRAZO_CONTESTAR_DIAS, PRAZO_RESPONDER_DIAS], [5, 10]);
+  confere("contestar até a devolutiva + 5 dias (virando o mês)", [prazoParaContestar("2027-06-20"), prazoParaContestar("2027-06-28")], ["2027-06-25", "2027-07-03"]);
+  confere("responder até o recebimento + 10 dias (virando o mês)", [prazoParaResponder("2027-06-26"), prazoParaResponder("2027-12-25")], ["2027-07-06", "2028-01-04"]);
+  confere("prazo: faltam dias, vence hoje (ainda no prazo) e vencida só no dia seguinte", [situacaoDoPrazo("2027-07-06", "2027-07-04"), situacaoDoPrazo("2027-07-06", "2027-07-06"), situacaoDoPrazo("2027-07-06", "2027-07-07")], [
+    { prazo: "2027-07-06", diasRestantes: 2, vencido: false },
+    { prazo: "2027-07-06", diasRestantes: 0, vencido: false },
+    { prazo: "2027-07-06", diasRestantes: -1, vencido: true },
+  ]);
+  confere("dias da interrupção contam início e fim (01/02 a 03/03/2027 = 31 dias)", [diasDeInterrupcao("2027-02-01", "2027-02-01"), diasDeInterrupcao("2027-02-01", "2027-03-02"), diasDeInterrupcao("2027-02-01", "2027-03-03")], [1, 30, 31]);
+  confere("só acima de 30 dias prorroga, pelo mesmo número de dias", [prorrogacaoDias(0), prorrogacaoDias(30), prorrogacaoDias(31), prorrogacaoDias(100)], [0, 0, 31, 100]);
+  const cal = { abertura: "2027-01-01", corteEvidencias: "2027-05-31", apuracaoAte: "2027-06-20", devolutivaEm: "2027-06-20", contestacaoAte: "2027-06-25", encerramento: "2027-06-30" };
+  confere("até 30 dias: o calendário do consultor é o do ciclo", calendarioDoParticipante(cal, 30), cal);
+  confere("40 dias: corte, apuração, devolutiva, contestação e fim andam 40 dias; a abertura não", calendarioDoParticipante(cal, 40), {
+    abertura: "2027-01-01",
+    corteEvidencias: "2027-07-10",
+    apuracaoAte: "2027-07-30",
+    devolutivaEm: "2027-07-30",
+    contestacaoAte: "2027-08-04",
+    encerramento: "2027-08-09",
+  });
+  const ok = (corpo: unknown) => validarLancamentos(corpo);
+  confere("interrupção por datas é aceita e limpa com as duas nulas", [ok({ interrupcaoInicio: "2027-02-01", interrupcaoFim: "2027-03-15" }).ok, ok({ interrupcaoInicio: null, interrupcaoFim: null }).ok], [true, true]);
+  confere("interrupção inválida: só uma data, invertida, mais de 366 dias ou dias digitados", [ok({ interrupcaoInicio: "2027-02-01" }).ok, ok({ interrupcaoInicio: "2027-03-01", interrupcaoFim: "2027-02-01" }).ok, ok({ interrupcaoInicio: "2025-01-01", interrupcaoFim: "2027-01-01" }).ok, ok({ interrupcaoDias: 40 }).ok], [false, false, false, false]);
+}
+
+// 20. Evidências (11.2): "Cumprido" só com anexo e o bloqueio no corte de evidências (D+150).
+{
+  const c0 = contagemVazia();
+  const com = (o: Partial<typeof c0>) => ({ ...c0, ...o });
+  confere("contar anexos por categoria ignora categoria desconhecida", contarPorCategoria([{ categoria: "certificado" }, { categoria: "certificado" }, { categoria: "case" }, { categoria: "x" }]), { ...c0, certificado: 2, case: 1 });
+  confere("sem lançar nada, nada é exigido", evidenciasFaltantes({ certificacoesCumpriu: null, caseCumpriu: null, competenciasPct: null }, c0), []);
+  confere("certificações 'não cumprido' não exige anexo", evidenciasFaltantes({ certificacoesCumpriu: false, caseCumpriu: false, competenciasPct: null }, c0), []);
+  confere("certificações cumpridas sem certificado = falta 1", evidenciasFaltantes({ certificacoesCumpriu: true, caseCumpriu: null, competenciasPct: null }, c0).length, 1);
+  confere("certificações cumpridas com certificado = ok", evidenciasFaltantes({ certificacoesCumpriu: true, caseCumpriu: null, competenciasPct: null }, com({ certificado: 1 })), []);
+  confere("case cumprido exige o documento E a aprovação do gestor", [
+    evidenciasFaltantes({ certificacoesCumpriu: null, caseCumpriu: true, competenciasPct: null }, c0).length,
+    evidenciasFaltantes({ certificacoesCumpriu: null, caseCumpriu: true, competenciasPct: null }, com({ case: 1 })).length,
+    evidenciasFaltantes({ certificacoesCumpriu: null, caseCumpriu: true, competenciasPct: null }, com({ aprovacao_case: 1 })).length,
+    evidenciasFaltantes({ certificacoesCumpriu: null, caseCumpriu: true, competenciasPct: null }, com({ case: 1, aprovacao_case: 1 })).length,
+  ], [1, 1, 1, 0]);
+  confere("a nota de competências (mesmo 0) exige o documento da avaliação", [
+    evidenciasFaltantes({ certificacoesCumpriu: null, caseCumpriu: null, competenciasPct: 0 }, c0).length,
+    evidenciasFaltantes({ certificacoesCumpriu: null, caseCumpriu: null, competenciasPct: 85 }, com({ competencias: 1 })).length,
+  ], [1, 0]);
+
+  const base = { quem: "consultor" as const, statusCiclo: "publicado", statusApuracao: null, hoje: "2027-05-31", corteEfetivo: "2027-05-31" };
+  confere("no último dia (D+150) o consultor ainda envia certificado e case", [recusaDeAnexo({ ...base, categoria: "certificado" }), recusaDeAnexo({ ...base, categoria: "case" })], [null, null]);
+  confere("depois do corte, nem envia nem exclui certificado e case (mesma regra)", [recusaDeAnexo({ ...base, categoria: "certificado", hoje: "2027-06-01" })?.includes("D+150"), recusaDeAnexo({ ...base, categoria: "case", hoje: "2027-06-01", quem: "gestor" })?.includes("31/05/2027")], [true, true]);
+  confere("o gestor ainda anexa a aprovação do case e as competências depois do corte, na janela de apuração", [recusaDeAnexo({ ...base, quem: "gestor", categoria: "aprovacao_case", hoje: "2027-06-10" }), recusaDeAnexo({ ...base, quem: "gestor", categoria: "competencias", hoje: "2027-06-10" })], [null, null]);
+  confere("o consultor não anexa a aprovação do case nem as competências (seriam dele mesmo)", [!!recusaDeAnexo({ ...base, categoria: "aprovacao_case" }), !!recusaDeAnexo({ ...base, categoria: "competencias" })], [true, true]);
+  confere("com a apuração fechada nada se anexa nem se exclui; ciclo em rascunho também não", [!!recusaDeAnexo({ ...base, quem: "gestor", categoria: "competencias", statusApuracao: "apurado" }), !!recusaDeAnexo({ ...base, quem: "gestor", categoria: "competencias", statusCiclo: "rascunho" })], [true, true]);
+  confere("o corte prorrogado por interrupção vale: 10/07 ainda aceita quando o corte efetivo é 10/07", recusaDeAnexo({ ...base, categoria: "certificado", hoje: "2027-07-10", corteEfetivo: "2027-07-10" }), null);
+  confere("limite de anexos por categoria", MAX_ANEXOS_POR_CATEGORIA, 10);
 }
 
 console.log(`${total - falhas}/${total} asserções ok`);

@@ -863,6 +863,18 @@ export const CONFIG_EVENTO_AUDITORIA: Record<string, ConfigEvento> = {
     icone: IconeStatus,
     resumo: (e) => `Gerou um link de Avaliação de Cliente — ${rotuloEntidade(e)}`,
   },
+  PLANO_ANEXO_ADICIONADO: {
+    tone: "primary",
+    rotuloGrupo: "Plano de Evolução",
+    icone: IconeStatus,
+    resumo: (e) => `Anexou uma evidência — ${rotuloEntidade(e)}`,
+  },
+  PLANO_ANEXO_REMOVIDO: {
+    tone: "warning",
+    rotuloGrupo: "Plano de Evolução",
+    icone: IconeEdicao,
+    resumo: (e) => `Excluiu uma evidência — ${rotuloEntidade(e)}`,
+  },
   PLANO_AVALIACAO_LINK_CANCELADO: {
     tone: "warning",
     rotuloGrupo: "Plano de Evolução",

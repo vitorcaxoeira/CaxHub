@@ -25,6 +25,7 @@ import {
   tomDaSituacaoCiclo,
   tomDoStatusApuracao,
 } from "../../lib/planoEvolucao";
+import { AnexosEvidencia } from "./AnexosEvidencia";
 import { AvaliacoesClientes } from "./AvaliacoesClientes";
 import { MemoriaCalculo } from "./MemoriaCalculo";
 
@@ -75,7 +76,11 @@ const COLUNAS_APURACAO: DefColuna<ApuracaoListaItem, (id: number) => void>[] = [
     render: (p) => (
       <>
         <Chip tom={tomDoStatusApuracao(p.status)}>{p.statusRotulo}</Chip>
-        {p.contestacaoPendente && <span className="mt-0.5 block text-[11.5px] font-medium text-warning">contestação aguardando desfecho</span>}
+        {p.contestacaoPendente && (
+          <span className={`mt-0.5 block text-[11.5px] font-medium ${p.contestacaoPrazo?.vencido ? "text-destructive" : "text-warning"}`}>
+            {p.contestacaoPrazo?.vencido ? `resposta à contestação vencida há ${-p.contestacaoPrazo.diasRestantes} dia(s)` : "contestação aguardando desfecho"}
+          </span>
+        )}
         {p.status === "rascunho" || p.status === "nao_iniciada" ? (
           <span className="mt-0.5 block text-[11.5px] text-muted">{p.pendentes.length === 0 ? "pronto para apurar" : `falta lançar: ${p.pendentes.length}`}</span>
         ) : null}
@@ -297,7 +302,8 @@ const txtNum = (t: string): number | null => {
 interface Forma {
   contratoAtivoNoCiclo: boolean;
   cicloCompleto: boolean;
-  interrupcaoDias: string;
+  interrupcaoInicio: string;
+  interrupcaoFim: string;
   competenciasPct: string;
   certificacoesCumpriu: Tri;
   caseCumpriu: Tri;
@@ -314,7 +320,8 @@ function formaDe(d: ApuracaoDetalheResposta): Forma {
   return {
     contratoAtivoNoCiclo: l.contratoAtivoNoCiclo,
     cicloCompleto: l.cicloCompleto,
-    interrupcaoDias: String(l.interrupcaoDias ?? 0),
+    interrupcaoInicio: l.interrupcaoInicio ?? "",
+    interrupcaoFim: l.interrupcaoFim ?? "",
     competenciasPct: numTxt(l.competenciasPct),
     certificacoesCumpriu: triDe(l.certificacoesCumpriu),
     caseCumpriu: triDe(l.caseCumpriu),
@@ -328,7 +335,8 @@ function corpoDe(f: Forma) {
   return {
     contratoAtivoNoCiclo: f.contratoAtivoNoCiclo,
     cicloCompleto: f.cicloCompleto,
-    interrupcaoDias: Number(f.interrupcaoDias || 0),
+    interrupcaoInicio: f.interrupcaoInicio || null,
+    interrupcaoFim: f.interrupcaoFim || null,
     competenciasPct: txtNum(f.competenciasPct),
     certificacoesCumpriu: triPara(f.certificacoesCumpriu),
     caseCumpriu: triPara(f.caseCumpriu),
@@ -517,8 +525,17 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                       Ciclo completo (6 meses)
                     </label>
                     <div>
-                      <label htmlFor="ap-int" className="text-[12px] text-muted">Interrupção formal (dias)</label>
-                      <input id="ap-int" inputMode="numeric" value={forma.interrupcaoDias} onChange={(e) => set("interrupcaoDias", e.target.value.replace(/\D/g, ""))} className={campo} />
+                      <span className="text-[12px] text-muted">Interrupção formal (início e fim)</span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input id="ap-int-ini" type="date" aria-label="Início da interrupção formal" value={forma.interrupcaoInicio} max={forma.interrupcaoFim || undefined} onChange={(e) => set("interrupcaoInicio", e.target.value)} className={campo} />
+                        <input id="ap-int-fim" type="date" aria-label="Fim da interrupção formal" value={forma.interrupcaoFim} min={forma.interrupcaoInicio || undefined} onChange={(e) => set("interrupcaoFim", e.target.value)} className={campo} />
+                      </div>
+                      {forma.interrupcaoInicio && forma.interrupcaoFim && forma.interrupcaoFim >= forma.interrupcaoInicio && (
+                        (() => {
+                          const dias = Math.round((Date.parse(forma.interrupcaoFim) - Date.parse(forma.interrupcaoInicio)) / 86_400_000) + 1;
+                          return <p className="mt-1 text-[11.5px] text-muted">{dias} dia(s){dias > 30 ? `: acima de 30, o ciclo deste consultor é prorrogado por ${dias} dias e a sequência não quebra. Salve para ver as novas datas.` : ": até 30 dias o ciclo não é prorrogado."}</p>;
+                        })()
+                      )}
                     </div>
                   </div>
                   <div>
@@ -526,6 +543,10 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                     <input id="ap-comp" inputMode="decimal" value={forma.competenciasPct} onChange={(e) => set("competenciasPct", e.target.value)} placeholder="0 a 100 (mínimo 80)" className={`${campo} sm:max-w-[220px]`} />
                     <Obs id="obs-comp" valor={forma.observacoes.competencias} onChange={(t) => setObs("competencias", t)} />
                   </div>
+                </Bloco>
+
+                <Bloco titulo="Evidências (11.2)" nota="Requisito sem evidência é requisito não cumprido: anexe o que sustenta cada lançamento. Certificado e case trancam no corte de evidências.">
+                  <AnexosEvidencia urlLista={`/api/plano-evolucao/apuracoes/${cicloId}/${participanteId}/anexos`} urlExcluir="/api/plano-evolucao/anexos" categorias={["certificado", "case", "aprovacao_case", "competencias"]} quem="gestor" onMudou={recarregarDetalhe} />
                 </Bloco>
 
                 <Bloco titulo="Requisitos individuais" nota="Cada um vale 1 ponto percentual e são indivisíveis: cumprir três dos quatro dá 0%.">
@@ -609,6 +630,11 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
             )}
 
             {/* ---- Depois de apurado ---- */}
+            {!editavel && (
+              <Cartao titulo="Evidências anexadas" nota="certificado, case, aprovação do case e avaliação de competências">
+                <AnexosEvidencia urlLista={`/api/plano-evolucao/apuracoes/${cicloId}/${participanteId}/anexos`} urlExcluir="/api/plano-evolucao/anexos" categorias={["certificado", "case", "aprovacao_case", "competencias"]} quem="gestor" />
+              </Cartao>
+            )}
             {!editavel && det.apuracao.avaliacoesClientes.formularios.length > 0 && (
               <Cartao titulo="Avaliação de Clientes (6.2)" nota="notas e comentários para a devolutiva">
                 <AvaliacoesClientes cicloId={cicloId} participanteId={participanteId} dados={det.apuracao.avaliacoesClientes} editavel={false} onAlterou={recarregarDetalhe} />
@@ -651,11 +677,25 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                     <li>
                       Devolutiva em <b>{dataBr(det.apuracao.devolutiva.em)}</b>
                       {det.apuracao.devolutiva.observacao ? <span className="text-muted"> — {det.apuracao.devolutiva.observacao}</span> : null}
+                      {!det.apuracao.contestacao && (
+                        <span className="mt-0.5 block text-[12px] text-muted">
+                          Contestação em até 5 dias corridos: <b className="text-foreground">{dataBr(det.apuracao.devolutiva.contestarAte.prazo)}</b>
+                          {det.apuracao.devolutiva.contestarAte.vencido ? " (prazo encerrado: não se recebe contestação depois dele)" : det.apuracao.devolutiva.contestarAte.diasRestantes === 0 ? " (último dia)" : ` (faltam ${det.apuracao.devolutiva.contestarAte.diasRestantes} dia(s))`}
+                        </span>
+                      )}
                     </li>
                   )}
                   {det.apuracao.contestacao && (
                     <li>
                       Contestação{det.apuracao.contestacao.recebidaEm ? ` recebida em ${dataBr(det.apuracao.contestacao.recebidaEm)}` : ""}: <span className="text-muted">{det.apuracao.contestacao.texto}</span>
+                      {det.apuracao.contestacao.resposta && (
+                        <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                          Resposta formal em até 10 dias corridos: <b className="text-foreground">{dataBr(det.apuracao.contestacao.resposta.prazo)}</b>
+                          <Chip tom={det.apuracao.contestacao.resposta.vencido ? "bad" : det.apuracao.contestacao.resposta.diasRestantes <= 2 ? "warn" : "ok"}>
+                            {det.apuracao.contestacao.resposta.vencido ? `vencida há ${-det.apuracao.contestacao.resposta.diasRestantes} dia(s)` : det.apuracao.contestacao.resposta.diasRestantes === 0 ? "vence hoje" : `vence em ${det.apuracao.contestacao.resposta.diasRestantes} dia(s)`}
+                          </Chip>
+                        </span>
+                      )}
                     </li>
                   )}
                   {det.apuracao.desfecho && (

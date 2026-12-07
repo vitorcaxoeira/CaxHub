@@ -193,6 +193,8 @@ export interface LancamentosDto {
   contratoAtivoNoCiclo: boolean;
   cicloCompleto: boolean;
   interrupcaoDias: number;
+  interrupcaoInicio?: string | null;
+  interrupcaoFim?: string | null;
   competenciasPct: number | null;
   certificacoesCumpriu: boolean | null;
   clientesMedia: number | null;
@@ -252,6 +254,8 @@ export interface ApuracaoListaItem {
   efetivou: boolean;
   devolutivaEm: string | null;
   contestacaoPendente: boolean;
+  /** Prazo de resposta (10 dias corridos) da contestação aberta; null sem contestação aberta. */
+  contestacaoPrazo: SituacaoPrazoDto | null;
   /** Só o admin recebe. */
   valorHora?: number | null;
 }
@@ -306,8 +310,11 @@ export interface ApuracaoDetalheResposta {
       valorHora?: number;
       valorHoraBase?: number;
     } | null;
-    devolutiva: { em: string; observacao: string | null } | null;
-    contestacao: { recebidaEm: string | null; texto: string } | null;
+    devolutiva: { em: string; observacao: string | null; contestarAte: SituacaoPrazoDto } | null;
+    contestacao: { recebidaEm: string | null; texto: string; resposta: SituacaoPrazoDto | null } | null;
+    /** Calendário deste consultor: o do ciclo, prorrogado quando a interrupção formal passa de 30 dias. */
+    calendario: { abertura: string; corteEvidencias: string; apuracaoAte: string; devolutivaEm: string; contestacaoAte: string; encerramento: string };
+    prorrogadoPorInterrupcao: boolean;
     desfecho: { resultado: "mantida" | "procedente"; texto: string | null; em: string | null } | null;
     encerradoEm: string | null;
     revisoes: number;
@@ -386,6 +393,13 @@ export function matrizDoRegulamento(base = 100): { ciclo: number; reforcador: nu
 
 // ---------------------------------------------------------------- Avaliação de Clientes por link (6.2.1)
 
+/** Prazo em dias corridos: `diasRestantes` 0 = vence hoje, negativo = venceu há tantos dias. */
+export interface SituacaoPrazoDto {
+  prazo: string;
+  diasRestantes: number;
+  vencido: boolean;
+}
+
 export type EstadoAvaliacao = "gerado" | "respondido" | "cancelado" | "expirado";
 
 export interface AvaliacaoFormularioDto {
@@ -421,4 +435,37 @@ export const rotuloEstadoAvaliacao: Record<EstadoAvaliacao, string> = {
   respondido: "Respondido",
   cancelado: "Cancelado",
   expirado: "Expirado",
+};
+
+// ---------------------------------------------------------------- anexos de evidência (11.2)
+
+export type CategoriaAnexo = "certificado" | "case" | "aprovacao_case" | "competencias";
+
+export interface AnexoEvidenciaDto {
+  id: number;
+  categoria: CategoriaAnexo;
+  categoriaRotulo: string;
+  nomeArquivo: string;
+  tamanhoBytes: number;
+  enviadoEm: string;
+  enviadoPeloConsultor: boolean;
+}
+
+export interface EstadoAnexosDto {
+  anexos: AnexoEvidenciaDto[];
+  /** Corte de evidências (D+150) deste consultor, já prorrogado quando há interrupção formal acima de 30 dias. */
+  corteEvidencias: string;
+  prazoEncerrado: boolean;
+  apuracaoFechada: boolean;
+  /** Categorias que esta pessoa pode anexar agora (vazio = trancado). */
+  categoriasPermitidas: CategoriaAnexo[];
+  /** O que falta anexar para os lançamentos feitos valerem. */
+  faltando: string[];
+}
+
+export const rotuloCategoriaAnexo: Record<CategoriaAnexo, string> = {
+  certificado: "Certificado Senior",
+  case: "Case Técnico (documento e apresentação)",
+  aprovacao_case: "Aprovação do case pelo gestor",
+  competencias: "Avaliação de Competências",
 };

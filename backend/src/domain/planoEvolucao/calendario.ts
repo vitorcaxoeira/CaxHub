@@ -88,5 +88,43 @@ export function fimProrrogado(fim: string, diasDeInterrupcao: number): string {
   return diasDeInterrupcao > 30 ? somarDias(fim, diasDeInterrupcao) : fim;
 }
 
+/** Dias corridos de uma interrupção formal, início e fim incluídos (3.3). */
+export const diasDeInterrupcao = (inicio: string, fim: string) => diasEntre(inicio, fim) + 1;
+/** Quanto o ciclo do consultor é prorrogado: só a interrupção acima de 30 dias prorroga, e pelo mesmo número de dias. */
+export const prorrogacaoDias = (diasDeInterrupcaoFormal: number) => (diasDeInterrupcaoFormal > 30 ? diasDeInterrupcaoFormal : 0);
+
+/**
+ * Calendário EFETIVO de um consultor com interrupção formal acima de 30 dias (3.3): o fim e todos os marcos que dependem dele (corte de evidências,
+ * apuração, devolutiva, contestação) andam o mesmo número de dias. A abertura não muda. Até 30 dias devolve o calendário do ciclo como está.
+ */
+export function calendarioDoParticipante(cal: CalendarioDoCiclo, diasDeInterrupcaoFormal: number): CalendarioDoCiclo {
+  const d = prorrogacaoDias(diasDeInterrupcaoFormal);
+  if (d === 0) return cal;
+  return {
+    abertura: cal.abertura,
+    corteEvidencias: somarDias(cal.corteEvidencias, d),
+    apuracaoAte: somarDias(cal.apuracaoAte, d),
+    devolutivaEm: somarDias(cal.devolutivaEm, d),
+    contestacaoAte: somarDias(cal.contestacaoAte, d),
+    encerramento: somarDias(cal.encerramento, d),
+  };
+}
+
+// Prazos da contestação (item 11.3), em dias CORRIDOS: o consultor tem 5 dias depois da devolutiva para contestar e a gestão tem 10 dias depois do
+// recebimento para responder formalmente.
+export const PRAZO_CONTESTAR_DIAS = 5;
+export const PRAZO_RESPONDER_DIAS = 10;
+export const prazoParaContestar = (devolutivaEm: string) => somarDias(devolutivaEm, PRAZO_CONTESTAR_DIAS);
+export const prazoParaResponder = (recebidaEm: string) => somarDias(recebidaEm, PRAZO_RESPONDER_DIAS);
+
+export interface SituacaoDoPrazo {
+  prazo: string;
+  /** Dias até o prazo (0 = vence hoje; negativo = venceu há tantos dias). */
+  diasRestantes: number;
+  /** Venceu: hoje já é depois do prazo. No próprio dia do prazo ainda está no prazo. */
+  vencido: boolean;
+}
+export const situacaoDoPrazo = (prazo: string, hoje: string): SituacaoDoPrazo => ({ prazo, diasRestantes: diasEntre(hoje, prazo), vencido: hoje > prazo });
+
 /** O ciclo está em andamento na data? (início e fim incluídos) */
 export const cicloContem = (inicio: string, fim: string, iso: string) => iso >= inicio && iso <= fim;

@@ -52,6 +52,10 @@ function destinoDaNotificacao(n: Notificacao): string | null {
     case "plano_ciclo_publicado":
     case "plano_resultado_disponivel":
       return "/projetos/meu-plano";
+    // Prazo de resposta da contestação (10 dias): chega a quem administra o Plano e leva à Apuração.
+    case "plano_contestacao_prazo":
+    case "plano_contestacao_vencida":
+      return "/projetos/plano-evolucao?aba=apuracao";
   }
 
   // atividade_movida, novo_comentario, horas_excedentes e qualquer tipo futuro com atividade.

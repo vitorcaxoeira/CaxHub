@@ -46,6 +46,7 @@ import {
   rotuloCiclo,
 } from "./planoEvolucaoComum";
 import { planoApuracaoRouter } from "./planoEvolucaoApuracao";
+import { planoAnexosRouter } from "./planoEvolucaoAnexos";
 
 // Plano de Evolução Profissional e Eficiência (consultores PJ) — Fase 1. Plano completo: docs/plano-evolucao/PLANO.md.
 //
@@ -724,3 +725,5 @@ planoEvolucaoRouter.get("/meu", async (_req, res) => {
 
 // Fase 2: apuração, devolutiva, contestação, memória de cálculo, PDF e CSV. Montado aqui pra herdar o login e o acesso já resolvidos acima.
 planoEvolucaoRouter.use(planoApuracaoRouter);
+// Anexos de evidência (11.2): gestor e o próprio consultor. Mesmo motivo: herda o login e o acesso.
+planoEvolucaoRouter.use(planoAnexosRouter);
