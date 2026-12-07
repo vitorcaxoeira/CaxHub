@@ -75,7 +75,7 @@ export function PontoHoras() {
               valor={fmtHoras(k.saldoBancoTotal)}
               tom={k.saldoBancoTotal < 0 ? "atencao" : "neutro"}
               sub={`${fmtHoras(k.saldoPositivo)} a favor · ${fmtHoras(k.saldoNegativo)} devedor`}
-              ajuda="Σ sinal × (quantidade − parte já liquidada) dos lançamentos do banco, até a data final, de quem está ativo. Positivo = horas a favor do colaborador; negativo = colaborador devendo horas à empresa."
+              ajuda="Σ sinal × quantidade dos lançamentos do banco de horas vigente, até a data final, de quem está ativo (confere com o relatório HRBH009 do Senior). Positivo = horas a favor do colaborador; negativo = colaborador devendo horas à empresa."
             />
           </GradeKpis>
 

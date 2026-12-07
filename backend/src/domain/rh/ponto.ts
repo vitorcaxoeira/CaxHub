@@ -15,10 +15,14 @@ import { condicoesColaborador, FiltroRh } from "./filtros";
 // Na Soeltech quase tudo é crédito de banco: não há HE paga no período, então a tela mostra o que
 // existe (crédito) em vez de um zero enganoso nas pagas.
 //
-// Saldo do banco (R011LAN, minutos): cada lançamento tem sinal (+/−), quantidade e a parte já
-// liquidada (`qtdpag`). Saldo em aberto = Σ sinal × (quantidade − liquidada). O aging do crédito em
-// aberto mostra o que está envelhecendo: o acordo individual de banco de horas vence em 6 meses (CLT
-// art. 59, § 5º), então crédito com mais de 180 dias é risco de passivo.
+// Saldo do banco (R011LAN, minutos): cada lançamento tem sinal (+/−) e quantidade. Saldo = Σ sinal × quantidade,
+// SÓ do banco vigente de cada colaborador (o de maior código com lançamento até a data; hoje o 010, os bancos 1, 2, 3
+// e 5 foram encerrados em 2025 e o saldo deles não é mais o saldo do colaborador). Conferido contra o relatório
+// HRBH009 do Senior (20 de 21 pessoas batem ao minuto; a 21ª difere 15 min por ter sido emitido no meio do dia).
+// ATENÇÃO: NÃO abater `qtdpag`. Conferido contra o HRBH009: o relatório do Senior não deduz essa coluna (um débito de
+// 528 min com 266 em `qtdpag` continua debitando 528); abatê-la deixava o saldo errado, e somar os bancos antigos junto
+// inflava o saldo (era a causa do saldo divergente do relatório). O aging do crédito mostra o que está envelhecendo: o acordo
+// individual de banco de horas vence em 6 meses (CLT art. 59, § 5º), então crédito com mais de 180 dias é risco de passivo.
 
 const HE_PAGAS = [16, 66, 301, 302, 303, 304];
 const BH_CREDITO = [901, 903, 911, 912];
@@ -31,16 +35,24 @@ interface SaldoDoBanco {
   numemp: number; tipcol: number; numcad: number; nome: string; ccu: string; cargo: string; saldo: number; c90: number; c180: number; cmais: number;
 }
 
-/** Banco de horas: saldo em aberto, na data final, de quem está ativo, e o crédito em aberto por idade do lançamento. */
+/** Banco de horas: saldo na data final, de quem está ativo, no banco vigente, e o crédito por idade do lançamento. */
 function saldosDoBanco(f: FiltroRh, cond: Prisma.Sql): Promise<SaldoDoBanco[]> {
   return consulta<SaldoDoBanco>(Prisma.sql`
+    WITH vigente AS (
+      SELECT b.numemp, b.tipcol, b.numcad, max(b.codbhr) AS codbhr
+      FROM hcm_lancamentos_bh b
+      WHERE b.datlan <= ${f.ate}::date AND b.removido_em_senior IS NULL
+      GROUP BY b.numemp, b.tipcol, b.numcad
+    )
     SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, ${Prisma.raw(rotuloCcu())} AS ccu, ${Prisma.raw(rotuloCargo())} AS cargo,
-           COALESCE(sum((CASE l.sinlan WHEN '+' THEN 1 ELSE -1 END) * (l.qtdhor - COALESCE(l.qtdpag, 0))), 0)::float8 AS saldo,
-           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan <= 90), 0)::float8 AS c90,
-           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan BETWEEN 91 AND 180), 0)::float8 AS c180,
-           COALESCE(sum(l.qtdhor - COALESCE(l.qtdpag, 0)) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan > 180), 0)::float8 AS cmais
+           COALESCE(sum((CASE l.sinlan WHEN '+' THEN 1 ELSE -1 END) * l.qtdhor), 0)::float8 AS saldo,
+           COALESCE(sum(l.qtdhor) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan <= 90), 0)::float8 AS c90,
+           COALESCE(sum(l.qtdhor) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan BETWEEN 91 AND 180), 0)::float8 AS c180,
+           COALESCE(sum(l.qtdhor) FILTER (WHERE l.sinlan = '+' AND ${f.ate}::date - l.datlan > 180), 0)::float8 AS cmais
     FROM hcm_colaboradores c
-    LEFT JOIN hcm_lancamentos_bh l ON l.numemp = c.numemp AND l.tipcol = c.tipcol AND l.numcad = c.numcad AND l.datlan <= ${f.ate}::date AND l.removido_em_senior IS NULL
+    LEFT JOIN vigente v ON v.numemp = c.numemp AND v.tipcol = c.tipcol AND v.numcad = c.numcad
+    LEFT JOIN hcm_lancamentos_bh l ON l.numemp = c.numemp AND l.tipcol = c.tipcol AND l.numcad = c.numcad AND l.codbhr = v.codbhr
+         AND l.datlan <= ${f.ate}::date AND l.removido_em_senior IS NULL
     ${Prisma.raw(joinCcu())} ${Prisma.raw(joinCargo())}
     WHERE ${cond} AND c.sitafa <> 7 AND c.datadm <= ${f.ate}::date
     GROUP BY c.numemp, c.tipcol, c.numcad, c.nomfun, 5, 6`);
@@ -155,7 +167,7 @@ export async function ponto(f: FiltroRh, individual: boolean) {
     maioresSaldos,
     definicoes: {
       extras: "Situações do ponto: pagas (16, 66, 301-304) + crédito de banco de horas (901, 903, 911, 912).",
-      saldo: "Σ sinal × (quantidade − parte já liquidada) dos lançamentos do banco de horas, até a data final.",
+      saldo: "Σ sinal × quantidade dos lançamentos do banco de horas vigente de cada colaborador, até a data final (confere com o relatório HRBH009 do Senior).",
       aging: "Saldo positivo por idade, consumindo primeiro os créditos mais antigos (débitos e compensações abatem do mais velho). Acima de 180 dias passa do prazo legal do acordo individual (CLT art. 59, § 5º).",
     },
   };
@@ -228,7 +240,7 @@ export async function detalhePonto(f: FiltroRh, p: PedidoDeDetalhe, individual: 
 
   if (p.indicador === "saldoBanco" || p.indicador === "aging") {
     const saldos = (await saldosDoBanco(f, condicoesColaborador(f))).filter((s) => Math.abs(s.saldo) > 0).sort((a, b) => b.saldo - a.saldo);
-    const NOTA = "Σ sinal × (quantidade − parte já liquidada) dos lançamentos do banco até a data final, de quem está ativo. Na idade, os débitos consomem primeiro os créditos mais antigos.";
+    const NOTA = "Σ sinal × quantidade dos lançamentos do banco vigente até a data final, de quem está ativo. Na idade, os débitos consomem primeiro os créditos mais antigos.";
     const devolver = (titulo: string, linhas: LinhaDeSaldo[], valor: number, conta: PassoDaConta[]) =>
       respostaDeOrigem<LinhaDeSaldo>({ tipoLinha: "saldos", formato: "horas", titulo, subtitulo: `em ${dataBr(f.ate)}`, valor, conta, nota: NOTA, linhas }, individual, "centroCusto", ["saldo"]);
     if (p.indicador === "saldoBanco") {
