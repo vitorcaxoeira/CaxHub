@@ -1,6 +1,7 @@
 import { prisma } from "../db/prisma";
 import { RAT_ITEM_VALIDO } from "./eficienciaDados";
-import { SITPRO_GANHAS } from "./propostasDominio";
+import { DEPEXES_PLANO_EVOLUCAO, SITPRO_GANHAS } from "./propostasDominio";
+import { normalizarDataEntrada, paraDate } from "./datasCronograma";
 import { ItemEncerrado } from "./planoEvolucao/eficienciaGlobal";
 
 // Encerramento de ITEM da proposta pelo quadro Kanban (decisão do Vitor, 07/12/2026). O item do Senior não tem data de encerramento,
@@ -118,4 +119,46 @@ export async function moverEncerraItem(atividadeId: number): Promise<{ encerra: 
 export async function itemTemDataPrevistaFim(codemp: number, codpro: number, seqite: number): Promise<boolean> {
   const p = await prisma.propostaItemPlanejamento.findUnique({ where: { codemp_codpro_seqite: { codemp, codpro, seqite } }, select: { dataPrevistaFim: true } });
   return p?.dataPrevistaFim != null;
+}
+
+// ---------------------------------------------------------------- data prevista de fim obrigatória (decisão do Vitor, 07/12/2026)
+// Item da ÁREA do Plano de Evolução (depexe 8/9) precisa da data prevista de fim em dois momentos: ao ALOCAR consultor e ao ENCERRAR o
+// item (mover o último cartão para a coluna final). É ela que alimenta o "Cumprimento de cronogramas" (6.4). Item de outro departamento
+// não é exigido.
+
+export const exigeDataPrevistaFim = (depexe: number | null | undefined): boolean => depexe != null && DEPEXES_PLANO_EVOLUCAO.includes(depexe);
+
+export const MENSAGEM_DATA_PREVISTA_ITEM =
+  "Informe a data prevista de fim do item antes de alocar: itens de Consultoria ERP e HCM precisam dela para o cumprimento de cronogramas do Plano de Evolução.";
+export const MENSAGEM_ENCERRAR_SEM_DATA =
+  "Este movimento encerra o item, e ele não tem data prevista de fim. Informe a data prevista de fim do item (Alocação › Cronograma) antes de encerrar.";
+
+export type ResultadoDataItem = { ok: true } | { ok: false; erro: string };
+
+/**
+ * Garante a data prevista de fim do item antes de alocar. Se já existe, passa. Se não existe e veio `dataInline` (modo "item", em que
+ * a alocação e o item são a mesma coisa), grava no planejamento do item. No modo estrutura a data do item é editada no Cronograma, onde
+ * a hierarquia de datas é validada: aqui ela só é cobrada.
+ */
+export async function garantirDataPrevistaFimItem(args: {
+  codemp: number;
+  codpro: number;
+  seqite: number;
+  depexe: number | null;
+  dataInline?: unknown;
+  codusu: number | null;
+}): Promise<ResultadoDataItem> {
+  if (!exigeDataPrevistaFim(args.depexe)) return { ok: true };
+  if (await itemTemDataPrevistaFim(args.codemp, args.codpro, args.seqite)) return { ok: true };
+  const bruto = args.dataInline;
+  if (bruto === undefined || bruto === null || bruto === "") return { ok: false, erro: MENSAGEM_DATA_PREVISTA_ITEM };
+  const iso = normalizarDataEntrada(bruto);
+  if (iso == null) return { ok: false, erro: "Data prevista de fim do item inválida" };
+  const data = paraDate(iso);
+  await prisma.propostaItemPlanejamento.upsert({
+    where: { codemp_codpro_seqite: { codemp: args.codemp, codpro: args.codpro, seqite: args.seqite } },
+    create: { codemp: args.codemp, codpro: args.codpro, seqite: args.seqite, dataPrevistaFim: data, atualizadoPor: args.codusu },
+    update: { dataPrevistaFim: data, atualizadoPor: args.codusu },
+  });
+  return { ok: true };
 }
