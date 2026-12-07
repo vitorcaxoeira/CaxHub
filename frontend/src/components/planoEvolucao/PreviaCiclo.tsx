@@ -38,11 +38,6 @@ export function PreviaCiclo({ previa }: { previa: PreviaResposta }) {
 
   return (
     <div className="space-y-5">
-      {previa.ensaio && (
-        <p className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2.5 text-[13px] text-foreground" role="status">
-          <b>Ciclo de ensaio.</b> {ciclo.rotulo} é anterior à vigência do plano (01/01/2027): a prévia simula o ciclo com dados reais e inclui todos os participantes ativos.
-        </p>
-      )}
       {ciclo.status === "rascunho" && (
         <p className="rounded-md border border-border bg-surface-2/60 px-4 py-2.5 text-[13px] text-muted" role="status">
           <b className="text-foreground">Rascunho.</b> Os parâmetros ainda podem mudar. Ao publicar, ficam travados até o fim do ciclo.
@@ -60,7 +55,7 @@ export function PreviaCiclo({ previa }: { previa: PreviaResposta }) {
         />
         <Indicador rotulo="Horas da área no ciclo" valor={<>{hn(g.executadoMin)}<small className="ml-0.5 text-[13px] font-medium text-muted">h</small></>} sub={`${hn(g.dentroMin)} h dentro do orçado · ${hn(g.acimaMin)} h acima`} />
         <Indicador rotulo="Itens com horas" valor={g.itens} sub={`departamentos: ${ciclo.departamentosAreaRotulos.join(" e ")}`} />
-        <Indicador rotulo="Participantes avaliados" valor={consultores.length} sub={ciclo.definicaoOnline === "A" ? "online = só Start/Stop" : "online = Start/Stop + Senior no mesmo dia"} />
+        <Indicador rotulo="Participantes avaliados" valor={consultores.length} sub="online = só Start/Stop" />
       </div>
 
       <Cartao
@@ -100,7 +95,7 @@ export function PreviaCiclo({ previa }: { previa: PreviaResposta }) {
                     </td>
                     <td className="whitespace-nowrap px-2.5 py-2 text-right">
                       {c.produtividade.semBase ? (
-                        <span className="text-[12px] text-muted" title={`Menos de ${ciclo.amostraMinimaHoras} h executadas no ciclo: sem base para avaliar`}>sem base</span>
+                        <span className="text-[12px] text-muted" title={ciclo.amostraMinimaHoras > 0 ? `Menos de ${ciclo.amostraMinimaHoras} h executadas no ciclo: sem base para avaliar` : "Sem horas executadas no ciclo: sem base para avaliar"}>sem base</span>
                       ) : (
                         <span className={`font-mono font-semibold tabular-nums ${c.produtividade.atingiu == null ? "text-foreground" : c.produtividade.atingiu ? "text-success" : "text-destructive"}`}>{pctNum(c.produtividade.indice)}</span>
                       )}
@@ -131,7 +126,7 @@ export function PreviaCiclo({ previa }: { previa: PreviaResposta }) {
           </TabelaRolavel>
         )}
         <p className="mt-3 text-[12px] text-muted">
-          Horas de cada consultor nos itens da área ({ciclo.departamentosAreaRotulos.join(" e ")}) no ciclo; abaixo de {ciclo.amostraMinimaHoras} h o indicador fica "sem base" e não reprova ninguém.
+          Horas de cada consultor nos itens da área ({ciclo.departamentosAreaRotulos.join(" e ")}) no ciclo{ciclo.amostraMinimaHoras > 0 ? `; abaixo de ${ciclo.amostraMinimaHoras} h o indicador fica "sem base" e não reprova ninguém` : ""}.
           {!mostraValores && " Valores em R$ aparecem só para o administrador e os gestores da Consultoria ERP e HCM."}
         </p>
       </Cartao>

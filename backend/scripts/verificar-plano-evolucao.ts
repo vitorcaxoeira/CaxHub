@@ -148,8 +148,8 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   // Não apurado
   const inativo = apurarCiclo({ baseCentavos: 10000, consecutivos: 3 }, { ...tudo(true), contratoAtivoNoCiclo: false });
   confere("contrato inativo: não apurado, sem percentual", [inativo.resultado.status, inativo.resultado.percentualBp, inativo.resultado.motivos], ["nao_apurado", 0, ["contrato"]]);
-  confere("não apurado NÃO quebra a sequência por padrão", inativo.proximo.consecutivos, 3);
-  confere("não apurado quebra a sequência se o parâmetro mandar", apurarCiclo({ baseCentavos: 10000, consecutivos: 3 }, { ...tudo(true), cicloCompleto: false }, { naoApuradoQuebraSequencia: true }).proximo.consecutivos, 0);
+  confere("não apurado ZERA a sequência (item 9, regra fixa)", inativo.proximo.consecutivos, 0);
+  confere("ciclo incompleto também zera a sequência", apurarCiclo({ baseCentavos: 10000, consecutivos: 3 }, { ...tudo(true), cicloCompleto: false }).proximo.consecutivos, 0);
   // Projeção com requisitos em aberto
   const parcial: EntradaApuracao = { ...tudo(true), certificacoes: null, competenciasPct: null, global: null };
   const proj = apurarCiclo({ baseCentavos: 10000, consecutivos: 2 }, parcial).resultado;
@@ -249,21 +249,20 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   confere("indicador de peso zero é ignorado", cumpreEficienciaIndividual([ind("a", 100, true), ind("z", 0, false)]).cumpriu, true);
 }
 
-// 13. Apontamento online (definições A e B, medidas na Fase 0).
+// 13. Apontamento online: só o Start/Stop ao vivo conta (item 6.4; a definição B foi removida).
 {
   const horas = [
-    { minutos: h(40), origem: "ao_vivo" as const, atrasoDias: null },
-    { minutos: h(10), origem: "solicitacao" as const, atrasoDias: null },
-    { minutos: h(10), origem: "sessao_tardia" as const, atrasoDias: null },
-    { minutos: h(20), origem: "senior" as const, atrasoDias: 0 },
-    { minutos: h(20), origem: "senior" as const, atrasoDias: 6 },
+    { minutos: h(40), origem: "ao_vivo" as const },
+    { minutos: h(10), origem: "solicitacao" as const },
+    { minutos: h(10), origem: "sessao_tardia" as const },
+    { minutos: h(20), origem: "senior" as const },
+    { minutos: h(20), origem: "senior" as const },
   ];
-  confere("definição A: só o ao vivo (40 de 100 h)", apontamentoOnline(horas, "A"), { totalMin: h(100), onlineMin: h(40), pct: 40 });
-  confere("definição B: soma o Senior registrado no mesmo dia (60 de 100 h)", apontamentoOnline(horas, "B").pct, 60);
-  confere("Senior sem data de registro nunca é online", ehOnline({ minutos: 60, origem: "senior", atrasoDias: null }, "B"), false);
-  confere("solicitação aprovada é retroativo explícito, nunca online", [ehOnline(horas[1], "A"), ehOnline(horas[1], "B")], [false, false]);
-  confere("sem horas = sem percentual", apontamentoOnline([], "A").pct, null);
-  confere("amostra mínima e meta", [avaliarOnline(apontamentoOnline(horas, "A"), 50, h(10)).atingiu, avaliarOnline(apontamentoOnline(horas, "B"), 50, h(10)).atingiu, avaliarOnline(apontamentoOnline(horas.slice(0, 1), "A"), 50, h(100)).semBase], [false, true, true]);
+  confere("só o ao vivo é online (40 de 100 h)", apontamentoOnline(horas), { totalMin: h(100), onlineMin: h(40), pct: 40 });
+  confere("lançamento direto no Senior nunca é online, nem no mesmo dia", ehOnline({ minutos: 60, origem: "senior" }), false);
+  confere("solicitação aprovada é retroativo explícito, nunca online", ehOnline(horas[1]), false);
+  confere("sem horas = sem percentual", apontamentoOnline([]).pct, null);
+  confere("amostra mínima e meta", [avaliarOnline(apontamentoOnline(horas), 50, h(10)).atingiu, avaliarOnline(apontamentoOnline(horas.slice(0, 1)), 50, h(100)).semBase, avaliarOnline(apontamentoOnline(horas.slice(0, 1)), 50, 0).semBase], [false, true, false]);
 }
 
 // 14. Validação das entradas (ciclo, participante, valor base).
@@ -271,8 +270,9 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   const erroDe = (v: { ok: boolean; erro?: string }) => (v.ok ? null : v.erro);
   confere("novo ciclo válido", validarNovoCiclo({ ano: 2027, semestre: 2 }), { ok: true, dados: { ano: 2027, semestre: 2 } });
   confere("novo ciclo: ano e semestre inválidos", [erroDe(validarNovoCiclo({ ano: 2020, semestre: 1 })) != null, erroDe(validarNovoCiclo({ ano: 2027, semestre: 3 })) != null], [true, true]);
-  const ed = validarEdicaoCiclo({ metaEficienciaGlobal: "85,5", departamentosArea: [9, 8, 9], amostraMinimaHoras: 12, definicaoOnline: "B", indicadores: [{ chave: "produtividade", peso: 50, meta: "90", ativo: true }, { chave: "retrabalho", peso: 10, meta: 77 }] });
-  confere("edição aceita vírgula decimal, ordena e deduplica a área", ed.ok && [ed.dados.metaEficienciaGlobal, ed.dados.departamentosArea, ed.dados.amostraMinimaHoras, ed.dados.definicaoOnline], [85.5, [8, 9], 12, "B"]);
+  confere("novo ciclo: nada antes da vigência (01/01/2027), nem como simulação", [erroDe(validarNovoCiclo({ ano: 2026, semestre: 2 })) != null, erroDe(validarNovoCiclo({ ano: 2026, semestre: 1 })) != null, validarNovoCiclo({ ano: 2027, semestre: 1 }).ok], [true, true, true]);
+  const ed = validarEdicaoCiclo({ metaEficienciaGlobal: "85,5", departamentosArea: [9, 8, 9], amostraMinimaHoras: 12, indicadores: [{ chave: "produtividade", peso: 50, meta: "90", ativo: true }, { chave: "retrabalho", peso: 10, meta: 77 }] });
+  confere("edição aceita vírgula decimal, ordena e deduplica a área", ed.ok && [ed.dados.metaEficienciaGlobal, ed.dados.departamentosArea, ed.dados.amostraMinimaHoras], [85.5, [8, 9], 12]);
   confere("meta de indicador MANUAL é descartada (só automático tem meta)", ed.ok && ed.dados.indicadores?.find((i) => i.chave === "retrabalho")?.meta, null);
   confere("indicador sem 'ativo' fica ativo por padrão", ed.ok && ed.dados.indicadores?.find((i) => i.chave === "retrabalho")?.ativo, true);
   confere("só o que veio no corpo entra na edição", validarEdicaoCiclo({ amostraMinimaHoras: 3 }), { ok: true, dados: { amostraMinimaHoras: 3 } });
@@ -283,9 +283,8 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
     ["meta texto", { metaEficienciaGlobal: "abc" }],
     ["departamento inexistente", { departamentosArea: [99] }],
     ["área vazia", { departamentosArea: [] }],
-    ["online Z", { definicaoOnline: "Z" }],
     ["nota 0", { notaMinimaEficienciaIndividual: 0 }],
-    ["booleano inválido", { naoApuradoQuebraSequencia: "sim" }],
+    ["amostra negativa", { amostraMinimaHoras: -1 }],
     ["data impossível", { corteEvidencias: "2027-02-30" }],
     ["indicador desconhecido", { indicadores: [{ chave: "x", peso: 1 }] }],
     ["indicador repetido", { indicadores: [{ chave: "produtividade", peso: 1 }, { chave: "produtividade", peso: 2 }] }],
@@ -327,9 +326,7 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   const params: ParametrosDaPrevia = {
     metaEficienciaGlobal: 60,
     amostraMinimaHoras: 10,
-    definicaoOnline: "A",
     notaMinimaEficienciaIndividual: 100,
-    naoApuradoQuebraSequencia: false,
     indicadores: [
       { chave: "produtividade", tipo: "automatico", peso: 60, meta: 80, ativo: true },
       { chave: "apontamento_online", tipo: "automatico", peso: 40, meta: 50, ativo: true },
@@ -342,9 +339,9 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
     { codemp: 1, codpro: 2, seqite: 1, vendido: h(500), executadoAntes: 0, horas: [{ id: 3, codfor: 1, minutos: h(30) }, { id: 4, codfor: 3, minutos: h(5) }] },
   ];
   const online = new Map([
-    [1, [{ minutos: h(60), origem: "ao_vivo" as const, atrasoDias: null }]],
-    [2, [{ minutos: h(30), origem: "senior" as const, atrasoDias: 5 }]],
-    [3, [{ minutos: h(5), origem: "ao_vivo" as const, atrasoDias: null }]],
+    [1, [{ minutos: h(60), origem: "ao_vivo" as const }]],
+    [2, [{ minutos: h(30), origem: "senior" as const }]],
+    [3, [{ minutos: h(5), origem: "ao_vivo" as const }]],
   ]);
   const part = (id: number, base: number | null, consecutivos = 0) => ({ id, codfor: id, nome: `Consultor ${id}`, baseCentavos: base, consecutivosAntes: consecutivos });
   const r = montarPrevia(params, [part(1, 10000), part(2, 10000, 4), part(3, null)], itens, online);
@@ -422,19 +419,17 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   confere("o resultado do ciclo sai do mesmo motor da Fase 1 (5% + reforçador de 1,5 p.p. = 6,5% de R$ 100)", apurarCiclo({ baseCentavos: 10000, consecutivos: 3 }, ent).resultado.valorHoraCentavos, 10650);
 
   // Sequência derivada das apurações anteriores
-  const ciclo = (id: number, inicio: string, fim: string, apuracao: CicloAnterior["apuracao"], ensaio = false): CicloAnterior => ({ id, rotulo: `ciclo ${id}`, inicio, fim, ensaio, apuracao });
+  const ciclo = (id: number, inicio: string, fim: string, apuracao: CicloAnterior["apuracao"]): CicloAnterior => ({ id, rotulo: `ciclo ${id}`, inicio, fim, apuracao });
   const c1 = ciclo(1, "2027-01-01", "2027-06-30", { status: "encerrado", consecutivosDepois: 1 });
   const c2 = ciclo(2, "2027-07-01", "2027-12-31", { status: "encerrado", consecutivosDepois: 2 });
   confere("consecutivos antes do 3º ciclo = os do 2º encerrado", consecutivosAntesDoCiclo(0, [c1, c2], "2028-01-01"), 2);
   confere("sem histórico vale o informado na adesão", consecutivosAntesDoCiclo(4, [], "2027-01-01"), 4);
   confere("ciclo apurado mas NÃO encerrado ainda não alimenta a sequência", consecutivosAntesDoCiclo(0, [c1, ciclo(2, "2027-07-01", "2027-12-31", { status: "devolutiva", consecutivosDepois: 2 })], "2028-01-01"), 1);
-  confere("ensaio nunca entra na sequência", consecutivosAntesDoCiclo(0, [ciclo(9, "2026-07-01", "2026-12-31", { status: "encerrado", consecutivosDepois: 7 }, true)], "2027-01-01"), 0);
   confere("descumprimento zera: o último encerrado tinha 0 depois", consecutivosAntesDoCiclo(5, [c1, ciclo(2, "2027-07-01", "2027-12-31", { status: "encerrado", consecutivosDepois: 0 })], "2028-01-01"), 0);
   confere("lacuna: ciclo 1 sem apuração bloqueia o 2º", lacunasAnteriores([ciclo(1, "2027-01-01", "2027-06-30", null)], "2027-07-01", "2027-01-01").map((c) => c.id), [1]);
   confere("lacuna: ciclo apurado mas não encerrado também bloqueia", lacunasAnteriores([ciclo(1, "2027-01-01", "2027-06-30", { status: "apurado", consecutivosDepois: 1 })], "2027-07-01", "2027-01-01").map((c) => c.id), [1]);
   confere("sem lacuna quando todos os anteriores estão encerrados", lacunasAnteriores([c1, c2], "2028-01-01", "2027-01-01"), []);
   confere("ciclo anterior à adesão do participante não é lacuna (entrou depois)", lacunasAnteriores([ciclo(1, "2027-01-01", "2027-06-30", null)], "2027-07-01", "2027-07-01"), []);
-  confere("ensaio não é lacuna", lacunasAnteriores([ciclo(9, "2026-07-01", "2026-12-31", null, true)], "2027-01-01", "2027-01-01"), []);
 
   // Memória de cálculo
   const estadoAntes = { baseCentavos: 10950, consecutivos: 0 };
@@ -442,7 +437,7 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   const snap: SnapshotApuracao = {
     versao: 1,
     geradoEm: "2027-06-18T15:00:00.000Z",
-    ciclo: { id: 1, rotulo: "1º semestre de 2027", inicio: "2027-01-01", fim: "2027-06-30", ensaio: false, amostraMinimaHoras: 10, notaMinimaEficienciaIndividual: 100, definicaoOnline: "A", departamentosAreaRotulos: ["Consultoria ERP", "Consultoria HCM"], indicadores: config },
+    ciclo: { id: 1, rotulo: "1º semestre de 2027", inicio: "2027-01-01", fim: "2027-06-30", amostraMinimaHoras: 10, notaMinimaEficienciaIndividual: 100, departamentosAreaRotulos: ["Consultoria ERP", "Consultoria HCM"], indicadores: config },
     participante: { id: 1, codfor: 280, nome: "Fulano de Tal" },
     estadoAntes,
     lancamentos: completo(),
@@ -468,7 +463,6 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   const efet = apurarCiclo({ baseCentavos: 10000, consecutivos: 9 }, ent);
   const memE = montarMemoriaDeCalculo({ ...snap, estadoAntes: { baseCentavos: 10000, consecutivos: 9 }, resultado: efet.resultado, estadoDepois: efet.proximo }, true);
   confere("memória da efetivação (10º ciclo): destaca e mostra o novo valor base", memE.secoes[4].linhas.some((l) => l.valor.includes("EFETIVAÇÃO") && (l.detalhe ?? "").replace(/ /g, " ").includes("R$ 109,50")), true);
-  confere("memória do ensaio carrega o marcador", montarMemoriaDeCalculo({ ...snap, ciclo: { ...snap.ciclo, ensaio: true } }, true).ensaio, true);
 }
 
 console.log(`${total - falhas}/${total} asserções ok`);

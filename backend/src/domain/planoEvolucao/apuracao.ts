@@ -172,8 +172,6 @@ export interface CicloAnterior {
   rotulo: string;
   inicio: string;
   fim: string;
-  /** Ciclo anterior à vigência: simulação, fora da sequência real. */
-  ensaio: boolean;
   /** Apuração deste participante neste ciclo, se existir. */
   apuracao: { status: StatusApuracao; consecutivosDepois: number | null } | null;
 }
@@ -183,15 +181,15 @@ export interface CicloAnterior {
  * ENCERRADA. Apurar um ciclo com lacuna anterior calcularia o reforçador errado, então é bloqueado.
  */
 export function lacunasAnteriores(ciclos: CicloAnterior[], inicio: string, primeiroCicloInicio: string): CicloAnterior[] {
-  return ciclos.filter((c) => !c.ensaio && c.fim < inicio && c.fim >= primeiroCicloInicio && c.apuracao?.status !== "encerrado");
+  return ciclos.filter((c) => c.fim < inicio && c.fim >= primeiroCicloInicio && c.apuracao?.status !== "encerrado");
 }
 
 /**
  * Ciclos consecutivos cumpridos antes de `inicio`: o do último ciclo REAL encerrado antes dele; sem histórico, o informado na adesão
- * (`ciclosConsecutivosAntes`, trazido de fora do CaxHub). Ensaio nunca alimenta a sequência.
+ * (`ciclosConsecutivosAntes`, trazido de fora do CaxHub).
  */
 export function consecutivosAntesDoCiclo(baselineNaAdesao: number, ciclos: CicloAnterior[], inicio: string): number {
-  const anteriores = ciclos.filter((c) => !c.ensaio && c.fim < inicio && c.apuracao?.status === "encerrado").sort((a, b) => b.fim.localeCompare(a.fim));
+  const anteriores = ciclos.filter((c) => c.fim < inicio && c.apuracao?.status === "encerrado").sort((a, b) => b.fim.localeCompare(a.fim));
   const ultimo = anteriores[0];
   return ultimo?.apuracao?.consecutivosDepois ?? baselineNaAdesao;
 }
@@ -218,10 +216,8 @@ export interface SnapshotApuracao {
     rotulo: string;
     inicio: string;
     fim: string;
-    ensaio: boolean;
     amostraMinimaHoras: number;
     notaMinimaEficienciaIndividual: number;
-    definicaoOnline: "A" | "B";
     departamentosAreaRotulos: string[];
     indicadores: IndicadorConfig[];
   };
@@ -262,7 +258,6 @@ export interface MemoriaDeCalculo {
   ciclo: string;
   periodo: string;
   apuradoEm: string;
-  ensaio: boolean;
   /** Resultado em uma linha: "Cumprido · 6,5% sobre a base". */
   resumo: string;
   secoes: SecaoMemoria[];
@@ -334,7 +329,7 @@ export function montarMemoriaDeCalculo(s: SnapshotApuracao, mostrarValores: bool
   // 3. Indicadores da eficiência operacional
   secoes.push({
     titulo: "Eficiência Individual: indicadores do ciclo",
-    nota: `Eficiência medida pelo item da proposta, nos itens de ${s.ciclo.departamentosAreaRotulos.join(" e ")}. Abaixo de ${s.ciclo.amostraMinimaHoras} h executadas, o indicador automático fica sem base.`,
+    nota: `Eficiência medida pelo item da proposta, nos itens de ${s.ciclo.departamentosAreaRotulos.join(" e ")}. ${s.ciclo.amostraMinimaHoras > 0 ? `Abaixo de ${s.ciclo.amostraMinimaHoras} h executadas, o indicador automático fica sem base.` : "Sem amostra mínima de horas."}`,
     linhas: s.indicadores.map((i) => ({
       rotulo: `${i.rotulo} (peso ${i.peso})`,
       valor: i.semBase ? "sem base" : i.tipo === "manual" ? (i.atingiu == null ? "não lançado" : i.atingiu ? "atingido" : "não atingido") : `${pct(i.valor)}${i.atingiu == null ? "" : i.atingiu ? " · atingido" : " · não atingido"}`,
@@ -399,7 +394,6 @@ export function montarMemoriaDeCalculo(s: SnapshotApuracao, mostrarValores: bool
     ciclo: s.ciclo.rotulo,
     periodo: `${dataBr(s.ciclo.inicio)} a ${dataBr(s.ciclo.fim)}`,
     apuradoEm: s.geradoEm,
-    ensaio: s.ciclo.ensaio,
     resumo: `${r.status === "cumprido" ? "Cumprido" : r.status === "descumprido" ? "Descumprido" : "Não apurado"} · ${formatarPercentual(r.percentualBp)} sobre a base`,
     secoes,
     formula,

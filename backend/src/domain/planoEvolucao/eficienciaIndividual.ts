@@ -66,19 +66,14 @@ export type OrigemDaHora =
 export interface HoraComOrigem {
   minutos: number;
   origem: OrigemDaHora;
-  /** Dias entre a data trabalhada e a de registro (só para origem "senior"). null = sem data de registro. */
-  atrasoDias: number | null;
 }
 
 /**
- * Definição A: só o Start/Stop ao vivo conta como online (é o que o regulamento diz: "online, via StartStop, no momento da execução").
- * Definição B: A, mais o lançamento no Senior registrado no MESMO dia do trabalho. A escolha é política (parâmetro do ciclo).
+ * Item 6.4 do regulamento: "online, via StartStop, no momento da execução". Só o Start/Stop ao vivo conta como online; lançamento no
+ * Senior, mesmo no mesmo dia, não (decisão do gestor: a definição "B" foi removida).
  */
-export type DefinicaoOnline = "A" | "B";
-
-export function ehOnline(h: HoraComOrigem, definicao: DefinicaoOnline): boolean {
-  if (h.origem === "ao_vivo") return true;
-  return definicao === "B" && h.origem === "senior" && h.atrasoDias != null && h.atrasoDias <= 0;
+export function ehOnline(h: HoraComOrigem): boolean {
+  return h.origem === "ao_vivo";
 }
 
 export interface ApontamentoOnline {
@@ -88,13 +83,13 @@ export interface ApontamentoOnline {
   pct: number | null;
 }
 
-export function apontamentoOnline(horas: HoraComOrigem[], definicao: DefinicaoOnline): ApontamentoOnline {
+export function apontamentoOnline(horas: HoraComOrigem[]): ApontamentoOnline {
   let total = 0;
   let online = 0;
   for (const h of horas) {
     if (h.minutos <= 0) continue;
     total += h.minutos;
-    if (ehOnline(h, definicao)) online += h.minutos;
+    if (ehOnline(h)) online += h.minutos;
   }
   return { totalMin: total, onlineMin: online, pct: total > 0 ? (online / total) * 100 : null };
 }

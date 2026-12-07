@@ -18,11 +18,6 @@ const dataHoraBr = (iso: string) => {
 export function MemoriaCalculo({ memoria }: { memoria: MemoriaDeCalculoDto }) {
   return (
     <div className="space-y-5">
-      {memoria.ensaio && (
-        <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[13px] text-foreground" role="status">
-          <b>Simulação.</b> Ciclo anterior ao início do plano (01/01/2027): serve para conhecer o cálculo e não vale como resultado, não conta na sequência nem efetiva o valor.
-        </p>
-      )}
       <header>
         <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted">{memoria.titulo}</p>
         <h2 className="mt-0.5 font-display text-xl font-bold text-foreground">{memoria.consultor}</h2>

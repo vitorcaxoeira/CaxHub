@@ -2,9 +2,8 @@
 // Mesmo desenho de domain/eficienciaAcoes.ts: `{ ok: true, dados } | { ok: false, erro }`, mensagens em português para a tela mostrar como estão.
 
 import { DEPEXE_LABELS } from "../propostasDominio";
-import { dataIsoValida } from "./calendario";
+import { VIGENCIA_INICIO, dataIsoValida, periodoDoSemestre } from "./calendario";
 import { CHAVES_INDICADORES, INDICADORES } from "./eficienciaIndividual";
-import { DefinicaoOnline } from "./eficienciaIndividual";
 
 export type Validacao<T> = { ok: true; dados: T } | { ok: false; erro: string };
 const erro = (mensagem: string): { ok: false; erro: string } => ({ ok: false, erro: mensagem });
@@ -35,8 +34,10 @@ export function validarNovoCiclo(corpo: unknown): Validacao<{ ano: number; semes
   const c = (corpo ?? {}) as Record<string, unknown>;
   const ano = Number(c.ano);
   const semestre = Number(c.semestre);
-  if (!Number.isInteger(ano) || ano < 2026 || ano > 2100) return erro("Informe o ano do ciclo (2026 em diante).");
+  if (!Number.isInteger(ano) || ano > 2100) return erro("Informe o ano do ciclo.");
   if (semestre !== 1 && semestre !== 2) return erro("O semestre é 1 (jan a jun) ou 2 (jul a dez).");
+  // Item 3: o plano entra em vigor em 01/01/2027. Não existe ciclo anterior à vigência (nem como simulação).
+  if (periodoDoSemestre(ano, semestre).inicio < VIGENCIA_INICIO) return erro("O plano entra em vigor em 01/01/2027: não existe ciclo anterior a essa data.");
   return { ok: true, dados: { ano, semestre } };
 }
 
@@ -51,9 +52,7 @@ export interface EdicaoCiclo {
   metaEficienciaGlobal?: number | null;
   departamentosArea?: number[];
   amostraMinimaHoras?: number;
-  definicaoOnline?: DefinicaoOnline;
   notaMinimaEficienciaIndividual?: number;
-  naoApuradoQuebraSequencia?: boolean;
   certificacoesExigidas?: string | null;
   atividadesElegiveisClientes?: string | null;
   corteEvidencias?: string;
@@ -85,24 +84,14 @@ export function validarEdicaoCiclo(corpo: unknown): Validacao<EdicaoCiclo> {
 
   if (c.amostraMinimaHoras !== undefined) {
     const n = Number(c.amostraMinimaHoras);
-    if (!Number.isInteger(n) || n < 0 || n > 500) return erro("A amostra mínima é um número inteiro de horas entre 0 e 500.");
+    if (!Number.isInteger(n) || n < 0 || n > 500) return erro("A amostra mínima é um número inteiro de horas entre 0 (desligada) e 500.");
     saida.amostraMinimaHoras = n;
-  }
-
-  if (c.definicaoOnline !== undefined) {
-    if (c.definicaoOnline !== "A" && c.definicaoOnline !== "B") return erro("A definição de apontamento online é A ou B.");
-    saida.definicaoOnline = c.definicaoOnline;
   }
 
   if (c.notaMinimaEficienciaIndividual !== undefined) {
     const n = Number(c.notaMinimaEficienciaIndividual);
     if (!Number.isInteger(n) || n < 1 || n > 100) return erro("A nota mínima da eficiência individual é um percentual entre 1 e 100.");
     saida.notaMinimaEficienciaIndividual = n;
-  }
-
-  if (c.naoApuradoQuebraSequencia !== undefined) {
-    if (typeof c.naoApuradoQuebraSequencia !== "boolean") return erro("Informe sim ou não para a quebra da sequência.");
-    saida.naoApuradoQuebraSequencia = c.naoApuradoQuebraSequencia;
   }
 
   for (const [campo, nome] of [["certificacoesExigidas", "As certificações exigidas"], ["atividadesElegiveisClientes", "As atividades elegíveis"]] as const) {

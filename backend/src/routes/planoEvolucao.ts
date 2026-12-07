@@ -10,10 +10,10 @@ import { notificarConsultorPorCodfor } from "../domain/notificacoes";
 import { AcessoEficiencia, ehGestor, resolverAcesso } from "../domain/eficienciaAcesso";
 import { hojeIso } from "../domain/eficienciaAcoes";
 import { DEPEXE_LABELS, depexeLabel } from "../domain/propostasDominio";
-import { VIGENCIA_INICIO, calendarioDoCiclo, inicioDoPrimeiroCiclo, periodoDoSemestre } from "../domain/planoEvolucao/calendario";
+import { calendarioDoCiclo, inicioDoPrimeiroCiclo, periodoDoSemestre } from "../domain/planoEvolucao/calendario";
 import { rotuloStatusApuracao } from "../domain/planoEvolucao/apuracao";
 import { INDICADORES } from "../domain/planoEvolucao/eficienciaIndividual";
-import { carregarHorasPorOrigem, carregarItensDoCiclo, carregarNomesDeConsultores, baseVigenteEm } from "../domain/planoEvolucao/planoEvolucaoDados";
+import { carregarHorasPorOrigem, carregarItensDoCiclo, carregarNomesDeConsultores, baseVigenteEm, baseParaExibir } from "../domain/planoEvolucao/planoEvolucaoDados";
 import { INDICADORES_PADRAO, ParametrosDaPrevia, ParticipanteDaPrevia, PreviaConsultor, montarPrevia } from "../domain/planoEvolucao/previa";
 import { ProjecaoDoCiclo, ResultadoCiclo, formatarPercentual } from "../domain/planoEvolucao/regras";
 import {
@@ -184,9 +184,7 @@ const CAMPOS_CICLO_AUDITADOS: Record<string, string> = {
   metaEficienciaGlobal: "Meta do índice global (%)",
   departamentosArea: "Departamentos da área",
   amostraMinimaHoras: "Amostra mínima (h)",
-  definicaoOnline: "Definição de apontamento online",
   notaMinimaEficienciaIndividual: "Nota mínima da eficiência individual (%)",
-  naoApuradoQuebraSequencia: "Ciclo não apurado quebra a sequência",
   certificacoesExigidas: "Certificações exigidas",
   atividadesElegiveisClientes: "Atividades elegíveis à avaliação de clientes",
   corteEvidencias: "Corte de evidências",
@@ -243,9 +241,7 @@ planoEvolucaoRouter.put("/ciclos/:id", exigirAdmin, async (req: AuthenticatedReq
           ...(e.metaEficienciaGlobal !== undefined ? { metaEficienciaGlobal: e.metaEficienciaGlobal } : {}),
           ...(e.departamentosArea !== undefined ? { departamentosArea: e.departamentosArea } : {}),
           ...(e.amostraMinimaHoras !== undefined ? { amostraMinimaHoras: e.amostraMinimaHoras } : {}),
-          ...(e.definicaoOnline !== undefined ? { definicaoOnline: e.definicaoOnline } : {}),
           ...(e.notaMinimaEficienciaIndividual !== undefined ? { notaMinimaEficienciaIndividual: e.notaMinimaEficienciaIndividual } : {}),
-          ...(e.naoApuradoQuebraSequencia !== undefined ? { naoApuradoQuebraSequencia: e.naoApuradoQuebraSequencia } : {}),
           ...(e.certificacoesExigidas !== undefined ? { certificacoesExigidas: e.certificacoesExigidas } : {}),
           ...(e.atividadesElegiveisClientes !== undefined ? { atividadesElegiveisClientes: e.atividadesElegiveisClientes } : {}),
           ...(e.corteEvidencias ? { corteEvidencias: dataDeIso(e.corteEvidencias) } : {}),
@@ -305,8 +301,8 @@ planoEvolucaoRouter.post("/ciclos/:id/publicar", exigirAdmin, async (req: Authen
       });
       return row;
     });
-    // Aviso pelo sino a cada participante ativo (ciclo de ensaio é simulação: não avisa ninguém). Nunca derruba a publicação, que já está gravada.
-    if (isoDaData(publicado.fim) >= VIGENCIA_INICIO) {
+    // Aviso pelo sino a cada participante ativo. Nunca derruba a publicação, que já está gravada.
+    {
       const ativos = await prisma.planoParticipante.findMany({ where: { status: "ativo" }, select: { codfor: true } });
       for (const p of ativos) {
         try {
@@ -351,23 +347,16 @@ planoEvolucaoRouter.post("/ciclos/:id/encerrar", exigirAdmin, async (req: Authen
 
 // ---------------------------------------------------------------- prévia ao vivo
 
-// Base vigente no início do ciclo (ou, na falta, no fim). No ENSAIO de um ciclo anterior à adesão do consultor não existe base vigente:
-// usa a mais antiga lançada como aproximação, pra simulação mostrar um valor em vez de nada.
-function baseDoCiclo(valores: PlanoValorBase[], inicio: string, fim: string, ensaio: boolean): number | null {
-  const vigente = baseVigenteEm(valores, inicio) ?? baseVigenteEm(valores, fim);
-  if (vigente != null || !ensaio || valores.length === 0) return vigente;
-  const maisAntigo = [...valores].sort((a, b) => a.desde.getTime() - b.desde.getTime())[0];
-  return Math.round(Number(maisAntigo.valorHoraBase) * 100);
+// Base vigente no início do ciclo (ou, na falta, no fim).
+function baseDoCiclo(valores: PlanoValorBase[], inicio: string, fim: string): number | null {
+  return baseVigenteEm(valores, inicio) ?? baseVigenteEm(valores, fim);
 }
 
 async function montarPreviaDoCiclo(ciclo: CicloComIndicadores, filtro: { visiveis: Set<number> | null; soCodfor?: number }, mostrarValores: boolean) {
   const inicio = isoDaData(ciclo.inicio);
   const fim = isoDaData(ciclo.fim);
-  // Ciclo anterior à vigência (01/01/2027) é ENSAIO: entram todos os participantes ativos, senão a simulação do 2º semestre de 2026 nunca
-  // mostraria ninguém (o 1º ciclo de cada um só começa em 2027).
-  const ensaio = isoDaData(ciclo.fim) < VIGENCIA_INICIO;
   let participantes: ParticipanteComValores[] = await prisma.planoParticipante.findMany({
-    where: ensaio ? { status: "ativo" } : { status: "ativo", primeiroCicloInicio: { lte: ciclo.fim } },
+    where: { status: "ativo", primeiroCicloInicio: { lte: ciclo.fim } },
     include: { valoresBase: true },
     orderBy: { id: "asc" },
   });
@@ -386,12 +375,12 @@ async function montarPreviaDoCiclo(ciclo: CicloComIndicadores, filtro: { visivei
     codfor: p.codfor,
     nome: nomes.get(p.codfor)?.nome ?? `Consultor ${p.codfor}`,
     // Quem não pode ver valores recebe uma base fictícia de R$ 100,00 só pra calcular os PERCENTUAIS; o valor em R$ nunca sai na resposta.
-    baseCentavos: mostrarValores ? baseDoCiclo(p.valoresBase, inicio, fim, ensaio) : 10_000,
+    baseCentavos: mostrarValores ? baseDoCiclo(p.valoresBase, inicio, fim) : 10_000,
     consecutivosAntes: p.ciclosConsecutivosAntes,
   }));
 
   const previa = montarPrevia(parametrosDaPrevia(ciclo), deParticipantes, itens, horas);
-  return { previa, deParticipantes, ensaio };
+  return { previa, deParticipantes };
 }
 
 planoEvolucaoRouter.get("/ciclos/:id/previa", exigirAdminOuGestor, async (req: AuthenticatedRequest, res) => {
@@ -405,10 +394,9 @@ planoEvolucaoRouter.get("/ciclos/:id/previa", exigirAdminOuGestor, async (req: A
     const a = acessoDe(res);
     const visiveis = await codforsDoTime(a.admin ? "admin" : "gestor", a.contexto);
     const mostrarValores = a.admin;
-    const { previa, ensaio } = await montarPreviaDoCiclo(ciclo, { visiveis }, mostrarValores);
+    const { previa } = await montarPreviaDoCiclo(ciclo, { visiveis }, mostrarValores);
     res.json({
       calculadoEm: new Date().toISOString(),
-      ensaio,
       ciclo: cicloDto(ciclo),
       mostraValores: mostrarValores,
       escopo: a.admin ? "admin" : "gestor",
@@ -445,7 +433,13 @@ planoEvolucaoRouter.get("/participantes", exigirAdminOuGestor, async (_req, res)
           status: p.status as "ativo" | "encerrado",
           encerradoEm: p.encerradoEm,
           motivoEncerramento: p.motivoEncerramento,
-          ...(a.admin ? { valorHoraBase: baseVigenteEm(p.valoresBase, hoje) == null ? null : baseVigenteEm(p.valoresBase, hoje)! / 100, historicoBase: valoresBaseDto(p.valoresBase) } : {}),
+          ...(a.admin
+            ? (() => {
+                // Base cadastrada com início no futuro também aparece (com a data em que passa a valer), em vez de "—".
+                const b = baseParaExibir(p.valoresBase, hoje);
+                return { valorHoraBase: b == null ? null : b.centavos / 100, valorHoraBaseDesde: b?.desde ?? null, valorHoraBaseVigente: b?.vigente ?? false, historicoBase: valoresBaseDto(p.valoresBase) };
+              })()
+            : {}),
         }))
         .sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR")),
     });
@@ -686,13 +680,12 @@ planoEvolucaoRouter.get("/meu", async (_req, res) => {
       cicloRotulo: rotuloCiclo(a.ciclo),
       inicio: isoDaData(a.ciclo.inicio),
       fim: isoDaData(a.ciclo.fim),
-      ensaio: a.ensaio,
       status: a.status,
       statusRotulo: rotuloStatusApuracao(a.status),
       statusCiclo: a.statusCiclo,
       percentualBp: a.percentualBp,
       valorHora: a.valorHoraCentavos == null ? null : a.valorHoraCentavos / 100,
-      efetivou: a.efetivou && !a.ensaio,
+      efetivou: a.efetivou,
       devolutivaEm: a.devolutivaEm ? isoDaData(a.devolutivaEm) : null,
       contestacao: a.contestacaoTexto ? { recebidaEm: a.contestacaoRecebidaEm ? isoDaData(a.contestacaoRecebidaEm) : null, texto: a.contestacaoTexto } : null,
       desfecho: a.desfecho ? { resultado: a.desfecho, texto: a.desfechoTexto } : null,
@@ -708,9 +701,7 @@ planoEvolucaoRouter.get("/meu", async (_req, res) => {
         historicoBase: valoresBaseDto(participante.valoresBase),
       },
     };
-    // Ciclo de ENSAIO (anterior à vigência) vale para todo participante ativo, como na prévia da gestão; nos reais, só a partir do 1º ciclo dele.
-    const ensaio = ciclo != null && isoDaData(ciclo.fim) < VIGENCIA_INICIO;
-    if (!ciclo || participante.status !== "ativo" || (!ensaio && isoDaData(participante.primeiroCicloInicio) > isoDaData(ciclo.fim))) {
+    if (!ciclo || participante.status !== "ativo" || isoDaData(participante.primeiroCicloInicio) > isoDaData(ciclo.fim)) {
       res.json({ ...base, ciclo: null, previa: null, aviso: participante.status !== "ativo" ? "Sua participação está encerrada." : "Ainda não há ciclo publicado para você." });
       return;
     }
@@ -719,7 +710,6 @@ planoEvolucaoRouter.get("/meu", async (_req, res) => {
     res.json({
       ...base,
       calculadoEm: new Date().toISOString(),
-      ensaio,
       ciclo: cicloDto(ciclo),
       global: previa.global,
       consultor: eu ? consultorDaPreviaDto(eu, true) : null,

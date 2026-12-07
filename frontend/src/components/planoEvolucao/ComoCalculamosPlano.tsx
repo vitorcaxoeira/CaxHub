@@ -68,16 +68,16 @@ export function ComoCalculamosPlano() {
       </>,
     ],
     [
-      "Amostra mínima: \"sem base\"",
+      "Sem base",
       <>
-        Quem executou menos horas que a amostra mínima do ciclo (padrão 10 h) fica <b>sem base</b> naquele indicador: não aprova nem reprova. Indicador sem base não entra na nota da eficiência individual.
+        O regulamento não prevê amostra mínima de horas, então ela vem <b>desligada</b>; a gestão pode ligá-la nos parâmetros do ciclo. Quem não tem nenhuma hora no ciclo (ou fica abaixo da amostra, se ligada) fica <b>sem base</b> naquele indicador: não aprova nem reprova. Indicador sem base não entra na nota da eficiência individual.
       </>,
     ],
     [
       "Apontamento online",
       <>
-        Parte das horas do ciclo apontadas <b>ao vivo</b>, pelo Start/Stop. Sessão criada mais de 5 minutos depois de começar, ou nascida de uma solicitação de apontamento aprovada, conta como retroativa. Na definição{" "}
-        <b>A</b> só o Start/Stop ao vivo é online; na <b>B</b>, o lançamento direto no Senior registrado no mesmo dia também. A escolha vale por ciclo.
+        Parte das horas do ciclo apontadas <b>ao vivo</b>, pelo Start/Stop. Sessão criada mais de 5 minutos depois de começar, ou nascida de uma solicitação de apontamento aprovada, conta como retroativa. Seguindo o item 6.4 do regulamento ("online, via StartStop, no momento da execução"),{" "}
+        <b>só o Start/Stop ao vivo</b> é online: lançamento no Senior, mesmo no mesmo dia, não conta.
       </>,
     ],
     [

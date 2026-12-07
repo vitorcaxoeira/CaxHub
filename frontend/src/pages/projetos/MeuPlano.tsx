@@ -76,11 +76,6 @@ export function MeuPlano() {
       {dados && (
         <div className="space-y-5">
           {dados.aviso && <p className="rounded-md border border-border bg-surface px-4 py-3 text-sm text-muted">{dados.aviso}</p>}
-          {dados.ensaio && (
-            <p className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2.5 text-[13px] text-foreground" role="status">
-              <b>Simulação.</b> Este ciclo é anterior ao início do plano (01/01/2027): os números são calculados com as suas horas reais, só para você conhecer como o plano funciona. Nada aqui vale como resultado.
-            </p>
-          )}
 
           {dados.ciclo && (
             <>
@@ -163,7 +158,6 @@ export function MeuPlano() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="font-medium text-foreground">{h.cicloRotulo}</span>
                       <Chip tom={tomDaSituacaoCiclo(h.statusCiclo)}>{rotuloSituacaoCiclo(h.statusCiclo)}</Chip>
-                      {h.ensaio && <Chip tom="warn">simulação</Chip>}
                       <span className="text-[12px] text-muted">{h.statusRotulo}</span>
                     </div>
                     <p className="mt-1 text-[13px] text-muted">

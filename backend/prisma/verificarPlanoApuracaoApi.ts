@@ -3,7 +3,7 @@
 //
 // Hoje nenhum ciclo REAL (2027 em diante) pode ser apurado, e isso é o comportamento certo: a apuração só abre no corte de evidências.
 // Por isso os ciclos "reais" de teste usam ano 2099 e têm as DATAS ajustadas direto no banco pra caírem no passado (mas com fim >= 01/01/2027,
-// senão virariam ensaio). O ciclo de ENSAIO 2026/2 só é criado se ainda não existir.
+// senão virariam ensaio). 
 // Rodar: node_modules/.bin/ts-node --transpile-only prisma/verificarPlanoApuracaoApi.ts
 import "dotenv/config";
 import express from "express";
@@ -309,38 +309,14 @@ async function main() {
 
     // ================== CSV ==================
     const csv = await chamar(`/plano-evolucao/ciclos/${R}/export`, tAdmin);
-    confere("CSV do ciclo: ponto e vírgula, vírgula decimal e só apurações ENCERRADAS", csv.status === 200 && typeof csv.corpo === "string" && csv.corpo.startsWith("Ciclo;Ensaio;Consultor") && csv.corpo.includes("107,00") && csv.corpo.includes("219,00") && csv.corpo.split("\r\n").length === 4, typeof csv.corpo === "string" ? JSON.stringify(csv.corpo) : "");
+    confere("CSV do ciclo: ponto e vírgula, vírgula decimal e só apurações ENCERRADAS", csv.status === 200 && typeof csv.corpo === "string" && csv.corpo.startsWith("Ciclo;Consultor;Codigo") && csv.corpo.includes("107,00") && csv.corpo.includes("219,00") && csv.corpo.split("\r\n").length === 4, typeof csv.corpo === "string" ? JSON.stringify(csv.corpo) : "");
     confere("o CSV marca quem efetiva", csv.corpo.split("\r\n").filter((l: string) => l.includes(";SIM;219,00;")).length === 1);
     confere("CSV: gestor da Consultoria baixa (200) e ciclo inexistente = 404", (await chamar(`/plano-evolucao/ciclos/${R}/export`, tGestor)).status === 200 && (await chamar("/plano-evolucao/ciclos/999999999/export", tAdmin)).status === 404);
     confere("CSV de R2 não tem nada (nada encerrado): só o cabeçalho", (await chamar(`/plano-evolucao/ciclos/${R2}/export`, tAdmin)).corpo.split("\r\n").length === 1);
 
-    // ================== ensaio: simulação, sem efeitos ==================
-    let c26 = await prisma.planoCiclo.findUnique({ where: { ano_semestre: { ano: 2026, semestre: 2 } } });
-    if (c26) {
-      console.warn("AVISO: já existe o ciclo de ensaio 2026/2; pulei as verificações de ensaio.");
-    } else {
-      const E = await P("/ciclos", tAdmin, { method: "POST", body: { ano: 2026, semestre: 2 } });
-      ciclosCriados.add(E.corpo.id);
-      await PUT(`/ciclos/${E.corpo.id}`, tAdmin, { metaEficienciaGlobal: 1, amostraMinimaHoras: 10, indicadores: [{ chave: "produtividade", peso: 70, meta: 1, ativo: true }, { chave: "apontamento_online", peso: 0, meta: null, ativo: false }, { chave: "retrabalho", peso: 10, ativo: true }, { chave: "qualidade_tecnica", peso: 10, ativo: true }, { chave: "aderencia_processos", peso: 10, ativo: true }] });
-      const gE = await POST(`/ciclos/${E.corpo.id}/global`, tAdmin);
-      confere("ensaio: fecha o índice global mesmo em rascunho, a qualquer data", gE.status === 201);
-      // C já tem R2 etc.; usa B (base efetivada vigente só depois de 2027, então no ensaio cai na base mais antiga)
-      await PUT(`/apuracoes/${E.corpo.id}/${pB}`, tAdmin, completos);
-      const apE = await POST(`/apuracoes/${E.corpo.id}/${pB}/apurar`, tAdmin);
-      confere("ensaio: apura sem depender de publicação nem de data, e NÃO usa a sequência real (parte do histórico da adesão, 9)", apE.status === 200 && apE.corpo.ensaio === true && apE.corpo.apuracao.resultado.consecutivosAntes === 9, JSON.stringify(apE.corpo.apuracao?.resultado));
-      const idE = apE.corpo.apuracao.id as number;
-      const notifB = (await usuarioDe(cB)) ? await prisma.notificacao.count({ where: { userId: (await usuarioDe(cB))!.id, tipo: "plano_resultado_disponivel" } }) : 0;
-      await POST(`/apuracoes/${E.corpo.id}/${pB}/devolutiva`, tAdmin, { devolutivaEm: hoje });
-      const uB = await usuarioDe(cB);
-      if (uB) confere("ensaio: a devolutiva NÃO avisa ninguém (é simulação)", (await prisma.notificacao.count({ where: { userId: uB.id, tipo: "plano_resultado_disponivel" } })) === notifB);
-      const basesBAntes = await prisma.planoValorBase.count({ where: { participanteId: pB } });
-      await POST(`/apuracoes/${E.corpo.id}/${pB}/encerrar`, tAdmin);
-      confere("ensaio: encerrar NÃO efetiva nem mexe no Valor Hora Base", (await prisma.planoValorBase.count({ where: { participanteId: pB } })) === basesBAntes);
-      confere("ensaio: não entra na sequência real (R continua dando 0 consecutivos antes em R2 pra B)", (await D(R2, pB)).corpo.estadoAntes.consecutivos === 0);
-      const csvE = await chamar(`/plano-evolucao/ciclos/${E.corpo.id}/export`, tAdmin);
-      confere("ensaio: o CSV marca SIM na coluna Ensaio e não marca efetivação", csvE.status === 200 && csvE.corpo.includes(";SIM;") && !csvE.corpo.includes(";SIM;219,00;"));
-      confere("ensaio: a memória carrega o marcador", (await P(`/apuracoes/${idE}/memoria`, tAdmin)).corpo.memoria.ensaio === true);
-    }
+    // ================== ciclo anterior à vigência: não existe (item 3) ==================
+    confere("ciclo 2026/2 não pode ser criado (400): o plano só existe a partir de 01/01/2027", (await P("/ciclos", tAdmin, { method: "POST", body: { ano: 2026, semestre: 2 } })).status === 400);
+    confere("e nenhum ciclo de 2026 existe no banco", (await prisma.planoCiclo.count({ where: { ano: { lt: 2027 } } })) === 0);
 
     // ================== auditoria ==================
     const eventos = await prisma.auditEvento.findMany({ where: { ocorridoEm: { gte: inicio }, entidadeTipo: { in: ["plano_apuracao", "plano_ciclo"] } }, select: { eventoTipo: true } });

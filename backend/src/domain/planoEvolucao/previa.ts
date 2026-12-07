@@ -6,7 +6,6 @@
 
 import { ItemNoCiclo, VereditoMeta, Acumulado, avaliarMeta, indicesDoCiclo, acumuladoVazio } from "./eficienciaItens";
 import {
-  DefinicaoOnline,
   HoraComOrigem,
   ResultadoIndicador,
   VereditoEficienciaIndividual,
@@ -28,9 +27,7 @@ export interface IndicadorConfig {
 export interface ParametrosDaPrevia {
   metaEficienciaGlobal: number | null;
   amostraMinimaHoras: number;
-  definicaoOnline: DefinicaoOnline;
   notaMinimaEficienciaIndividual: number;
-  naoApuradoQuebraSequencia: boolean;
   indicadores: IndicadorConfig[];
 }
 
@@ -106,7 +103,7 @@ export function montarPrevia(
     const acum = indices.porConsultor.get(p.codfor) ?? acumuladoVazio();
     const cfgProd = configDe(params, "produtividade");
     const veredProd = avaliarMeta(acum, cfgProd?.meta ?? null, amostraMin);
-    const on = apontamentoOnline(horasPorConsultor.get(p.codfor) ?? [], params.definicaoOnline);
+    const on = apontamentoOnline(horasPorConsultor.get(p.codfor) ?? []);
     const cfgOn = configDe(params, "apontamento_online");
     const veredOn = avaliarOnline(on, cfgOn?.meta ?? null, amostraMin);
 
@@ -137,7 +134,7 @@ export function montarPrevia(
     let projecao: ProjecaoDoCiclo | null = null;
     if (p.baseCentavos != null) {
       const estado: EstadoParticipante = { baseCentavos: p.baseCentavos, consecutivos: p.consecutivosAntes };
-      projecao = projetarCiclo(estado, entrada, { naoApuradoQuebraSequencia: params.naoApuradoQuebraSequencia });
+      projecao = projetarCiclo(estado, entrada);
     }
 
     return {

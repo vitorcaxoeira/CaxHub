@@ -10,7 +10,7 @@ import { hojeIso } from "../domain/eficienciaAcoes";
 import { notificarConsultorPorCodfor } from "../domain/notificacoes";
 import { depexeLabel } from "../domain/propostasDominio";
 import { gerarPdfDaPagina, RelatorioPdfError } from "../lib/relatorioPdf";
-import { VIGENCIA_INICIO, somarDias } from "../domain/planoEvolucao/calendario";
+import { somarDias } from "../domain/planoEvolucao/calendario";
 import {
   AutomaticoApurado,
   CicloAnterior,
@@ -66,7 +66,6 @@ export const planoApuracaoRouter = Router();
 type ParticipanteComValores = PlanoParticipante & { valoresBase: PlanoValorBase[] };
 type ApuracaoComTudo = PlanoApuracao & { ciclo: CicloComIndicadores; participante: ParticipanteComValores };
 
-const ehEnsaio = (c: { fim: Date }) => isoDaData(c.fim) < VIGENCIA_INICIO;
 const dataBr = (iso: string) => iso.split("-").reverse().join("/");
 const configDoCiclo = (c: CicloComIndicadores): IndicadorConfig[] =>
   c.indicadores.map((i) => ({ chave: i.chave, tipo: i.tipo as "automatico" | "manual", peso: i.peso, meta: numOuNulo(i.meta), ativo: i.ativo }));
@@ -172,24 +171,20 @@ async function ciclosDoParticipante(participanteId: number): Promise<CicloAnteri
     rotulo: rotuloCiclo(c),
     inicio: isoDaData(c.inicio),
     fim: isoDaData(c.fim),
-    ensaio: ehEnsaio(c),
     apuracao: c.apuracoes[0] ? { status: c.apuracoes[0].status as StatusApuracao, consecutivosDepois: c.apuracoes[0].consecutivosDepois } : null,
   }));
 }
 
-/** Base vigente no início do ciclo (ou no fim); no ENSAIO, sem base vigente, a mais antiga lançada. */
-function baseDoCiclo(valores: PlanoValorBase[], inicio: string, fim: string, ensaio: boolean): number | null {
-  const vigente = baseVigenteEm(valores, inicio) ?? baseVigenteEm(valores, fim);
-  if (vigente != null || !ensaio || valores.length === 0) return vigente;
-  return Math.round(Number([...valores].sort((a, b) => a.desde.getTime() - b.desde.getTime())[0].valorHoraBase) * 100);
+/** Base vigente no início do ciclo (ou no fim). */
+function baseDoCiclo(valores: PlanoValorBase[], inicio: string, fim: string): number | null {
+  return baseVigenteEm(valores, inicio) ?? baseVigenteEm(valores, fim);
 }
 
 function bloqueiosDeApuracao(ciclo: CicloComIndicadores, global: PlanoCicloResultadoGlobal | null, lacunas: CicloAnterior[], participante: PlanoParticipante, hoje: string): string[] {
   const b: string[] = [];
-  const ensaio = ehEnsaio(ciclo);
   if (participante.status !== "ativo") b.push("A participação deste consultor está encerrada.");
-  if (ciclo.status === "rascunho" && !ensaio) b.push("Publique o ciclo antes de apurar.");
-  if (!ensaio && hoje < isoDaData(ciclo.corteEvidencias)) b.push(`A apuração só abre no corte de evidências (${dataBr(isoDaData(ciclo.corteEvidencias))}).`);
+  if (ciclo.status === "rascunho") b.push("Publique o ciclo antes de apurar.");
+  if (hoje < isoDaData(ciclo.corteEvidencias)) b.push(`A apuração só abre no corte de evidências (${dataBr(isoDaData(ciclo.corteEvidencias))}).`);
   if (!global) b.push("Feche o índice global do ciclo antes de apurar (ele é o mesmo para todos).");
   if (lacunas.length > 0) b.push(`Apure e encerre antes: ${lacunas.map((l) => l.rotulo).join(", ")}.`);
   return b;
@@ -205,12 +200,11 @@ planoApuracaoRouter.post("/ciclos/:id/global", exigirAdmin, async (req: Authenti
       res.status(404).json({ error: "Ciclo não encontrado" });
       return;
     }
-    const ensaio = ehEnsaio(ciclo);
-    if (ciclo.status === "rascunho" && !ensaio) {
+    if (ciclo.status === "rascunho") {
       res.status(409).json({ error: "Publique o ciclo antes de fechar o índice global." });
       return;
     }
-    if (!ensaio && hojeIso() < isoDaData(ciclo.corteEvidencias)) {
+    if (hojeIso() < isoDaData(ciclo.corteEvidencias)) {
       res.status(409).json({ error: `O índice global só pode ser fechado a partir do corte de evidências (${dataBr(isoDaData(ciclo.corteEvidencias))}).` });
       return;
     }
@@ -268,11 +262,10 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
       return;
     }
     const a = acessoDe(res);
-    const ensaio = ehEnsaio(ciclo);
     const hoje = hojeIso();
     const time = await codforsDoTime(a.admin ? "admin" : "gestor", a.contexto);
     let participantes: ParticipanteComValores[] = await prisma.planoParticipante.findMany({
-      where: ensaio ? { status: "ativo" } : { OR: [{ status: "ativo", primeiroCicloInicio: { lte: ciclo.fim } }, { apuracoes: { some: { cicloId: ciclo.id } } }] },
+      where: { OR: [{ status: "ativo", primeiroCicloInicio: { lte: ciclo.fim } }, { apuracoes: { some: { cicloId: ciclo.id } } }] },
       include: { valoresBase: true },
       orderBy: { id: "asc" },
     });
@@ -318,12 +311,11 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
     }
     res.json({
       ciclo: cicloDto(ciclo),
-      ensaio,
       mostraValores: a.admin,
       global: globalDto(global),
       // O que o índice global seria AGORA (antes de fechar), pra o admin conferir com a Gerência.
       globalAgora: { executadoMin: automaticos.global.executadoMin, dentroMin: automaticos.global.dentroMin, indice: automaticos.global.indice, atingiu: automaticos.global.atingiu, semBase: automaticos.global.semBase },
-      podeFecharGlobal: a.admin && (ciclo.status !== "rascunho" || ensaio) && (ensaio || hoje >= isoDaData(ciclo.corteEvidencias)) && ciclo.metaEficienciaGlobal != null,
+      podeFecharGlobal: a.admin && ciclo.status !== "rascunho" && hoje >= isoDaData(ciclo.corteEvidencias) && ciclo.metaEficienciaGlobal != null,
       abreEm: isoDaData(ciclo.corteEvidencias),
       participantes: itens.sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR")),
     });
@@ -351,7 +343,6 @@ async function resolverAlvo(req: AuthenticatedRequest, res: Response): Promise<{
 
 async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, participante: ParticipanteComValores, linha: PlanoApuracao | null) {
   const hoje = hojeIso();
-  const ensaio = ehEnsaio(ciclo);
   const nomes = await carregarNomesDeConsultores([participante.codfor]);
   const nome = nomes.get(participante.codfor)?.nome ?? `Consultor ${participante.codfor}`;
   const [global, anteriores, auto] = await Promise.all([
@@ -360,7 +351,7 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
     calcularAutomaticos(ciclo, [{ id: participante.id, codfor: participante.codfor, nome }]),
   ]);
   const inicio = isoDaData(ciclo.inicio);
-  const lacunas = ensaio ? [] : lacunasAnteriores(anteriores, inicio, isoDaData(participante.primeiroCicloInicio));
+  const lacunas = lacunasAnteriores(anteriores, inicio, isoDaData(participante.primeiroCicloInicio));
   const config = configDoCiclo(ciclo);
   const status = (linha?.status as StatusApuracao) ?? "rascunho";
   const snap = snapshotDe(linha);
@@ -377,13 +368,12 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
   const pendentes = status === "rascunho" ? pendenciasDeLancamento(config, l, { cumpriu: eficiencia.cumpriu }) : [];
   const bloqueios = status === "rascunho" ? bloqueiosDeApuracao(ciclo, global, lacunas, participante, hoje) : [];
 
-  const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim), ensaio);
+  const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim));
   const consecutivos = consecutivosAntesDoCiclo(participante.ciclosConsecutivosAntes, anteriores, inicio);
   const mostrarValores = a.admin;
 
   return {
     ciclo: cicloDto(ciclo),
-    ensaio,
     mostraValores: mostrarValores,
     participante: { id: participante.id, codfor: participante.codfor, nome, departamento: nomes.get(participante.codfor)?.departamento ?? null, primeiroCicloInicio: isoDaData(participante.primeiroCicloInicio) },
     apuracao: {
@@ -451,8 +441,7 @@ planoApuracaoRouter.put("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)", exigi
     const alvo = await resolverAlvo(req, res);
     if (!alvo) return;
     const { ciclo, participante, linha } = alvo;
-    const ensaio = ehEnsaio(ciclo);
-    if (ciclo.status === "rascunho" && !ensaio) {
+    if (ciclo.status === "rascunho") {
       res.status(409).json({ error: "Publique o ciclo antes de lançar a apuração." });
       return;
     }
@@ -492,7 +481,7 @@ planoApuracaoRouter.put("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)", exigi
     await prisma.$transaction(async (tx) => {
       const gravada = linha
         ? await tx.planoApuracao.update({ where: { id: linha.id }, data: dados })
-        : await tx.planoApuracao.create({ data: { ...dados, cicloId: ciclo.id, participanteId: participante.id, ensaio } as Prisma.PlanoApuracaoUncheckedCreateInput });
+        : await tx.planoApuracao.create({ data: { ...dados, cicloId: ciclo.id, participanteId: participante.id } as Prisma.PlanoApuracaoUncheckedCreateInput });
       const diff = diffCampos(CAMPOS_LANCAMENTO_AUDITADOS, antes as unknown as Record<string, unknown>, lancamentosDaLinha(gravada) as unknown as Record<string, unknown>);
       const alteracoes = { ...diff.alteracoes };
       for (const m of e.manuais ?? []) {
@@ -528,9 +517,8 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/apurar", exigirAdm
       return;
     }
 
-    const ensaio = ehEnsaio(ciclo);
     const inicio = isoDaData(ciclo.inicio);
-    const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim), ensaio);
+    const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim));
     if (base == null) {
       res.status(409).json({ error: "Este participante não tem Valor Hora Base lançado." });
       return;
@@ -545,7 +533,7 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/apurar", exigirAdm
     const eficiencia = detalhe.apuracao.eficienciaIndividual;
     // Índice global sem base (poucas horas na área) não trava a apuração de ninguém: o 5º ponto é opcional e, sem como medir, não é concedido.
     const entrada = montarEntrada(lanc, eficiencia.cumpriu, global.atingiu === true);
-    const saida = apurarCiclo(estadoAntes, entrada, { naoApuradoQuebraSequencia: ciclo.naoApuradoQuebraSequencia });
+    const saida = apurarCiclo(estadoAntes, entrada);
     const r = saida.resultado;
 
     const snapshot: SnapshotApuracao = {
@@ -556,10 +544,8 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/apurar", exigirAdm
         rotulo: rotuloCiclo(ciclo),
         inicio,
         fim: isoDaData(ciclo.fim),
-        ensaio,
         amostraMinimaHoras: ciclo.amostraMinimaHoras,
         notaMinimaEficienciaIndividual: ciclo.notaMinimaEficienciaIndividual,
-        definicaoOnline: ciclo.definicaoOnline as "A" | "B",
         departamentosAreaRotulos: ciclo.departamentosArea.map((d) => depexeLabel(d)),
         indicadores: configDoCiclo(ciclo),
       },
@@ -599,7 +585,7 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/apurar", exigirAdm
       };
       const row = linha
         ? await tx.planoApuracao.update({ where: { id: linha.id }, data: dados })
-        : await tx.planoApuracao.create({ data: { cicloId: ciclo.id, participanteId: participante.id, ensaio, ...dados } });
+        : await tx.planoApuracao.create({ data: { cicloId: ciclo.id, participanteId: participante.id, ...dados } });
       await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_APURADA, {
         metadata: { statusCiclo: r.status, percentualBp: r.percentualBp, valorHoraCentavos: r.valorHoraCentavos, efetivou: r.efetivou, motivos: r.motivos, consecutivosAntes: estadoAntes.consecutivos },
       });
@@ -647,7 +633,7 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/devolutiva", exigi
       await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_DEVOLUTIVA, { metadata: { devolutivaEm: v.dados.devolutivaEm, observacao: v.dados.observacao } });
       return row;
     });
-    if (!linha.ensaio) await avisar(participante.codfor, "plano_resultado_disponivel", `O resultado do ${rotuloCiclo(ciclo)} no Plano de Evolução está disponível, com a memória de cálculo. Veja em Meu plano.`, req.user!.userId);
+    await avisar(participante.codfor, "plano_resultado_disponivel", `O resultado do ${rotuloCiclo(ciclo)} no Plano de Evolução está disponível, com a memória de cálculo. Veja em Meu plano.`, req.user!.userId);
     res.json(await montarDetalhe(acessoDe(res), ciclo, participante, atualizada));
   } catch (error) {
     handleError(res, error, "devolutiva");
@@ -723,8 +709,8 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/desfecho", exigirA
       res.status(403).json({ error: "Só o administrador reabre uma apuração." });
       return;
     }
-    const posteriores = await prisma.planoApuracao.count({ where: { participanteId: participante.id, ensaio: false, status: { not: "rascunho" }, ciclo: { inicio: { gt: ciclo.inicio } } } });
-    if (!linha.ensaio && posteriores > 0) {
+    const posteriores = await prisma.planoApuracao.count({ where: { participanteId: participante.id, status: { not: "rascunho" }, ciclo: { inicio: { gt: ciclo.inicio } } } });
+    if (posteriores > 0) {
       res.status(409).json({ error: "Há ciclos posteriores já apurados para este consultor: reabrir este mudaria o reforçador deles." });
       return;
     }
@@ -797,15 +783,15 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/encerrar", exigirA
     const atualizada = await prisma.$transaction(async (tx) => {
       const row = await tx.planoApuracao.update({ where: { id: linha.id }, data: { status: "encerrado", encerradoEm: new Date(), encerradoPor: req.user!.userId } });
       let novaBase: number | null = null;
-      // Efetivação (10º ciclo consecutivo): o valor do ciclo vira o novo Valor Hora Base a partir do dia seguinte, em definitivo. Ensaio não efetiva.
-      if (!linha.ensaio && linha.efetivou && linha.valorHoraCentavos != null) {
+      // Efetivação (10º ciclo consecutivo): o valor do ciclo vira o novo Valor Hora Base a partir do dia seguinte, em definitivo.
+      if (linha.efetivou && linha.valorHoraCentavos != null) {
         const ja = await tx.planoValorBase.findFirst({ where: { participanteId: participante.id, desde: dataDeIso(efetivacaoDesde), motivo: "efetivacao" } });
         if (!ja) {
           novaBase = linha.valorHoraCentavos / 100;
           await tx.planoValorBase.create({ data: { participanteId: participante.id, valorHoraBase: novaBase, desde: dataDeIso(efetivacaoDesde), motivo: "efetivacao", observacao: `Efetivação do ${rotuloCiclo(ciclo)}`, criadoPor: req.user!.userId } });
         }
       }
-      await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_ENCERRADA, { metadata: { efetivou: linha.efetivou && !linha.ensaio, novoValorHoraBase: novaBase, desde: novaBase != null ? efetivacaoDesde : null } });
+      await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_ENCERRADA, { metadata: { efetivou: linha.efetivou, novoValorHoraBase: novaBase, desde: novaBase != null ? efetivacaoDesde : null } });
       return row;
     });
     res.json(await montarDetalhe(acessoDe(res), ciclo, participante, atualizada));
@@ -897,13 +883,12 @@ planoApuracaoRouter.get("/ciclos/:id/export", exigirAdmin, async (req: Authentic
     }
     const linhas = await prisma.planoApuracao.findMany({ where: { cicloId: ciclo.id, status: "encerrado" }, include: { participante: true } });
     const nomes = await carregarNomesDeConsultores(linhas.map((l) => l.participante.codfor));
-    const cabecalho = ["Ciclo", "Ensaio", "Consultor", "Codigo", "Situacao", "Pontuacao %", "Reforcador %", "Percentual %", "Valor hora base (R$)", "Valor hora do ciclo (R$)", "Efetiva (10o ciclo)", "Novo valor base (R$)", "Devolutiva em", "Encerrada em"];
+    const cabecalho = ["Ciclo", "Consultor", "Codigo", "Situacao", "Pontuacao %", "Reforcador %", "Percentual %", "Valor hora base (R$)", "Valor hora do ciclo (R$)", "Efetiva (10o ciclo)", "Novo valor base (R$)", "Devolutiva em", "Encerrada em"];
     const corpo = linhas
       .sort((x, y) => (nomes.get(x.participante.codfor)?.nome ?? "").localeCompare(nomes.get(y.participante.codfor)?.nome ?? "", "pt-BR"))
       .map((l) =>
         [
           rotuloCiclo(ciclo),
-          l.ensaio ? "SIM" : "não",
           nomes.get(l.participante.codfor)?.nome ?? `Consultor ${l.participante.codfor}`,
           l.participante.codfor,
           l.statusCiclo === "cumprido" ? "cumprido" : l.statusCiclo === "descumprido" ? "descumprido" : "não apurado",
@@ -912,8 +897,8 @@ planoApuracaoRouter.get("/ciclos/:id/export", exigirAdmin, async (req: Authentic
           pctBp(l.percentualBp),
           reais(l.baseCentavos),
           reais(l.valorHoraCentavos),
-          l.efetivou && !l.ensaio ? "SIM" : "não",
-          l.efetivou && !l.ensaio ? reais(l.valorHoraCentavos) : "",
+          l.efetivou ? "SIM" : "não",
+          l.efetivou ? reais(l.valorHoraCentavos) : "",
           l.devolutivaEm ? dataBr(isoDaData(l.devolutivaEm)) : "",
           l.encerradoEm ? dataBr(isoDaData(l.encerradoEm)) : "",
         ]

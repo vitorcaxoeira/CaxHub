@@ -212,12 +212,6 @@ export function Apuracao({ ciclos, cicloId, onSelecionar, admin }: { ciclos: Cic
 
       {dados && (
         <>
-          {dados.ensaio && (
-            <p className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2.5 text-[13px] text-foreground" role="status">
-              <b>Ciclo de simulação.</b> Anterior ao início do plano (01/01/2027): dá para lançar e apurar para conhecer o fluxo, mas nada aqui vale como resultado, entra na sequência do reforçador ou efetiva valor.
-            </p>
-          )}
-
           <Cartao
             titulo="Eficiência global da área"
             nota="requisito coletivo: um só resultado, igual para todos, fechado uma vez"
@@ -453,7 +447,6 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
           <>
             <div className="flex flex-wrap items-center gap-2">
               <Chip tom={tomDoStatusApuracao(status)}>{rotuloStatusApuracao[status]}</Chip>
-              {det.ensaio && <Chip tom="warn">simulação</Chip>}
               {r && <Chip tom={tomDaSituacaoCiclo(r.statusCiclo)}>{rotuloSituacaoCiclo(r.statusCiclo)}</Chip>}
               <span className="text-[12px] text-muted">{det.estadoAntes.consecutivos} ciclo(s) já cumprido(s) antes deste{det.apuracao.revisoes > 0 ? ` · reaberta ${det.apuracao.revisoes}×` : ""}</span>
             </div>
@@ -689,7 +682,7 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                 <button
                   type="button"
                   disabled={ocupado != null || (!!det.apuracao.contestacao && !det.apuracao.desfecho)}
-                  onClick={() => window.confirm(r?.efetivou && !det.ensaio ? "Este é o 10º ciclo: encerrar EFETIVA o valor do ciclo como novo Valor Hora Base. Continuar?" : "Encerrar fecha a apuração em definitivo. Continuar?") && void acao("encerrar", "post", `${url}/encerrar`, {}, "Apuração encerrada.")}
+                  onClick={() => window.confirm(r?.efetivou ? "Este é o 10º ciclo: encerrar EFETIVA o valor do ciclo como novo Valor Hora Base. Continuar?" : "Encerrar fecha a apuração em definitivo. Continuar?") && void acao("encerrar", "post", `${url}/encerrar`, {}, "Apuração encerrada.")}
                   className={botaoPrimario}
                 >
                   {ocupado === "encerrar" ? "Encerrando…" : "Encerrar apuração"}

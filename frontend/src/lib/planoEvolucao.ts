@@ -28,9 +28,7 @@ export interface CicloDto {
   departamentosArea: number[];
   departamentosAreaRotulos: string[];
   amostraMinimaHoras: number;
-  definicaoOnline: "A" | "B";
   notaMinimaEficienciaIndividual: number;
-  naoApuradoQuebraSequencia: boolean;
   certificacoesExigidas: string | null;
   atividadesElegiveisClientes: string | null;
   corteEvidencias: string;
@@ -105,7 +103,6 @@ export interface PreviaGlobalDto {
 
 export interface PreviaResposta {
   calculadoEm: string;
-  ensaio: boolean;
   ciclo: CicloDto;
   mostraValores: boolean;
   escopo: "admin" | "gestor";
@@ -135,6 +132,9 @@ export interface ParticipanteDto {
   encerradoEm: string | null;
   motivoEncerramento: string | null;
   valorHoraBase?: number | null;
+  /** Quando o valor cadastrado ainda não vale (começa no futuro), a data em que passa a valer. */
+  valorHoraBaseDesde?: string | null;
+  valorHoraBaseVigente?: boolean;
   historicoBase?: HistoricoBase[];
 }
 
@@ -160,8 +160,6 @@ export interface MeuPlanoResposta {
   };
   ciclo: CicloDto | null;
   calculadoEm?: string;
-  /** Ciclo anterior à vigência: simulação com dados reais. */
-  ensaio?: boolean;
   global?: PreviaGlobalDto;
   consultor?: PreviaConsultorDto | null;
   aviso: string | null;
@@ -174,7 +172,6 @@ export interface HistoricoResultadoDto {
   cicloRotulo: string;
   inicio: string;
   fim: string;
-  ensaio: boolean;
   status: StatusApuracao;
   statusRotulo: string;
   statusCiclo: "cumprido" | "descumprido" | "nao_apurado" | null;
@@ -235,7 +232,6 @@ export interface MemoriaDeCalculoDto {
   ciclo: string;
   periodo: string;
   apuradoEm: string;
-  ensaio: boolean;
   resumo: string;
   secoes: SecaoMemoria[];
   formula: string;
@@ -273,7 +269,6 @@ export interface GlobalFechadoDto {
 
 export interface ApuracaoListaResposta {
   ciclo: CicloDto;
-  ensaio: boolean;
   mostraValores: boolean;
   global: GlobalFechadoDto | null;
   globalAgora: { executadoMin: number; dentroMin: number; indice: number | null; atingiu: boolean | null; semBase: boolean };
@@ -284,7 +279,6 @@ export interface ApuracaoListaResposta {
 
 export interface ApuracaoDetalheResposta {
   ciclo: CicloDto;
-  ensaio: boolean;
   mostraValores: boolean;
   participante: { id: number; codfor: number; nome: string; departamento: string | null; primeiroCicloInicio: string };
   apuracao: {

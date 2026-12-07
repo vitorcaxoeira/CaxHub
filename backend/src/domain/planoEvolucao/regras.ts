@@ -86,17 +86,13 @@ export function avaliacaoClientesCumprida(media: number | null, respostas: numbe
  * (`projetado: true`, `pendentes` lista quais); falhar qualquer requisito já conhecido descumpre o ciclo na hora.
  *
  * Regras (itens 4, 5, 7, 9 e 10):
- *  - contrato inativo ou ciclo incompleto: "não apurado". Não vale percentual e, por padrão, não quebra a sequência
- *    (`naoApuradoQuebraSequencia` muda isso: o texto do regulamento só diz que "não conta").
+ *  - contrato inativo ou ciclo incompleto: "não apurado" (item 9). Não vale percentual e zera o reforçador: a sequência recomeça,
+ *    sem opção (regra fixa do regulamento).
  *  - competências < 80% ou qualquer requisito individual falho: descumprido. Pontuação e reforçador zeram, volta à base vigente e a sequência recomeça.
  *  - senão: pontuação 4% (+1% se o global foi atingido) + reforçador (+0,5 p.p. por ciclo consecutivo cumprido antes), SEMPRE sobre a base, nunca sobre o ciclo anterior.
  *  - 10º ciclo consecutivo cumprido: o valor do ciclo vira a nova base e a sequência recomeça (Efetivação).
  */
-export function apurarCiclo(
-  estado: EstadoParticipante,
-  entrada: EntradaApuracao,
-  opcoes: { naoApuradoQuebraSequencia?: boolean } = {}
-): SaidaApuracao {
+export function apurarCiclo(estado: EstadoParticipante, entrada: EntradaApuracao): SaidaApuracao {
   const base = estado.baseCentavos;
 
   const motivosPortao: string[] = [];
@@ -116,7 +112,7 @@ export function apurarCiclo(
         cicloNaSequencia: null,
         efetivou: false,
       },
-      proximo: { baseCentavos: base, consecutivos: opcoes.naoApuradoQuebraSequencia ? 0 : estado.consecutivos },
+      proximo: { baseCentavos: base, consecutivos: 0 },
     };
   }
 
@@ -177,13 +173,12 @@ export function apurarCiclo(
 /** Roda uma sequência de ciclos (cada um com a sua entrada) a partir de um estado, devolvendo todos os resultados. */
 export function apurarSequencia(
   estadoInicial: EstadoParticipante,
-  entradas: EntradaApuracao[],
-  opcoes: { naoApuradoQuebraSequencia?: boolean } = {}
+  entradas: EntradaApuracao[]
 ): { resultados: ResultadoCiclo[]; estadoFinal: EstadoParticipante } {
   let estado = estadoInicial;
   const resultados: ResultadoCiclo[] = [];
   for (const e of entradas) {
-    const s = apurarCiclo(estado, e, opcoes);
+    const s = apurarCiclo(estado, e);
     resultados.push(s.resultado);
     estado = s.proximo;
   }
@@ -198,10 +193,10 @@ export interface ProjecaoDoCiclo {
 }
 
 /** Os dois desfechos possíveis do ciclo: o requisito global é coletivo e fora do controle do consultor (item 7.3). */
-export function projetarCiclo(estado: EstadoParticipante, entrada: EntradaApuracao, opcoes: { naoApuradoQuebraSequencia?: boolean } = {}): ProjecaoDoCiclo {
+export function projetarCiclo(estado: EstadoParticipante, entrada: EntradaApuracao): ProjecaoDoCiclo {
   return {
-    comGlobal: apurarCiclo(estado, { ...entrada, global: true }, opcoes).resultado,
-    semGlobal: apurarCiclo(estado, { ...entrada, global: false }, opcoes).resultado,
+    comGlobal: apurarCiclo(estado, { ...entrada, global: true }).resultado,
+    semGlobal: apurarCiclo(estado, { ...entrada, global: false }).resultado,
   };
 }
 
