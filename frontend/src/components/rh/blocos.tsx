@@ -256,6 +256,8 @@ export interface ColunaTabelaRh<T> {
   nome?: string;
   /** Com `chave`: tipo do valor, para o funil (filtro) e o resumo do rodapé. */
   tipo?: "texto" | "inteiro" | "decimal" | "data";
+  /** Com `chave` e tipo "decimal": a coluna guarda HORAS e aparece em HH:MM; o funil filtra, ordena e lista em HH:MM. */
+  horas?: boolean;
   /** Com `chave`: o valor da coluna na linha (o que filtra, ordena e soma); sem ele, o campo de mesmo nome. */
   valor?: (l: T) => unknown;
   /** Formato do resumo do rodapé (soma, média...) na unidade da coluna. */
@@ -319,7 +321,7 @@ export function Tabela<T>({
 function TabelaRhConfiguravel<T>({ chave, colunas, linhas, alturaMax }: { chave: string; colunas: ColunaTabelaRh<T>[]; linhas: T[]; alturaMax?: string }) {
   const ultimas = useRef(colunas);
   ultimas.current = colunas;
-  const assinatura = colunas.map((c) => `${c.nome ?? c.titulo}|${c.titulo}|${c.alinhar ?? ""}|${c.tipo ?? ""}`).join(";");
+  const assinatura = colunas.map((c) => `${c.nome ?? c.titulo}|${c.titulo}|${c.alinhar ?? ""}|${c.tipo ?? ""}|${c.horas ? "h" : ""}`).join(";");
   const defs = useMemo<DefColuna<T>[]>(
     () =>
       colunas.map((c) => {
@@ -337,7 +339,7 @@ function TabelaRhConfiguravel<T>({ chave, colunas, linhas, alturaMax }: { chave:
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [assinatura],
   );
-  const locais = useMemo<ColunaLocal[]>(() => colunas.map((c) => ({ nome: c.nome ?? c.titulo, tipo: c.tipo ?? "texto" })), [assinatura]); // eslint-disable-line react-hooks/exhaustive-deps
+  const locais = useMemo<ColunaLocal[]>(() => colunas.map((c) => ({ nome: c.nome ?? c.titulo, tipo: c.tipo ?? "texto", horas: c.horas })), [assinatura]); // eslint-disable-line react-hooks/exhaustive-deps
   const ler = useMemo<LeitorDeValor<T>>(
     () => (l, nome) => {
       const c = ultimas.current.find((x) => (x.nome ?? x.titulo) === nome);

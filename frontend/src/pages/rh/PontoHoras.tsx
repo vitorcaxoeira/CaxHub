@@ -126,7 +126,7 @@ export function PontoHoras() {
                   chave="rh.ponto.maiores-saldos"
                   colunas={[
                     { nome: "nome", tipo: "texto", titulo: "Colaborador", render: (l) => l.nome },
-                    { nome: "saldoHoras", tipo: "decimal", titulo: "Saldo", render: (l) => fmtHoras(l.saldoHoras), alinhar: "dir", formatarResumo: (v) => fmtHoras(v) },
+                    { nome: "saldoHoras", tipo: "decimal", horas: true, titulo: "Saldo", render: (l) => fmtHoras(l.saldoHoras), alinhar: "dir", formatarResumo: (v) => fmtHoras(v) },
                   ]}
                   linhas={d.maioresSaldos}
                 />

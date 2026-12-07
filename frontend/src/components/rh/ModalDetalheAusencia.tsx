@@ -44,7 +44,7 @@ const COLUNAS: ColunaLocal[] = [
   { nome: "diaDaSemana", tipo: "texto" },
   { nome: "situacao", tipo: "texto" },
   { nome: "classificacao", tipo: "texto" },
-  { nome: "horas", tipo: "decimal" },
+  { nome: "horas", tipo: "decimal", horas: true },
 ];
 
 const SEM_DIAS: DiaAusencia[] = [];

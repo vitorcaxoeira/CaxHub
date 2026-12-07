@@ -86,7 +86,7 @@ export function useTabelaLocal<T>(
     [linhas, todasColunas, estado.filtros, estado.ordem, ler],
   );
 
-  const colunasApi = useMemo<ColunaApi[]>(() => todasColunas.map((c) => ({ nome: c.nome, tipo: c.tipo, operadores: operadoresPorTipo(c.tipo, c.obrigatoria) })), [todasColunas]);
+  const colunasApi = useMemo<ColunaApi[]>(() => todasColunas.map((c) => ({ nome: c.nome, tipo: c.tipo, horas: c.horas, operadores: operadoresPorTipo(c.tipo, c.obrigatoria) })), [todasColunas]);
 
   const valores = useCallback(
     (coluna: string) => (termo: string) => Promise.resolve(valoresLocais(linhas, todasColunas, estado.filtros, coluna, termo, ler)),

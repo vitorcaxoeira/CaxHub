@@ -165,7 +165,7 @@ export function Absenteismo() {
                     alinhar: "dir",
                     formatarResumo: (v) => fmtInt(v),
                   },
-                  { nome: "horasAusencia", tipo: "decimal", titulo: "Horas", render: (l) => fmtHoras(l.horasAusencia), alinhar: "dir", formatarResumo: (v) => fmtHoras(v) },
+                  { nome: "horasAusencia", tipo: "decimal", horas: true, titulo: "Horas", render: (l) => fmtHoras(l.horasAusencia), alinhar: "dir", formatarResumo: (v) => fmtHoras(v) },
                   { nome: "indice", tipo: "decimal", titulo: "Índice", render: (l) => fmtPct(l.indice), alinhar: "dir", formatarResumo: (v) => fmtPct(v) },
                 ]}
                 linhas={d.ranking}

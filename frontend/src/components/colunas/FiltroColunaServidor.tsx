@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { raizDoPortal } from "../ui/raizDoPortal";
 import { autoUpdate, FloatingPortal, offset, shift, size, useClick, useDismiss, useFloating, useInteractions } from "@floating-ui/react";
 import { cn } from "../../lib/cn";
+import { horasParaHhmm, lerHhmm, minutosParaHhmm } from "../../lib/horas";
 
 // Funil de coluna das telas "Ver dados"/"Removidos" (21/10/2026, pedido do Vitor): nada é carregado antes de abrir. Duas abas:
 //  - Condição: operador + valor, com os operadores que o servidor aceita para o tipo da coluna (filtroColunaLocal.ts);
@@ -19,6 +20,8 @@ export interface FiltroColuna {
 export interface ColunaComFiltro {
   /** Nome da coluna na tela (o `nome` é o técnico); padrão: o próprio nome. */
   rotulo?: string;
+  /** Coluna decimal de HORAS exibida em HH:MM: o valor do filtro é digitado (e guardado) como HH:MM. */
+  horas?: boolean;
   nome: string;
   tipo: "texto" | "inteiro" | "decimal" | "data" | "booleano" | "json";
   operadores: OperadorColuna[];
@@ -51,8 +54,9 @@ const campoCls =
   "w-full rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Valor como a API devolve (ISO para data) → texto do filtro (AAAA-MM-DD para data). */
-export function valorParaFiltro(valor: unknown, tipo: ColunaComFiltro["tipo"]): string {
+export function valorParaFiltro(valor: unknown, tipo: ColunaComFiltro["tipo"], horas = false): string {
   if (tipo === "data" && typeof valor === "string") return valor.slice(0, 10);
+  if (horas && typeof valor === "number") return horasParaHhmm(valor);
   return String(valor);
 }
 
@@ -71,6 +75,7 @@ export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValore
   const [v1, setV1] = useState("");
   const [v2, setV2] = useState("");
   const [termo, setTermo] = useState("");
+  const [erroHoras, setErroHoras] = useState(false);
   const [valores, setValores] = useState<RespostaValores | "carregando" | { erro: string } | null>(null);
   const [marcados, setMarcados] = useState<string[]>([]);
   const primeiroCampo = useRef<HTMLSelectElement>(null);
@@ -89,6 +94,7 @@ export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValore
         setV2(filtro?.operador === "entre" ? filtro.valores[1] ?? "" : "");
         setMarcados(filtro?.operador === "IN" || filtro?.operador === "=" ? filtro.valores : filtro?.operador === "vazio" ? ["__vazio__"] : []);
         setTermo("");
+        setErroHoras(false);
         setValores(null);
       }
     },
@@ -134,12 +140,12 @@ export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValore
   const linhasValores: { chave: string; texto: string; quantidade: number; fora?: boolean }[] | null = (() => {
     if (valores === null || valores === "carregando" || "erro" in valores) return null;
     const qtd = new Map<string, number>();
-    for (const v of valores.valores) qtd.set(v.valor === null ? "__vazio__" : valorParaFiltro(v.valor, coluna.tipo), v.quantidade);
+    for (const v of valores.valores) qtd.set(v.valor === null ? "__vazio__" : valorParaFiltro(v.valor, coluna.tipo, coluna.horas), v.quantidade);
     if (!coluna.dominio) {
       return valores.valores
         .filter((v) => v.valor !== null || aceitaVazio)
         .map((v) => {
-          const chave = v.valor === null ? "__vazio__" : valorParaFiltro(v.valor, coluna.tipo);
+          const chave = v.valor === null ? "__vazio__" : valorParaFiltro(v.valor, coluna.tipo, coluna.horas);
           return { chave, texto: v.valor === null ? "(Vazio)" : formatarValor(v.valor), quantidade: v.quantidade };
         });
     }
@@ -161,8 +167,18 @@ export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValore
     if (operador === "IN") vals = v1.split(",").map((v) => v.trim()).filter(Boolean);
     else if (precisa === 1) vals = [v1.trim()];
     else if (precisa === 2) vals = [v1.trim(), v2.trim()];
-    // número com vírgula decimal (padrão brasileiro) vira ponto, como a API espera
-    if (coluna.tipo === "decimal") vals = vals.map((v) => v.replace(/\./g, "").replace(",", "."));
+    if (coluna.horas) {
+      // Hora: vale "1:30" (ou o decimal "1,5"); o filtro guarda sempre HH:MM, que é também o que o chip mostra.
+      const minutos = vals.map(lerHhmm);
+      if (minutos.some((m) => m === null)) {
+        setErroHoras(true);
+        return;
+      }
+      vals = minutos.map((m) => minutosParaHhmm(m!));
+    } else if (coluna.tipo === "decimal") {
+      // número com vírgula decimal (padrão brasileiro) vira ponto, como a API espera
+      vals = vals.map((v) => v.replace(/\./g, "").replace(",", "."));
+    }
     if (precisa > 0 && vals.some((v) => !v)) return;
     onAplicar({ coluna: coluna.nome, operador, valores: vals });
     setOpen(false);
@@ -272,7 +288,7 @@ export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValore
                       value={v1}
                       onChange={(e) => setV1(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && aplicarCondicao()}
-                      placeholder={operador === "IN" ? "valor1, valor2, ..." : operador === "entre" ? "de" : "valor"}
+                      placeholder={coluna.horas ? (operador === "entre" ? "de (HH:MM)" : "HH:MM") : operador === "IN" ? "valor1, valor2, ..." : operador === "entre" ? "de" : "valor"}
                       className={campoCls}
                       aria-label={operador === "entre" ? "De" : "Valor"}
                     />
@@ -283,10 +299,15 @@ export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValore
                     value={v2}
                     onChange={(e) => setV2(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && aplicarCondicao()}
-                    placeholder="até"
+                    placeholder={coluna.horas ? "até (HH:MM)" : "até"}
                     className={campoCls}
                     aria-label="Até"
                   />
+                )}
+                {erroHoras && (
+                  <p role="alert" className="text-[11.5px] text-destructive">
+                    Use HH:MM (ex.: 01:30).
+                  </p>
                 )}
                 <div className="flex justify-between pt-1">
                   <button type="button" onClick={() => (onAplicar(null), setOpen(false))} disabled={!ativo} className="text-[11.5px] text-muted hover:text-foreground disabled:opacity-40">

@@ -103,6 +103,48 @@ describe("valoresLocais", () => {
   });
 });
 
+describe("coluna de horas (decimal exibido em HH:MM)", () => {
+  interface L { nome: string; saldo: number | null }
+  const colunas: ColunaLocal[] = [
+    { nome: "nome", tipo: "texto" },
+    { nome: "saldo", tipo: "decimal", horas: true },
+  ];
+  // 7h35 chega com precisões diferentes conforme a origem (agregado com 4 casas, detalhe com a fração inteira): é o mesmo valor.
+  const linhas: L[] = [
+    { nome: "Ana", saldo: 7.5833 },
+    { nome: "Beto", saldo: 455 / 60 },
+    { nome: "Cida", saldo: 1.5 },
+    { nome: "Davi", saldo: -0.5 },
+    { nome: "Eli", saldo: null },
+  ];
+  const nomes = (l: L[]) => l.map((x) => x.nome);
+
+  it("o filtro vale pelo minuto: '07:35' acha 7,5833 e 455/60, e '1,5' ainda funciona", () => {
+    expect(nomes(aplicarFiltrosLocal(linhas, colunas, [{ coluna: "saldo", operador: "=", valores: ["07:35"] }]))).toEqual(["Ana", "Beto"]);
+    expect(nomes(aplicarFiltrosLocal(linhas, colunas, [{ coluna: "saldo", operador: "=", valores: ["01:30"] }]))).toEqual(["Cida"]);
+    expect(nomes(aplicarFiltrosLocal(linhas, colunas, [{ coluna: "saldo", operador: "=", valores: ["1,5"] }]))).toEqual(["Cida"]);
+  });
+
+  it("faixa e comparação em HH:MM, com saldo negativo e sem casar o nulo", () => {
+    expect(nomes(aplicarFiltrosLocal(linhas, colunas, [{ coluna: "saldo", operador: "≥", valores: ["01:30"] }]))).toEqual(["Ana", "Beto", "Cida"]);
+    expect(nomes(aplicarFiltrosLocal(linhas, colunas, [{ coluna: "saldo", operador: "≤", valores: ["-00:30"] }]))).toEqual(["Davi"]);
+    expect(nomes(aplicarFiltrosLocal(linhas, colunas, [{ coluna: "saldo", operador: "entre", valores: ["01:00", "08:00"] }]))).toEqual(["Ana", "Beto", "Cida"]);
+    expect(nomes(aplicarFiltrosLocal(linhas, colunas, [{ coluna: "saldo", operador: "vazio", valores: [] }]))).toEqual(["Eli"]);
+  });
+
+  it("ordena pelo minuto (nulo por último)", () => {
+    expect(nomes(ordenarLocal(linhas, colunas, [{ coluna: "saldo", direcao: "desc" }]))).toEqual(["Ana", "Beto", "Cida", "Davi", "Eli"]);
+  });
+
+  it("a lista de valores junta o mesmo minuto e a busca procura em HH:MM", () => {
+    const r = valoresLocais(linhas, colunas, [], "saldo", "");
+    expect(r.valores.find((v) => v.quantidade === 2)).toBeDefined(); // Ana + Beto = 07:35
+    expect(r.valores).toHaveLength(4); // 07:35, 01:30, -00:30 e vazio
+    expect(valoresLocais(linhas, colunas, [], "saldo", "07:3").valores).toHaveLength(1);
+    expect(valoresLocais(linhas, colunas, [], "saldo", "7,58").valores).toHaveLength(0);
+  });
+});
+
 describe("operadoresPorTipo", () => {
   it("oferece vazio e não vazio só quando a coluna aceita nulo", () => {
     expect(operadoresPorTipo("texto")).toEqual(["=", "≠", "IN", "contém", "começa com", "vazio", "não vazio"]);
