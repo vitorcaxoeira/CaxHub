@@ -187,11 +187,11 @@ export function Ferias() {
 
   return (
     <div>
-      <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Gestão de Projetos · Férias</p>
+      <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Gestão de Eficiência · Férias</p>
       <h1 className="mt-1 font-display text-2xl font-bold text-foreground">Férias dos consultores</h1>
       <p className="mt-1 text-sm text-muted">
         Período aquisitivo (o direito) e férias tiradas, com o saldo de cada consultor. As férias aparecem no{" "}
-        <Link to="/projetos/calendario" className="text-primary underline decoration-dotted">
+        <Link to="/eficiencia/calendario" className="text-primary underline decoration-dotted">
           calendário
         </Link>{" "}
         do consultor e saem da meta.
@@ -283,7 +283,7 @@ function ModalConsultor({ linha, onFechar, onMudou }: { linha: LinhaResumo; onFe
                 + Período aquisitivo
               </button>
             )}
-            <Link to={`/projetos/calendario`} className={cn(botaoSecundario, "inline-flex items-center gap-1.5")}>
+            <Link to={`/eficiencia/calendario`} className={cn(botaoSecundario, "inline-flex items-center gap-1.5")}>
               <CalendarDays size={13} aria-hidden /> Abrir calendário
             </Link>
             {!detalhe.podeLancar && <span className="text-[12.5px] text-muted">Você só visualiza as férias deste consultor.</span>}
@@ -343,7 +343,7 @@ function ModalConsultor({ linha, onFechar, onMudou }: { linha: LinhaResumo; onFe
                                 type="button"
                                 className="mr-2 text-primary hover:underline"
                                 title="Abre o aviso de férias com o demonstrativo do cálculo, para imprimir"
-                                onClick={() => window.open(`/projetos/ferias/aviso/${g.id}`, "_blank", "noopener")}
+                                onClick={() => window.open(`/eficiencia/ferias/aviso/${g.id}`, "_blank", "noopener")}
                               >
                                 Aviso
                               </button>

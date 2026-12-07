@@ -727,7 +727,7 @@ export const CONFIG_EVENTO_AUDITORIA: Record<string, ConfigEvento> = {
     resumo: (e) => `Removeu o comprovante ${e.metadata?.nomeArquivo ?? ""}`,
   },
 
-  // Painel de Eficiência (Gestão de Projetos › Eficiência). A exclusão vale só no painel: RAT e teto não mudam.
+  // Painel de Eficiência (Gestão de Eficiência › Eficiência). A exclusão vale só no painel: RAT e teto não mudam.
   EFICIENCIA_APONTAMENTO_EXCLUIDO: {
     tone: "warning",
     rotuloGrupo: "Eficiência",

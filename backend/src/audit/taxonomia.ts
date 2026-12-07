@@ -13,7 +13,7 @@ export const ENTIDADES_AUDITORIA = {
   SOLICITACAO_VIAGEM: "solicitacao_viagem",
   AVALIACAO_5S: "avaliacao_5s",
   CONSULTOR: "consultor",
-  // Painel de Eficiência (Gestão de Projetos › Eficiência): apontamento tirado do cálculo do painel e ação do plano de ação.
+  // Painel de Eficiência (Gestão de Eficiência › Eficiência): apontamento tirado do cálculo do painel e ação do plano de ação.
   EFICIENCIA_APONTAMENTO: "eficiencia_apontamento",
   EFICIENCIA_ACAO: "eficiencia_acao",
   // Plano de Evolução Profissional e Eficiência (consultores PJ). PLANO_PARTICIPANTE carrega valor hora: SÓ ADMIN enxerga o histórico

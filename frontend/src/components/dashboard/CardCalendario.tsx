@@ -16,7 +16,7 @@ interface CardCalendarioProps {
 }
 
 // Card "Calendário" da Home (13/11/2026), no lugar de "Feriados no período": o calendário de trabalho do consultor (férias, folgas e feriados) do período
-// escolhido no topo da Home. Clicar num dia abre o mesmo modal da página /projetos/calendario para marcar ou remover folga.
+// escolhido no topo da Home. Clicar num dia abre o mesmo modal da página /eficiencia/calendario para marcar ou remover folga.
 export function CardCalendario({ anos, meses, codfor, aoMudar }: CardCalendarioProps) {
   const toast = useToast();
   // Os meses do período, em ordem cronológica.

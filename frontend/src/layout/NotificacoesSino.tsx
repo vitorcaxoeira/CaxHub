@@ -45,17 +45,17 @@ function destinoDaNotificacao(n: Notificacao): string | null {
     // Plano de ação do Painel de Eficiência: o responsável (consultor) vai pra "Minhas ações"; o gestor que criou, pra aba do painel.
     case "acao_eficiencia_atribuida":
     case "acao_eficiencia_vencida":
-      return "/projetos/minhas-acoes";
+      return "/eficiencia/minhas-acoes";
     case "acao_eficiencia_vencida_gestor":
-      return "/projetos/eficiencia?aba=acoes&filtro=atrasadas";
+      return "/eficiencia?aba=acoes&filtro=atrasadas";
     // Plano de Evolução: ciclo publicado e resultado devolvido levam o consultor ao Meu plano.
     case "plano_ciclo_publicado":
     case "plano_resultado_disponivel":
-      return "/projetos/meu-plano";
+      return "/eficiencia/meu-plano";
     // Prazo de resposta da contestação (10 dias): chega a quem administra o Plano e leva à Apuração.
     case "plano_contestacao_prazo":
     case "plano_contestacao_vencida":
-      return "/projetos/plano-evolucao?aba=apuracao";
+      return "/eficiencia/plano-evolucao?aba=apuracao";
   }
 
   // atividade_movida, novo_comentario, horas_excedentes e qualquer tipo futuro com atividade.

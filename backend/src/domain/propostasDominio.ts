@@ -157,7 +157,7 @@ export function depexeLabel(depexe: number | null): string {
 export const DEPEXE_DIRETORIA = 0;
 export const DEPEXE_COMERCIAL = 2;
 
-// Departamentos cujos gestores, além do admin, gerem o Plano de Evolução PJ (Gestão de Projetos › Plano de Evolução PJ): Consultoria
+// Departamentos cujos gestores, além do admin, gerem o Plano de Evolução PJ (Gestão de Eficiência › Plano de Evolução PJ): Consultoria
 // ERP e Consultoria HCM (pedido do Vitor, 20/10/2026). Em sincronia com DEPEXES_PLANO_EVOLUCAO do frontend (auth/acessoPlanoEvolucao.ts).
 export const DEPEXES_PLANO_EVOLUCAO: readonly number[] = [8, 9];
 
