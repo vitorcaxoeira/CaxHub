@@ -25,6 +25,7 @@ import { PainelShell } from "./layout/PainelShell";
 import { RedirecionaPainelDaHome, CatchAllPorPapel } from "./auth/RotaPorPapel";
 import { Login } from "./pages/Login";
 import { AceitarConvite } from "./pages/AceitarConvite";
+import { AvaliacaoCliente } from "./pages/AvaliacaoCliente";
 import { Inicio } from "./pages/Inicio";
 import { Perfil } from "./pages/Perfil";
 import { ContasReceber } from "./pages/financeiro/ContasReceber";
@@ -135,6 +136,8 @@ export default function App() {
             <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/aceitar-convite" element={<AceitarConvite />} />
+            {/* Página PÚBLICA (sem login e fora do AppShell): o cliente responde a Avaliação de Clientes do Plano de Evolução por link com token. */}
+            <Route path="/avaliacao/:token" element={<AvaliacaoCliente />} />
             {/* Fora do AppShell de propósito — página de impressão do relatório de despesas de
                 viagem (RDV) de uma RAT, aberta numa aba própria pelo botão "Imprimir" em
                 DespesasRatPainel.tsx. window.print() imprime a aba inteira, então sem

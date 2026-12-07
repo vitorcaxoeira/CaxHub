@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useMemo, useState } from "react";
 import { NoCronogramaCompleto } from "../../hooks/useCronograma";
 import { HorasAgregadas, calcularOrcamentoItem, descreverSaldoDistribuicao, formatHorasCompacto } from "../../lib/cronograma";
+import { DEPEXES_PLANO_EVOLUCAO } from "../../auth/acessoPlanoEvolucao";
 import { horasParaMinutos, minutosParaInputHoras } from "../../utils/horas";
 import { Modal } from "../ui/Modal";
 import { Avatar } from "../ui/Avatar";
@@ -88,6 +89,10 @@ export function ModalAlocarConsultores({
 
   const [salvando, setSalvando] = useState(false);
   const [erroSalvar, setErroSalvar] = useState<string | null>(null);
+  // Item da área do Plano de Evolução (Consultoria ERP/HCM) só recebe consultor com a data prevista de fim do item preenchida: ela alimenta o
+  // cumprimento de cronogramas. Se o item ainda não tem, pede aqui mesmo e grava junto da alocação.
+  const exigeDataItem = item.depexe != null && DEPEXES_PLANO_EVOLUCAO.includes(item.depexe) && !item.dataPrevistaFim;
+  const [dataFimItem, setDataFimItem] = useState("");
 
   const ehItem = no.tipo === "item";
 
@@ -183,7 +188,8 @@ export function ModalAlocarConsultores({
     !excedeSaldo &&
     totalMinutos > 0 &&
     marcadosList.every((c) => (horasParaMinutos(horasInput[c.codfor] ?? "") ?? 0) > 0) &&
-    (!ehItem || destinoValido);
+    (!ehItem || destinoValido) &&
+    (!exigeDataItem || dataFimItem !== "");
 
   async function confirmar() {
     if (!podeConfirmar) return;
@@ -199,6 +205,9 @@ export function ModalAlocarConsultores({
               ? { tipo: "nova_pasta" as const, nome: novaPastaNome.trim() }
               : { tipo: "item" as const };
 
+      if (exigeDataItem) {
+        await axios.patch(`/api/alocacao/propostas/${codemp}/${codpro}/itens/${item.seqite}/planejamento`, { dataPrevistaFim: dataFimItem });
+      }
       const { data } = await axios.post(`/api/alocacao/itens/${codemp}/${codpro}/${item.seqite}/alocar-lote`, {
         destino,
         consultores: marcadosList.map((c) => ({ codfor: c.codfor, qtdhor: horasParaMinutos(horasInput[c.codfor] ?? "") ?? 0 })),
@@ -375,6 +384,22 @@ export function ModalAlocarConsultores({
           </div>
         )}
 
+        {exigeDataItem && (
+          <div>
+            <label htmlFor="alocar-data-fim-item" className="mb-1 block text-[11.5px] font-medium text-muted">
+              Data prevista de fim do item <span className="text-destructive">*</span>
+            </label>
+            <input
+              id="alocar-data-fim-item"
+              type="date"
+              required
+              value={dataFimItem}
+              onChange={(e) => setDataFimItem(e.target.value)}
+              className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-56"
+            />
+            <p className="mt-1 text-[11.5px] text-muted">Obrigatória nos itens de Consultoria ERP e HCM: é com ela que o Plano de Evolução mede o cumprimento de cronogramas.</p>
+          </div>
+        )}
         {erroSalvar && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erroSalvar}</p>}
 
         <div className="flex items-center justify-between border-t border-border pt-3">

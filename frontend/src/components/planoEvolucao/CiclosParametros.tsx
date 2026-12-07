@@ -16,9 +16,7 @@ interface Form {
   metaEficienciaGlobal: string;
   departamentosArea: number[];
   amostraMinimaHoras: string;
-  definicaoOnline: "A" | "B";
   notaMinimaEficienciaIndividual: string;
-  naoApuradoQuebraSequencia: boolean;
   certificacoesExigidas: string;
   atividadesElegiveisClientes: string;
   corteEvidencias: string;
@@ -32,9 +30,7 @@ const doCiclo = (c: CicloDto): Form => ({
   metaEficienciaGlobal: c.metaEficienciaGlobal != null ? String(c.metaEficienciaGlobal) : "",
   departamentosArea: c.departamentosArea,
   amostraMinimaHoras: String(c.amostraMinimaHoras),
-  definicaoOnline: c.definicaoOnline,
   notaMinimaEficienciaIndividual: String(c.notaMinimaEficienciaIndividual),
-  naoApuradoQuebraSequencia: c.naoApuradoQuebraSequencia,
   certificacoesExigidas: c.certificacoesExigidas ?? "",
   atividadesElegiveisClientes: c.atividadesElegiveisClientes ?? "",
   corteEvidencias: c.corteEvidencias,
@@ -66,11 +62,11 @@ export function CiclosParametros({ dados, podeEditar, selecionadoId, onSeleciona
   const existentes = useMemo(() => new Set(dados.ciclos.map((c) => `${c.ano}-${c.semestre}`)), [dados.ciclos]);
   const opcoesNovo = useMemo(() => {
     const lista: { valor: string; rotulo: string }[] = [];
-    for (let ano = 2026; ano <= 2032; ano++) {
+    // O plano entra em vigor em 01/01/2027 (item 3): não existe ciclo anterior.
+    for (let ano = 2027; ano <= 2032; ano++) {
       for (const semestre of [1, 2]) {
-        if (ano === 2026 && semestre === 1) continue;
         if (existentes.has(`${ano}-${semestre}`)) continue;
-        lista.push({ valor: `${ano}-${semestre}`, rotulo: `${semestre}º semestre de ${ano}${ano < 2027 ? " (ensaio)" : ""}` });
+        lista.push({ valor: `${ano}-${semestre}`, rotulo: `${semestre}º semestre de ${ano}` });
       }
     }
     return lista;
@@ -97,9 +93,7 @@ export function CiclosParametros({ dados, podeEditar, selecionadoId, onSeleciona
     metaEficienciaGlobal: f.metaEficienciaGlobal.trim() === "" ? null : f.metaEficienciaGlobal,
     departamentosArea: f.departamentosArea,
     amostraMinimaHoras: f.amostraMinimaHoras,
-    definicaoOnline: f.definicaoOnline,
     notaMinimaEficienciaIndividual: f.notaMinimaEficienciaIndividual,
-    naoApuradoQuebraSequencia: f.naoApuradoQuebraSequencia,
     certificacoesExigidas: f.certificacoesExigidas.trim() || null,
     atividadesElegiveisClientes: f.atividadesElegiveisClientes.trim() || null,
     corteEvidencias: f.corteEvidencias,
@@ -213,29 +207,33 @@ export function CiclosParametros({ dados, podeEditar, selecionadoId, onSeleciona
               <div>
                 <label htmlFor="meta-global" className="mb-1 block text-[13px] font-medium text-foreground">Meta da eficiência global da área (%)</label>
                 <input id="meta-global" inputMode="decimal" value={form.metaEficienciaGlobal} onChange={(e) => setForm({ ...form, metaEficienciaGlobal: e.target.value })} disabled={!editavel} placeholder="ex.: 75" className={campo} />
-                <p className="mt-1 text-[11.5px] text-muted">Horas dentro do orçado do item ÷ horas executadas, na área toda. Tem teto de 100%.</p>
+                <p className="mt-1 text-[11.5px] text-muted">Σ horas orçadas ÷ Σ horas executadas dos itens da área encerrados no ciclo. Sem teto: pode passar de 100%.</p>
               </div>
               <div>
-                <label htmlFor="amostra" className="mb-1 block text-[13px] font-medium text-foreground">Amostra mínima por consultor (horas)</label>
-                <input id="amostra" inputMode="numeric" value={form.amostraMinimaHoras} onChange={(e) => setForm({ ...form, amostraMinimaHoras: e.target.value })} disabled={!editavel} className={campo} />
-                <p className="mt-1 text-[11.5px] text-muted">Abaixo disso o indicador fica "sem base" e não reprova ninguém.</p>
+                <label className="flex cursor-pointer items-center gap-2 text-[13px] font-medium text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={Number(form.amostraMinimaHoras) > 0}
+                    disabled={!editavel}
+                    onChange={(e) => setForm({ ...form, amostraMinimaHoras: e.target.checked ? "10" : "0" })}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  Exigir amostra mínima de horas por consultor
+                </label>
+                {Number(form.amostraMinimaHoras) > 0 && (
+                  <input id="amostra" aria-label="Horas da amostra mínima" inputMode="numeric" value={form.amostraMinimaHoras} onChange={(e) => setForm({ ...form, amostraMinimaHoras: e.target.value })} disabled={!editavel} className={`${campo} mt-2`} />
+                )}
+                <p className="mt-1 text-[11.5px] text-muted">O regulamento não prevê amostra mínima: por padrão fica desligada. Ligada, quem tem menos horas que isso fica "sem base" no indicador automático.</p>
               </div>
               <div>
                 <label htmlFor="nota-min" className="mb-1 block text-[13px] font-medium text-foreground">Nota mínima da eficiência individual (%)</label>
                 <input id="nota-min" inputMode="numeric" value={form.notaMinimaEficienciaIndividual} onChange={(e) => setForm({ ...form, notaMinimaEficienciaIndividual: e.target.value })} disabled={!editavel} className={campo} />
                 <p className="mt-1 text-[11.5px] text-muted">% dos pesos dos indicadores que o consultor precisa atingir (100 = todos).</p>
               </div>
-              <fieldset disabled={!editavel}>
-                <legend className="mb-1 block text-[13px] font-medium text-foreground">O que conta como apontamento online</legend>
-                {(["A", "B"] as const).map((d) => (
-                  <label key={d} className="mb-1 flex cursor-pointer items-start gap-2 text-[13px] text-foreground">
-                    <input type="radio" name="online" checked={form.definicaoOnline === d} onChange={() => setForm({ ...form, definicaoOnline: d })} className="mt-1 accent-primary" />
-                    <span>
-                      <b>{d}</b>: {d === "A" ? "só o Start/Stop ao vivo (é o que o regulamento diz)" : "Start/Stop ao vivo e lançamento no Senior registrado no mesmo dia"}
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              <div>
+                <span className="mb-1 block text-[13px] font-medium text-foreground">O que conta como apontamento online</span>
+                <p className="text-[12.5px] text-muted">Só o Start/Stop no momento da execução (item 6.4 do regulamento). Lançamento no Senior não conta, nem no mesmo dia.</p>
+              </div>
             </div>
 
             <fieldset className="mt-4" disabled={!editavel}>
@@ -256,17 +254,13 @@ export function CiclosParametros({ dados, podeEditar, selecionadoId, onSeleciona
               </div>
             </fieldset>
 
-            <label className="mt-4 flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
-              <input type="checkbox" checked={form.naoApuradoQuebraSequencia} disabled={!editavel} onChange={(e) => setForm({ ...form, naoApuradoQuebraSequencia: e.target.checked })} className="h-4 w-4 accent-primary" />
-              Ciclo "não apurado" (contrato inativo ou ciclo incompleto) quebra a sequência dos 10 ciclos
-            </label>
-            <p className="mt-1 text-[11.5px] text-muted">O regulamento só diz que o ciclo "não conta". Padrão: não quebra.</p>
+            <p className="mt-4 text-[12px] text-muted">Ciclo "não apurado" (contrato inativo ou ciclo incompleto) zera o reforçador e reinicia a contagem dos 10 ciclos: é regra fixa do regulamento (item 9), sem opção.</p>
           </Cartao>
 
           <Cartao titulo="Indicadores da eficiência operacional" nota={`pesos ativos somam ${somaPesos}${somaPesos === 100 ? "" : " (precisam somar 100)"}`}>
             <TabelaIndicadores ciclo={ciclo} form={form} editavel={editavel} alterar={alterarIndicador} />
             <p className="mt-3 text-[12px] text-muted">
-              Os automáticos o CaxHub calcula (meta em %). Os manuais o gestor lança na apuração. Cumprimento de cronogramas fica desativado: a data prevista de fim está preenchida em menos de 1% das atividades.
+              Os automáticos o CaxHub calcula (meta em %). Os manuais o gestor lança na apuração. Cumprimento de cronogramas é automático (itens encerrados até a data prevista de fim) e vem desativado: o gestor escolhe peso e meta.
             </p>
           </Cartao>
 

@@ -19,10 +19,14 @@ export const CINCO_S_DIR = path.join(UPLOADS_DIR, "gestao-5s");
 // Comprovantes (foto/PDF) das despesas de viagem das RATs — só via rota autenticada.
 export const COMPROVANTES_RAT_DIR = path.join(UPLOADS_DIR, "comprovantes-rat");
 
+// Evidências da apuração do Plano de Evolução (certificado, case, aprovação, competências) — só via rota autenticada.
+export const PLANO_EVIDENCIAS_DIR = path.join(UPLOADS_DIR, "plano-evidencias");
+
 export function garantirDiretorioUploads(): void {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   fs.mkdirSync(AVATARS_DIR, { recursive: true });
   fs.mkdirSync(VIAGEM_DIR, { recursive: true });
   fs.mkdirSync(CINCO_S_DIR, { recursive: true });
   fs.mkdirSync(COMPROVANTES_RAT_DIR, { recursive: true });
+  fs.mkdirSync(PLANO_EVIDENCIAS_DIR, { recursive: true });
 }

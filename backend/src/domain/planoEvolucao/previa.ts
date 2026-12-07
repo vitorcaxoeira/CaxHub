@@ -4,9 +4,9 @@
 // e o valor hora PROJETADO. Os requisitos que dependem do gestor (certificações, avaliação de clientes, case, competências) ficam "pendentes"
 // até a apuração (Fase 2), então a projeção assume que serão cumpridos e diz isso (`projetado`, `pendentes`).
 
-import { ItemNoCiclo, VereditoMeta, Acumulado, avaliarMeta, indicesDoCiclo, acumuladoVazio } from "./eficienciaItens";
+import { ItemNoCiclo, avaliarMeta, indicesDoCiclo, acumuladoVazio } from "./eficienciaItens";
+import { ItemEncerrado, IndiceGlobalCalculado, VereditoGlobal, avaliarCronograma, avaliarGlobal, calcularIndiceGlobal, cronogramaDoConsultor } from "./eficienciaGlobal";
 import {
-  DefinicaoOnline,
   HoraComOrigem,
   ResultadoIndicador,
   VereditoEficienciaIndividual,
@@ -28,9 +28,7 @@ export interface IndicadorConfig {
 export interface ParametrosDaPrevia {
   metaEficienciaGlobal: number | null;
   amostraMinimaHoras: number;
-  definicaoOnline: DefinicaoOnline;
   notaMinimaEficienciaIndividual: number;
-  naoApuradoQuebraSequencia: boolean;
   indicadores: IndicadorConfig[];
 }
 
@@ -59,6 +57,8 @@ export interface PreviaConsultor {
   nome: string;
   produtividade: PreviaIndicadorAutomatico & { dentroMin: number; acimaMin: number; itens: number };
   online: PreviaIndicadorAutomatico & { onlineMin: number };
+  /** Itens da área encerrados no ciclo em que o consultor tem alocação: % entregues até a data prevista de fim. */
+  cronograma: { itens: number; comData: number; noPrazo: number; indice: number | null; meta: number | null; atingiu: boolean | null; semBase: boolean };
   eficienciaIndividual: VereditoEficienciaIndividual;
   /** Requisitos que só o gestor lança (Fase 2): ficam null (pendentes) na prévia. */
   pendentes: string[];
@@ -67,11 +67,14 @@ export interface PreviaConsultor {
   projecao: ProjecaoDoCiclo | null;
 }
 
+/** Índice de Eficiência Global (6.5): Σ orçado ÷ Σ executado × 100 dos itens encerrados no ciclo, SEM teto de 100%. */
 export interface PreviaGlobal {
+  orcadoMin: number;
   executadoMin: number;
-  dentroMin: number;
-  acimaMin: number;
+  /** Itens encerrados no ciclo que entraram na conta. */
   itens: number;
+  /** Itens encerrados sem nenhuma hora executada: ficam fora da conta. */
+  itensSemHora: number;
   indice: number | null;
   meta: number | null;
   atingiu: boolean | null;
@@ -85,20 +88,22 @@ export interface PreviaDoCiclo {
 
 const configDe = (params: ParametrosDaPrevia, chave: string) => params.indicadores.find((i) => i.chave === chave && i.ativo);
 
-function previaGlobal(a: Acumulado, v: VereditoMeta, meta: number | null): PreviaGlobal {
-  return { executadoMin: a.executado, dentroMin: a.dentro, acimaMin: a.acima, itens: a.itens, indice: v.indice, meta, atingiu: v.atingiu, semBase: v.semBase };
+function previaGlobal(g: IndiceGlobalCalculado, v: VereditoGlobal, meta: number | null): PreviaGlobal {
+  return { orcadoMin: g.orcadoMin, executadoMin: g.executadoMin, itens: g.itens, itensSemHora: g.itensSemHora, indice: v.indice, meta, atingiu: v.atingiu, semBase: v.semBase };
 }
 
 export function montarPrevia(
   params: ParametrosDaPrevia,
   participantes: ParticipanteDaPrevia[],
   itens: ItemNoCiclo[],
-  horasPorConsultor: Map<number, HoraComOrigem[]>
+  horasPorConsultor: Map<number, HoraComOrigem[]>,
+  encerrados: ItemEncerrado[] = []
 ): PreviaDoCiclo {
   const amostraMin = params.amostraMinimaHoras * 60;
   const indices = indicesDoCiclo(itens);
-  // O global é o da ÁREA inteira (todos os consultores apontando nos itens da área), não só dos participantes.
-  const veredGlobal = avaliarMeta(indices.global, params.metaEficienciaGlobal, amostraMin);
+  // O global é o da ÁREA inteira: Σ orçado ÷ Σ executado dos itens encerrados no ciclo (item 6.5), não só dos participantes.
+  const globalCalculado = calcularIndiceGlobal(encerrados);
+  const veredGlobal = avaliarGlobal(globalCalculado, params.metaEficienciaGlobal, amostraMin);
   // Meta global não atingida não é descumprimento: só tira o 5º ponto (regulamento 6.5).
   const globalAtingido = veredGlobal.atingiu;
 
@@ -106,9 +111,12 @@ export function montarPrevia(
     const acum = indices.porConsultor.get(p.codfor) ?? acumuladoVazio();
     const cfgProd = configDe(params, "produtividade");
     const veredProd = avaliarMeta(acum, cfgProd?.meta ?? null, amostraMin);
-    const on = apontamentoOnline(horasPorConsultor.get(p.codfor) ?? [], params.definicaoOnline);
+    const on = apontamentoOnline(horasPorConsultor.get(p.codfor) ?? []);
     const cfgOn = configDe(params, "apontamento_online");
     const veredOn = avaliarOnline(on, cfgOn?.meta ?? null, amostraMin);
+    const cfgCr = configDe(params, "cronograma");
+    const cron = cronogramaDoConsultor(encerrados.filter((i) => i.codfors.includes(p.codfor)));
+    const veredCr = avaliarCronograma(cron, cfgCr?.meta ?? null);
 
     // Resultado de cada indicador ATIVO para a nota do requisito 6.4. Automático sem meta publicada ou sem base = null (fora da conta).
     // Manual não lançado = null (a Fase 2 deixa o gestor completar antes de fechar).
@@ -117,7 +125,7 @@ export function montarPrevia(
       .map((i) => ({
         chave: i.chave,
         peso: i.peso,
-        atingiu: i.chave === "produtividade" ? veredProd.atingiu : i.chave === "apontamento_online" ? veredOn.atingiu : null,
+        atingiu: i.chave === "produtividade" ? veredProd.atingiu : i.chave === "apontamento_online" ? veredOn.atingiu : i.chave === "cronograma" ? veredCr.atingiu : null,
       }));
     const individual = cumpreEficienciaIndividual(resultados, params.notaMinimaEficienciaIndividual);
 
@@ -137,7 +145,7 @@ export function montarPrevia(
     let projecao: ProjecaoDoCiclo | null = null;
     if (p.baseCentavos != null) {
       const estado: EstadoParticipante = { baseCentavos: p.baseCentavos, consecutivos: p.consecutivosAntes };
-      projecao = projetarCiclo(estado, entrada, { naoApuradoQuebraSequencia: params.naoApuradoQuebraSequencia });
+      projecao = projetarCiclo(estado, entrada);
     }
 
     return {
@@ -155,6 +163,7 @@ export function montarPrevia(
         semBase: veredProd.semBase,
       },
       online: { horasMin: on.totalMin, onlineMin: on.onlineMin, indice: veredOn.pct, meta: cfgOn?.meta ?? null, atingiu: veredOn.atingiu, semBase: veredOn.semBase },
+      cronograma: { itens: cron.itens, comData: cron.comData, noPrazo: cron.noPrazo, indice: veredCr.indice, meta: cfgCr?.meta ?? null, atingiu: veredCr.atingiu, semBase: veredCr.semBase },
       eficienciaIndividual: individual,
       pendentes,
       baseCentavos: p.baseCentavos,
@@ -162,7 +171,7 @@ export function montarPrevia(
     };
   });
 
-  return { global: previaGlobal(indices.global, veredGlobal, params.metaEficienciaGlobal), consultores };
+  return { global: previaGlobal(globalCalculado, veredGlobal, params.metaEficienciaGlobal), consultores };
 }
 
 /** Indicadores que o ciclo nasce com (rascunho): o gestor ajusta pesos e metas antes de publicar. */
@@ -172,6 +181,6 @@ export const INDICADORES_PADRAO: { chave: string; tipo: "automatico" | "manual";
   { chave: "retrabalho", tipo: "manual", peso: 10, ativo: true, ordem: 3 },
   { chave: "qualidade_tecnica", tipo: "manual", peso: 5, ativo: true, ordem: 4 },
   { chave: "aderencia_processos", tipo: "manual", peso: 5, ativo: true, ordem: 5 },
-  // Desativado: a data prevista de fim está preenchida em 0,2% das atividades (Fase 0).
-  { chave: "cronograma", tipo: "manual", peso: 0, ativo: false, ordem: 6 },
+  // Automático desde 07/12/2026 (a data prevista de fim do item passou a ser obrigatória). Nasce desligado: a gestão escolhe peso e meta.
+  { chave: "cronograma", tipo: "automatico", peso: 0, ativo: false, ordem: 6 },
 ];

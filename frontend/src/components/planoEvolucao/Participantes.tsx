@@ -58,10 +58,16 @@ const COLUNAS_PARTICIPANTES: DefColuna<ParticipanteDto, AcoesParticipante>[] = [
     nome: "valorHoraBase",
     titulo: "Valor Hora Base",
     direita: true,
-    largura: 130,
+    largura: 170,
     classe: "font-mono tabular-nums",
     formatarResumo: (v) => brl2(v),
-    render: (p) => brl2(p.valorHoraBase ?? null),
+    // Valor cadastrado com início no futuro também aparece, com a data em que passa a valer (antes mostrava "—").
+    render: (p) => (
+      <>
+        {brl2(p.valorHoraBase ?? null)}
+        {p.valorHoraBase != null && p.valorHoraBaseVigente === false && p.valorHoraBaseDesde && <span className="block font-sans text-[11px] text-muted">a partir de {dataBr(p.valorHoraBaseDesde)}</span>}
+      </>
+    ),
   },
   {
     nome: "situacao",
@@ -399,7 +405,7 @@ function ModalValorBase({ p, motivos, onFechar, onSalvo }: { p: ParticipanteDto;
   }
 
   return (
-    <Modal open onClose={onFechar} title="Novo Valor Hora Base" subtitulo={`${p.nome} · hoje ${brl2(p.valorHoraBase)}`} fecharPorFora={false}>
+    <Modal open onClose={onFechar} title="Novo Valor Hora Base" subtitulo={`${p.nome} · ${p.valorHoraBase == null ? "sem valor lançado" : p.valorHoraBaseVigente === false && p.valorHoraBaseDesde ? `${brl2(p.valorHoraBase)} a partir de ${dataBr(p.valorHoraBaseDesde)}` : `hoje ${brl2(p.valorHoraBase)}`}`} fecharPorFora={false}>
       <form onSubmit={enviar} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <div>

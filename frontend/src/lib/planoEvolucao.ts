@@ -28,9 +28,7 @@ export interface CicloDto {
   departamentosArea: number[];
   departamentosAreaRotulos: string[];
   amostraMinimaHoras: number;
-  definicaoOnline: "A" | "B";
   notaMinimaEficienciaIndividual: number;
-  naoApuradoQuebraSequencia: boolean;
   certificacoesExigidas: string | null;
   atividadesElegiveisClientes: string | null;
   corteEvidencias: string;
@@ -86,6 +84,7 @@ export interface PreviaConsultorDto {
   nome: string;
   produtividade: PreviaIndicador & { dentroMin: number; acimaMin: number; itens: number };
   online: PreviaIndicador & { onlineMin: number };
+  cronograma: { itens: number; comData: number; noPrazo: number; indice: number | null; meta: number | null; atingiu: boolean | null; semBase: boolean };
   eficienciaIndividual: { cumpriu: boolean | null; pontos: number; base: number; nota: number | null; semBase: string[] };
   pendentes: string[];
   valorHoraBase?: number | null;
@@ -93,10 +92,10 @@ export interface PreviaConsultorDto {
 }
 
 export interface PreviaGlobalDto {
+  orcadoMin: number;
   executadoMin: number;
-  dentroMin: number;
-  acimaMin: number;
   itens: number;
+  itensSemHora: number;
   indice: number | null;
   meta: number | null;
   atingiu: boolean | null;
@@ -105,7 +104,6 @@ export interface PreviaGlobalDto {
 
 export interface PreviaResposta {
   calculadoEm: string;
-  ensaio: boolean;
   ciclo: CicloDto;
   mostraValores: boolean;
   escopo: "admin" | "gestor";
@@ -135,6 +133,9 @@ export interface ParticipanteDto {
   encerradoEm: string | null;
   motivoEncerramento: string | null;
   valorHoraBase?: number | null;
+  /** Quando o valor cadastrado ainda não vale (começa no futuro), a data em que passa a valer. */
+  valorHoraBaseDesde?: string | null;
+  valorHoraBaseVigente?: boolean;
   historicoBase?: HistoricoBase[];
 }
 
@@ -160,8 +161,6 @@ export interface MeuPlanoResposta {
   };
   ciclo: CicloDto | null;
   calculadoEm?: string;
-  /** Ciclo anterior à vigência: simulação com dados reais. */
-  ensaio?: boolean;
   global?: PreviaGlobalDto;
   consultor?: PreviaConsultorDto | null;
   aviso: string | null;
@@ -174,7 +173,6 @@ export interface HistoricoResultadoDto {
   cicloRotulo: string;
   inicio: string;
   fim: string;
-  ensaio: boolean;
   status: StatusApuracao;
   statusRotulo: string;
   statusCiclo: "cumprido" | "descumprido" | "nao_apurado" | null;
@@ -195,6 +193,8 @@ export interface LancamentosDto {
   contratoAtivoNoCiclo: boolean;
   cicloCompleto: boolean;
   interrupcaoDias: number;
+  interrupcaoInicio?: string | null;
+  interrupcaoFim?: string | null;
   competenciasPct: number | null;
   certificacoesCumpriu: boolean | null;
   clientesMedia: number | null;
@@ -235,7 +235,6 @@ export interface MemoriaDeCalculoDto {
   ciclo: string;
   periodo: string;
   apuradoEm: string;
-  ensaio: boolean;
   resumo: string;
   secoes: SecaoMemoria[];
   formula: string;
@@ -255,15 +254,17 @@ export interface ApuracaoListaItem {
   efetivou: boolean;
   devolutivaEm: string | null;
   contestacaoPendente: boolean;
+  /** Prazo de resposta (10 dias corridos) da contestação aberta; null sem contestação aberta. */
+  contestacaoPrazo: SituacaoPrazoDto | null;
   /** Só o admin recebe. */
   valorHora?: number | null;
 }
 
 export interface GlobalFechadoDto {
+  orcadoMin: number;
   executadoMin: number;
-  dentroMin: number;
-  acimaMin: number;
   itens: number;
+  itensSemHora: number;
   indice: number | null;
   meta: number | null;
   atingiu: boolean | null;
@@ -273,10 +274,9 @@ export interface GlobalFechadoDto {
 
 export interface ApuracaoListaResposta {
   ciclo: CicloDto;
-  ensaio: boolean;
   mostraValores: boolean;
   global: GlobalFechadoDto | null;
-  globalAgora: { executadoMin: number; dentroMin: number; indice: number | null; atingiu: boolean | null; semBase: boolean };
+  globalAgora: { orcadoMin: number; executadoMin: number; itens: number; itensSemHora: number; indice: number | null; atingiu: boolean | null; semBase: boolean };
   podeFecharGlobal: boolean;
   abreEm: string;
   participantes: ApuracaoListaItem[];
@@ -284,7 +284,6 @@ export interface ApuracaoListaResposta {
 
 export interface ApuracaoDetalheResposta {
   ciclo: CicloDto;
-  ensaio: boolean;
   mostraValores: boolean;
   participante: { id: number; codfor: number; nome: string; departamento: string | null; primeiroCicloInicio: string };
   apuracao: {
@@ -293,6 +292,7 @@ export interface ApuracaoDetalheResposta {
     statusRotulo: string;
     lancamentos: LancamentosDto;
     observacoes: Partial<Record<ChaveObservacao, string>>;
+    avaliacoesClientes: AvaliacoesClientesDto;
     lancadoEm: string | null;
     indicadores: IndicadorApuradoDto[];
     eficienciaIndividual: { cumpriu: boolean | null; nota: number | null; semBase: boolean | string[]; decisaoManual: boolean };
@@ -310,8 +310,11 @@ export interface ApuracaoDetalheResposta {
       valorHora?: number;
       valorHoraBase?: number;
     } | null;
-    devolutiva: { em: string; observacao: string | null } | null;
-    contestacao: { recebidaEm: string | null; texto: string } | null;
+    devolutiva: { em: string; observacao: string | null; contestarAte: SituacaoPrazoDto } | null;
+    contestacao: { recebidaEm: string | null; texto: string; resposta: SituacaoPrazoDto | null } | null;
+    /** Calendário deste consultor: o do ciclo, prorrogado quando a interrupção formal passa de 30 dias. */
+    calendario: { abertura: string; corteEvidencias: string; apuracaoAte: string; devolutivaEm: string; contestacaoAte: string; encerramento: string };
+    prorrogadoPorInterrupcao: boolean;
     desfecho: { resultado: "mantida" | "procedente"; texto: string | null; em: string | null } | null;
     encerradoEm: string | null;
     revisoes: number;
@@ -387,3 +390,82 @@ export function matrizDoRegulamento(base = 100): { ciclo: number; reforcador: nu
     return { ciclo: i + 1, reforcador, comGlobal: { pct: comGlobal, valor: valor(comGlobal) }, semGlobal: { pct: semGlobal, valor: valor(semGlobal) } };
   });
 }
+
+// ---------------------------------------------------------------- Avaliação de Clientes por link (6.2.1)
+
+/** Prazo em dias corridos: `diasRestantes` 0 = vence hoje, negativo = venceu há tantos dias. */
+export interface SituacaoPrazoDto {
+  prazo: string;
+  diasRestantes: number;
+  vencido: boolean;
+}
+
+export type EstadoAvaliacao = "gerado" | "respondido" | "cancelado" | "expirado";
+
+export interface AvaliacaoFormularioDto {
+  id: number;
+  codemp: number;
+  codpro: number;
+  cliente: string | null;
+  atendimento: string | null;
+  estado: EstadoAvaliacao;
+  criadoEm: string;
+  expiraEm: string;
+  respondidoEm: string | null;
+  /** Só nos respondidos. O comentário é qualitativo: aparece na devolutiva e não entra na média. */
+  notas?: (number | null)[];
+  comentario?: string | null;
+}
+
+export interface AvaliacoesClientesDto {
+  resumo: { respostas: number; media: number | null; abertos: number };
+  formularios: AvaliacaoFormularioDto[];
+}
+
+export interface AtendimentoAvaliavelDto {
+  codemp: number;
+  codpro: number;
+  codcli: number;
+  cliente: string | null;
+  descricao: string | null;
+}
+
+export const rotuloEstadoAvaliacao: Record<EstadoAvaliacao, string> = {
+  gerado: "Aguardando o cliente",
+  respondido: "Respondido",
+  cancelado: "Cancelado",
+  expirado: "Expirado",
+};
+
+// ---------------------------------------------------------------- anexos de evidência (11.2)
+
+export type CategoriaAnexo = "certificado" | "case" | "aprovacao_case" | "competencias";
+
+export interface AnexoEvidenciaDto {
+  id: number;
+  categoria: CategoriaAnexo;
+  categoriaRotulo: string;
+  nomeArquivo: string;
+  tamanhoBytes: number;
+  enviadoEm: string;
+  enviadoPeloConsultor: boolean;
+}
+
+export interface EstadoAnexosDto {
+  anexos: AnexoEvidenciaDto[];
+  /** Corte de evidências (D+150) deste consultor, já prorrogado quando há interrupção formal acima de 30 dias. */
+  corteEvidencias: string;
+  prazoEncerrado: boolean;
+  apuracaoFechada: boolean;
+  /** Categorias que esta pessoa pode anexar agora (vazio = trancado). */
+  categoriasPermitidas: CategoriaAnexo[];
+  /** O que falta anexar para os lançamentos feitos valerem. */
+  faltando: string[];
+}
+
+export const rotuloCategoriaAnexo: Record<CategoriaAnexo, string> = {
+  certificado: "Certificado Senior",
+  case: "Case Técnico (documento e apresentação)",
+  aprovacao_case: "Aprovação do case pelo gestor",
+  competencias: "Avaliação de Competências",
+};

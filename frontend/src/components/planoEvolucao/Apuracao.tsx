@@ -25,6 +25,8 @@ import {
   tomDaSituacaoCiclo,
   tomDoStatusApuracao,
 } from "../../lib/planoEvolucao";
+import { AnexosEvidencia } from "./AnexosEvidencia";
+import { AvaliacoesClientes } from "./AvaliacoesClientes";
 import { MemoriaCalculo } from "./MemoriaCalculo";
 
 const campo =
@@ -74,7 +76,11 @@ const COLUNAS_APURACAO: DefColuna<ApuracaoListaItem, (id: number) => void>[] = [
     render: (p) => (
       <>
         <Chip tom={tomDoStatusApuracao(p.status)}>{p.statusRotulo}</Chip>
-        {p.contestacaoPendente && <span className="mt-0.5 block text-[11.5px] font-medium text-warning">contestação aguardando desfecho</span>}
+        {p.contestacaoPendente && (
+          <span className={`mt-0.5 block text-[11.5px] font-medium ${p.contestacaoPrazo?.vencido ? "text-destructive" : "text-warning"}`}>
+            {p.contestacaoPrazo?.vencido ? `resposta à contestação vencida há ${-p.contestacaoPrazo.diasRestantes} dia(s)` : "contestação aguardando desfecho"}
+          </span>
+        )}
         {p.status === "rascunho" || p.status === "nao_iniciada" ? (
           <span className="mt-0.5 block text-[11.5px] text-muted">{p.pendentes.length === 0 ? "pronto para apurar" : `falta lançar: ${p.pendentes.length}`}</span>
         ) : null}
@@ -212,12 +218,6 @@ export function Apuracao({ ciclos, cicloId, onSelecionar, admin }: { ciclos: Cic
 
       {dados && (
         <>
-          {dados.ensaio && (
-            <p className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2.5 text-[13px] text-foreground" role="status">
-              <b>Ciclo de simulação.</b> Anterior ao início do plano (01/01/2027): dá para lançar e apurar para conhecer o fluxo, mas nada aqui vale como resultado, entra na sequência do reforçador ou efetiva valor.
-            </p>
-          )}
-
           <Cartao
             titulo="Eficiência global da área"
             nota="requisito coletivo: um só resultado, igual para todos, fechado uma vez"
@@ -236,10 +236,10 @@ export function Apuracao({ ciclos, cicloId, onSelecionar, admin }: { ciclos: Cic
                   valor={g.semBase ? "sem base" : pctNum(g.indice)}
                   sub={g.meta != null ? `meta ${pctNum(g.meta)}` : "meta não definida"}
                   tom={g.atingiu == null ? "off" : g.atingiu ? "ok" : "warn"}
-                  dica="Das horas executadas nos itens da área, a parte dentro do orçado do item. É fechado uma vez por ciclo e vale para todos os consultores."
+                  dica="Σ horas orçadas ÷ Σ horas executadas dos itens da área encerrados no ciclo, sem teto. É fechado uma vez por ciclo e vale para todos os consultores."
                 />
-                <Indicador rotulo="Horas executadas" valor={`${hn(g.executadoMin)} h`} sub={`${g.itens} itens`} />
-                <Indicador rotulo="Dentro do orçado" valor={`${hn(g.dentroMin)} h`} sub={`${hn(g.acimaMin)} h acima`} />
+                <Indicador rotulo="Horas orçadas" valor={`${hn(g.orcadoMin)} h`} sub={`${g.itens} itens encerrados`} />
+                <Indicador rotulo="Horas executadas" valor={`${hn(g.executadoMin)} h`} sub={g.itensSemHora > 0 ? `${g.itensSemHora} sem hora (fora da conta)` : "todo o RAT dos itens"} />
                 <Indicador rotulo="Resultado" valor={g.atingiu == null ? "sem base" : g.atingiu ? "atingida" : "não atingida"} sub={g.atingiu == null ? "o 5º ponto não é concedido" : g.atingiu ? "+1 ponto para todos" : "5º ponto não concedido"} tom={g.atingiu == null ? "off" : g.atingiu ? "ok" : "warn"} />
               </div>
             ) : (
@@ -248,7 +248,7 @@ export function Apuracao({ ciclos, cicloId, onSelecionar, admin }: { ciclos: Cic
                   O índice global ainda não foi fechado. {dados.podeFecharGlobal ? "Confira o valor de agora e feche para liberar a apuração dos consultores." : <>A apuração abre no corte de evidências, <b className="text-foreground">{dataBr(dados.abreEm)}</b>.</>}
                 </p>
                 <p className="font-mono text-[12.5px]">
-                  Hoje: {dados.globalAgora.semBase ? "sem base" : pctNum(dados.globalAgora.indice)} · {hn(dados.globalAgora.dentroMin)} h dentro de {hn(dados.globalAgora.executadoMin)} h executadas
+                  Hoje: {dados.globalAgora.semBase ? "sem base" : pctNum(dados.globalAgora.indice)} · {hn(dados.globalAgora.orcadoMin)} h orçadas ÷ {hn(dados.globalAgora.executadoMin)} h executadas ({dados.globalAgora.itens} itens)
                 </p>
               </div>
             )}
@@ -302,11 +302,10 @@ const txtNum = (t: string): number | null => {
 interface Forma {
   contratoAtivoNoCiclo: boolean;
   cicloCompleto: boolean;
-  interrupcaoDias: string;
+  interrupcaoInicio: string;
+  interrupcaoFim: string;
   competenciasPct: string;
   certificacoesCumpriu: Tri;
-  clientesMedia: string;
-  clientesRespostas: string;
   caseCumpriu: Tri;
   eficienciaIndividualDecisao: Tri;
   manuais: Record<string, Tri>;
@@ -321,11 +320,10 @@ function formaDe(d: ApuracaoDetalheResposta): Forma {
   return {
     contratoAtivoNoCiclo: l.contratoAtivoNoCiclo,
     cicloCompleto: l.cicloCompleto,
-    interrupcaoDias: String(l.interrupcaoDias ?? 0),
+    interrupcaoInicio: l.interrupcaoInicio ?? "",
+    interrupcaoFim: l.interrupcaoFim ?? "",
     competenciasPct: numTxt(l.competenciasPct),
     certificacoesCumpriu: triDe(l.certificacoesCumpriu),
-    clientesMedia: numTxt(l.clientesMedia),
-    clientesRespostas: numTxt(l.clientesRespostas),
     caseCumpriu: triDe(l.caseCumpriu),
     eficienciaIndividualDecisao: triDe(l.eficienciaIndividualDecisao),
     manuais,
@@ -337,11 +335,10 @@ function corpoDe(f: Forma) {
   return {
     contratoAtivoNoCiclo: f.contratoAtivoNoCiclo,
     cicloCompleto: f.cicloCompleto,
-    interrupcaoDias: Number(f.interrupcaoDias || 0),
+    interrupcaoInicio: f.interrupcaoInicio || null,
+    interrupcaoFim: f.interrupcaoFim || null,
     competenciasPct: txtNum(f.competenciasPct),
     certificacoesCumpriu: triPara(f.certificacoesCumpriu),
-    clientesMedia: txtNum(f.clientesMedia),
-    clientesRespostas: txtNum(f.clientesRespostas),
     caseCumpriu: triPara(f.caseCumpriu),
     eficienciaIndividualDecisao: triPara(f.eficienciaIndividualDecisao),
     manuais: Object.entries(f.manuais).map(([chave, t]) => ({ chave, atingiu: triPara(t) })),
@@ -421,6 +418,15 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
     }
   }
 
+  // Atualiza só o detalhe (avaliações, pendências, média): o que o gestor digitou e ainda não salvou nos outros campos fica como está.
+  const recarregarDetalhe = useCallback(() => {
+    axios
+      .get<ApuracaoDetalheResposta>(url)
+      .then(({ data }) => setDet(data))
+      .catch(() => undefined);
+    onMudou();
+  }, [url, onMudou]);
+
   const salvar = (e?: FormEvent) => {
     e?.preventDefault();
     if (forma) void acao("salvar", "put", url, corpoDe(forma), "Lançamentos salvos.");
@@ -453,7 +459,6 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
           <>
             <div className="flex flex-wrap items-center gap-2">
               <Chip tom={tomDoStatusApuracao(status)}>{rotuloStatusApuracao[status]}</Chip>
-              {det.ensaio && <Chip tom="warn">simulação</Chip>}
               {r && <Chip tom={tomDaSituacaoCiclo(r.statusCiclo)}>{rotuloSituacaoCiclo(r.statusCiclo)}</Chip>}
               <span className="text-[12px] text-muted">{det.estadoAntes.consecutivos} ciclo(s) já cumprido(s) antes deste{det.apuracao.revisoes > 0 ? ` · reaberta ${det.apuracao.revisoes}×` : ""}</span>
             </div>
@@ -520,8 +525,17 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                       Ciclo completo (6 meses)
                     </label>
                     <div>
-                      <label htmlFor="ap-int" className="text-[12px] text-muted">Interrupção formal (dias)</label>
-                      <input id="ap-int" inputMode="numeric" value={forma.interrupcaoDias} onChange={(e) => set("interrupcaoDias", e.target.value.replace(/\D/g, ""))} className={campo} />
+                      <span className="text-[12px] text-muted">Interrupção formal (início e fim)</span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input id="ap-int-ini" type="date" aria-label="Início da interrupção formal" value={forma.interrupcaoInicio} max={forma.interrupcaoFim || undefined} onChange={(e) => set("interrupcaoInicio", e.target.value)} className={campo} />
+                        <input id="ap-int-fim" type="date" aria-label="Fim da interrupção formal" value={forma.interrupcaoFim} min={forma.interrupcaoInicio || undefined} onChange={(e) => set("interrupcaoFim", e.target.value)} className={campo} />
+                      </div>
+                      {forma.interrupcaoInicio && forma.interrupcaoFim && forma.interrupcaoFim >= forma.interrupcaoInicio && (
+                        (() => {
+                          const dias = Math.round((Date.parse(forma.interrupcaoFim) - Date.parse(forma.interrupcaoInicio)) / 86_400_000) + 1;
+                          return <p className="mt-1 text-[11.5px] text-muted">{dias} dia(s){dias > 30 ? `: acima de 30, o ciclo deste consultor é prorrogado por ${dias} dias e a sequência não quebra. Salve para ver as novas datas.` : ": até 30 dias o ciclo não é prorrogado."}</p>;
+                        })()
+                      )}
                     </div>
                   </div>
                   <div>
@@ -529,6 +543,10 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                     <input id="ap-comp" inputMode="decimal" value={forma.competenciasPct} onChange={(e) => set("competenciasPct", e.target.value)} placeholder="0 a 100 (mínimo 80)" className={`${campo} sm:max-w-[220px]`} />
                     <Obs id="obs-comp" valor={forma.observacoes.competencias} onChange={(t) => setObs("competencias", t)} />
                   </div>
+                </Bloco>
+
+                <Bloco titulo="Evidências (11.2)" nota="Requisito sem evidência é requisito não cumprido: anexe o que sustenta cada lançamento. Certificado e case trancam no corte de evidências.">
+                  <AnexosEvidencia urlLista={`/api/plano-evolucao/apuracoes/${cicloId}/${participanteId}/anexos`} urlExcluir="/api/plano-evolucao/anexos" categorias={["certificado", "case", "aprovacao_case", "competencias"]} quem="gestor" onMudou={recarregarDetalhe} />
                 </Bloco>
 
                 <Bloco titulo="Requisitos individuais" nota="Cada um vale 1 ponto percentual e são indivisíveis: cumprir três dos quatro dá 0%.">
@@ -542,17 +560,7 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                   </div>
                   <div>
                     <span className={rotuloCampo}>6.2 Avaliação de Clientes</span>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label htmlFor="ap-resp" className="text-[12px] text-muted">Avaliações respondidas</label>
-                        <input id="ap-resp" inputMode="numeric" value={forma.clientesRespostas} onChange={(e) => set("clientesRespostas", e.target.value.replace(/\D/g, ""))} placeholder="0 se nenhum cliente respondeu" className={campo} />
-                      </div>
-                      <div>
-                        <label htmlFor="ap-media" className="text-[12px] text-muted">Média (0 a 10)</label>
-                        <input id="ap-media" inputMode="decimal" value={forma.clientesMedia} onChange={(e) => set("clientesMedia", e.target.value)} placeholder="ex.: 8,5" className={campo} />
-                      </div>
-                    </div>
-                    <p className="mt-1 text-[12px] text-muted">Com menos de 3 respostas o requisito é considerado cumprido: a falta de resposta não é do consultor. Aí a média não é necessária.</p>
+                    <AvaliacoesClientes cicloId={cicloId} participanteId={participanteId} dados={det.apuracao.avaliacoesClientes} editavel={editavel} onAlterou={recarregarDetalhe} />
                     <Obs id="obs-cli" valor={forma.observacoes.clientes} onChange={(t) => setObs("clientes", t)} />
                   </div>
                   <div>
@@ -622,6 +630,17 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
             )}
 
             {/* ---- Depois de apurado ---- */}
+            {!editavel && (
+              <Cartao titulo="Evidências anexadas" nota="certificado, case, aprovação do case e avaliação de competências">
+                <AnexosEvidencia urlLista={`/api/plano-evolucao/apuracoes/${cicloId}/${participanteId}/anexos`} urlExcluir="/api/plano-evolucao/anexos" categorias={["certificado", "case", "aprovacao_case", "competencias"]} quem="gestor" />
+              </Cartao>
+            )}
+            {!editavel && det.apuracao.avaliacoesClientes.formularios.length > 0 && (
+              <Cartao titulo="Avaliação de Clientes (6.2)" nota="notas e comentários para a devolutiva">
+                <AvaliacoesClientes cicloId={cicloId} participanteId={participanteId} dados={det.apuracao.avaliacoesClientes} editavel={false} onAlterou={recarregarDetalhe} />
+              </Cartao>
+            )}
+
             {!editavel && r && (
               <Cartao titulo="Resultado do ciclo" nota={`apurado em ${det.apuracao.apuradoEm ? dataBr(det.apuracao.apuradoEm) : "—"}`}>
                 <div className="grid grid-cols-2 gap-3">
@@ -658,11 +677,25 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                     <li>
                       Devolutiva em <b>{dataBr(det.apuracao.devolutiva.em)}</b>
                       {det.apuracao.devolutiva.observacao ? <span className="text-muted"> — {det.apuracao.devolutiva.observacao}</span> : null}
+                      {!det.apuracao.contestacao && (
+                        <span className="mt-0.5 block text-[12px] text-muted">
+                          Contestação em até 5 dias corridos: <b className="text-foreground">{dataBr(det.apuracao.devolutiva.contestarAte.prazo)}</b>
+                          {det.apuracao.devolutiva.contestarAte.vencido ? " (prazo encerrado: não se recebe contestação depois dele)" : det.apuracao.devolutiva.contestarAte.diasRestantes === 0 ? " (último dia)" : ` (faltam ${det.apuracao.devolutiva.contestarAte.diasRestantes} dia(s))`}
+                        </span>
+                      )}
                     </li>
                   )}
                   {det.apuracao.contestacao && (
                     <li>
                       Contestação{det.apuracao.contestacao.recebidaEm ? ` recebida em ${dataBr(det.apuracao.contestacao.recebidaEm)}` : ""}: <span className="text-muted">{det.apuracao.contestacao.texto}</span>
+                      {det.apuracao.contestacao.resposta && (
+                        <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                          Resposta formal em até 10 dias corridos: <b className="text-foreground">{dataBr(det.apuracao.contestacao.resposta.prazo)}</b>
+                          <Chip tom={det.apuracao.contestacao.resposta.vencido ? "bad" : det.apuracao.contestacao.resposta.diasRestantes <= 2 ? "warn" : "ok"}>
+                            {det.apuracao.contestacao.resposta.vencido ? `vencida há ${-det.apuracao.contestacao.resposta.diasRestantes} dia(s)` : det.apuracao.contestacao.resposta.diasRestantes === 0 ? "vence hoje" : `vence em ${det.apuracao.contestacao.resposta.diasRestantes} dia(s)`}
+                          </Chip>
+                        </span>
+                      )}
                     </li>
                   )}
                   {det.apuracao.desfecho && (
@@ -689,7 +722,7 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                 <button
                   type="button"
                   disabled={ocupado != null || (!!det.apuracao.contestacao && !det.apuracao.desfecho)}
-                  onClick={() => window.confirm(r?.efetivou && !det.ensaio ? "Este é o 10º ciclo: encerrar EFETIVA o valor do ciclo como novo Valor Hora Base. Continuar?" : "Encerrar fecha a apuração em definitivo. Continuar?") && void acao("encerrar", "post", `${url}/encerrar`, {}, "Apuração encerrada.")}
+                  onClick={() => window.confirm(r?.efetivou ? "Este é o 10º ciclo: encerrar EFETIVA o valor do ciclo como novo Valor Hora Base. Continuar?" : "Encerrar fecha a apuração em definitivo. Continuar?") && void acao("encerrar", "post", `${url}/encerrar`, {}, "Apuração encerrada.")}
                   className={botaoPrimario}
                 >
                   {ocupado === "encerrar" ? "Encerrando…" : "Encerrar apuração"}

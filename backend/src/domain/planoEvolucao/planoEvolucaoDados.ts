@@ -82,19 +82,17 @@ export async function carregarItensDoCiclo(periodo: PeriodoDoCiclo): Promise<Ite
 
 /**
  * Horas de cada consultor no ciclo, por ORIGEM (medida na Fase 0), para o indicador de apontamento online. Conta TODAS as horas do
- * consultor no ciclo (não só as da área): o regulamento fala em apontar online, não em onde. Devolve linhas já agregadas por
- * (consultor, origem, atraso): `atrasoDias` 0 = registrado no mesmo dia, 1 = depois, null = sem data de registro ou não se aplica.
+ * consultor no ciclo (não só as da área): o regulamento fala em apontar online, não em onde. Devolve linhas já agregadas por (consultor, origem).
  */
 export async function carregarHorasPorOrigem(inicio: string, fim: string, codfors: number[]): Promise<Map<number, HoraComOrigem[]>> {
   const saida = new Map<number, HoraComOrigem[]>();
   if (codfors.length === 0) return saida;
-  const linhas = await prisma.$queryRaw<{ codfor: number; origem: OrigemDaHora; atraso: number | null; minutos: number }[]>`
+  const linhas = await prisma.$queryRaw<{ codfor: number; origem: OrigemDaHora; minutos: number }[]>`
     SELECT r.codfor,
            CASE WHEN se.id IS NULL THEN 'senior'
                 WHEN EXISTS (SELECT 1 FROM solicitacoes_apontamento s WHERE s."sessaoId" = se.id) THEN 'solicitacao'
                 WHEN EXTRACT(EPOCH FROM (se."criadoEm" - se.inicio)) <= 300 THEN 'ao_vivo'
                 ELSE 'sessao_tardia' END AS origem,
-           CASE WHEN se.id IS NOT NULL OR ri.datreg IS NULL THEN NULL WHEN ri.datreg - ri.datati <= 0 THEN 0 ELSE 1 END AS atraso,
            SUM(ri.horfim - ri.horini)::int AS minutos
     FROM rat_itens ri
     JOIN rats r ON r.id = ri."ratId"
@@ -104,11 +102,11 @@ export async function carregarHorasPorOrigem(inicio: string, fim: string, codfor
     WHERE ${RAT_ITEM_VALIDO}
       AND ri.datati >= ${inicio}::date AND ri.datati <= ${fim}::date
       AND r.codfor = ANY(${codfors}::int[])
-    GROUP BY 1, 2, 3
+    GROUP BY 1, 2
   `;
   for (const l of linhas) {
     const lista = saida.get(l.codfor) ?? [];
-    lista.push({ minutos: l.minutos, origem: l.origem, atrasoDias: l.atraso });
+    lista.push({ minutos: l.minutos, origem: l.origem });
     saida.set(l.codfor, lista);
   }
   return saida;
@@ -124,6 +122,24 @@ export async function carregarNomesDeConsultores(codfors: number[]): Promise<Map
     mapa.set(c.codfor, { nome: c.nomcom ?? c.nomfor ?? `Fornecedor ${c.codfor}`, departamento: c.depexedes ?? null });
   }
   return mapa;
+}
+
+/**
+ * Valor Hora Base para EXIBIR numa lista: o vigente na data; se o único cadastrado começa no futuro, o primeiro que vai valer, com a data.
+ * `vigente` diz qual dos dois é (a tela mostra "a partir de dd/mm" quando ainda não vale).
+ */
+export function baseParaExibir(
+  valores: { valorHoraBase: Prisma.Decimal | number | string; desde: Date }[],
+  dataIso: string
+): { centavos: number; desde: string; vigente: boolean } | null {
+  const vigente = baseVigenteEm(valores, dataIso);
+  if (vigente != null) {
+    const linha = valores.filter((v) => v.desde.toISOString().slice(0, 10) <= dataIso).sort((a, b) => b.desde.getTime() - a.desde.getTime())[0];
+    return { centavos: vigente, desde: linha.desde.toISOString().slice(0, 10), vigente: true };
+  }
+  const futuro = [...valores].sort((a, b) => a.desde.getTime() - b.desde.getTime())[0];
+  if (!futuro) return null;
+  return { centavos: Math.round(Number(futuro.valorHoraBase) * 100), desde: futuro.desde.toISOString().slice(0, 10), vigente: false };
 }
 
 /** Valor Hora Base vigente (o lançamento mais recente com `desde` <= data), em centavos. null = nenhum. */

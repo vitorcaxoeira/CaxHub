@@ -3,12 +3,12 @@
 
 /**
  * Indicadores da eficiência operacional (item 6.4). Os automáticos o CaxHub calcula; os manuais o gestor lança na apuração (Fase 2).
- * `cronograma` existe no regulamento mas está DESATIVADO: a data prevista de fim está preenchida em 0,2% das atividades (Fase 0).
+ * `cronograma` (Cumprimento de cronogramas) é automático desde 07/12/2026: % dos itens da área encerrados no ciclo que ficaram prontos até a data prevista de fim do item, agora obrigatória.
  */
 export const INDICADORES = [
   { chave: "produtividade", rotulo: "Produtividade", tipo: "automatico", descricao: "Horas do consultor dentro do orçado do item ÷ horas executadas, nos itens da área, no ciclo." },
   { chave: "apontamento_online", rotulo: "Apontamento online", tipo: "automatico", descricao: "Parte das horas do ciclo apontadas ao vivo, pelo Start/Stop, e não depois do fato." },
-  { chave: "cronograma", rotulo: "Cumprimento de cronogramas", tipo: "manual", descricao: "Entregas no prazo acordado com o cliente. Sem base automática: a data prevista de fim quase não é preenchida." },
+  { chave: "cronograma", rotulo: "Cumprimento de cronogramas", tipo: "automatico", descricao: "Itens da área encerrados no ciclo que ficaram prontos até a data prevista de fim do item, em % dos itens que têm data prevista." },
   { chave: "retrabalho", rotulo: "Retrabalho", tipo: "manual", descricao: "Horas gastas em correção de entrega própria já dada como concluída." },
   { chave: "qualidade_tecnica", rotulo: "Qualidade técnica", tipo: "manual", descricao: "Aderência às boas práticas do produto e ausência de incidentes atribuíveis à execução." },
   { chave: "aderencia_processos", rotulo: "Aderência aos processos internos", tipo: "manual", descricao: "Uso correto de proposta de serviço, ata de levantamento, registro de pendências e follow-up." },
@@ -66,19 +66,14 @@ export type OrigemDaHora =
 export interface HoraComOrigem {
   minutos: number;
   origem: OrigemDaHora;
-  /** Dias entre a data trabalhada e a de registro (só para origem "senior"). null = sem data de registro. */
-  atrasoDias: number | null;
 }
 
 /**
- * Definição A: só o Start/Stop ao vivo conta como online (é o que o regulamento diz: "online, via StartStop, no momento da execução").
- * Definição B: A, mais o lançamento no Senior registrado no MESMO dia do trabalho. A escolha é política (parâmetro do ciclo).
+ * Item 6.4 do regulamento: "online, via StartStop, no momento da execução". Só o Start/Stop ao vivo conta como online; lançamento no
+ * Senior, mesmo no mesmo dia, não (decisão do gestor: a definição "B" foi removida).
  */
-export type DefinicaoOnline = "A" | "B";
-
-export function ehOnline(h: HoraComOrigem, definicao: DefinicaoOnline): boolean {
-  if (h.origem === "ao_vivo") return true;
-  return definicao === "B" && h.origem === "senior" && h.atrasoDias != null && h.atrasoDias <= 0;
+export function ehOnline(h: HoraComOrigem): boolean {
+  return h.origem === "ao_vivo";
 }
 
 export interface ApontamentoOnline {
@@ -88,13 +83,13 @@ export interface ApontamentoOnline {
   pct: number | null;
 }
 
-export function apontamentoOnline(horas: HoraComOrigem[], definicao: DefinicaoOnline): ApontamentoOnline {
+export function apontamentoOnline(horas: HoraComOrigem[]): ApontamentoOnline {
   let total = 0;
   let online = 0;
   for (const h of horas) {
     if (h.minutos <= 0) continue;
     total += h.minutos;
-    if (ehOnline(h, definicao)) online += h.minutos;
+    if (ehOnline(h)) online += h.minutos;
   }
   return { totalMin: total, onlineMin: online, pct: total > 0 ? (online / total) * 100 : null };
 }

@@ -14,6 +14,8 @@ import { auditoriaRouter } from "../src/routes/auditoria";
 import { planoEvolucaoRouter } from "../src/routes/planoEvolucao";
 import { carregarItensDoCiclo } from "../src/domain/planoEvolucao/planoEvolucaoDados";
 import { indicesDoCiclo } from "../src/domain/planoEvolucao/eficienciaItens";
+import { calcularIndiceGlobal } from "../src/domain/planoEvolucao/eficienciaGlobal";
+import { carregarItensEncerrados } from "../src/domain/encerramentoItem";
 
 let falhas = 0;
 let total = 0;
@@ -86,7 +88,7 @@ async function main() {
     const tOutraArea = outraAreaId != null ? signToken({ userId: outraAreaId, role: papelDe.get(outraAreaId)! }) : null;
     const semGestaoRow = await prisma.user.findFirst({
       where: { role: { name: { in: ["consultoria", "suporte", "desenvolvimento"] } }, status: "ativo", id: { notIn: [...gestoresIds] } },
-      select: { id: true, role: { select: { name: true } } },
+      select: { id: true, email: true, role: { select: { name: true } } },
     });
     const tAdmin = signToken({ userId: admin.id, role: "admin" });
     const tGestor = gestor ? signToken({ userId: gestor.userId, role: gestor.role }) : null;
@@ -97,7 +99,10 @@ async function main() {
     confere("sem token = 401", (await P("/ciclos")).status === 401);
     if (tSem) {
       confere("sem gestão = 403 nos ciclos e participantes", (await P("/ciclos", tSem)).status === 403 && (await P("/participantes", tSem)).status === 403);
-      confere("quem não participa recebe 404 em /meu", (await P("/meu", tSem)).status === 404);
+      // Quem NÃO participa do plano recebe 404; se esse usuário já aderiu de verdade (dado real no banco), recebe 200: o que se prova é a coerência.
+      const codforSem = (await prisma.consultor.findFirst({ where: { email: { equals: semGestaoRow!.email, mode: "insensitive" }, codfor: { not: null } }, select: { codfor: true } }))?.codfor ?? null;
+      const jaParticipa = codforSem != null && (await prisma.planoParticipante.findUnique({ where: { codfor: codforSem } })) != null;
+      confere("quem não participa recebe 404 em /meu (e quem participa, 200)", (await P("/meu", tSem)).status === (jaParticipa ? 200 : 404));
     }
     if (tOutraArea) {
       confere("gestor de outra área (não Consultoria ERP/HCM) = 403 nos ciclos, participantes e prévia", (await P("/ciclos", tOutraArea)).status === 403 && (await P("/participantes", tOutraArea)).status === 403 && (await P("/ciclos/1/previa", tOutraArea)).status === 403);
@@ -113,7 +118,9 @@ async function main() {
     // ---- ciclo: criação, validação e trava (ano 2099 não colide com nada real) ----
     if (await prisma.planoCiclo.findUnique({ where: { ano_semestre: { ano: 2099, semestre: 1 } } })) throw new Error("sobrou um ciclo 2099/1 de uma execução anterior: apague antes");
     confere("ciclo inválido = 400", (await P("/ciclos", tAdmin, { method: "POST", body: { ano: 1999, semestre: 1 } })).status === 400 && (await P("/ciclos", tAdmin, { method: "POST", body: { ano: 2099, semestre: 3 } })).status === 400);
+    confere("ciclo anterior à vigência (2026/2 e 2026/1) = 400: não existe ciclo antes de 01/01/2027", (await P("/ciclos", tAdmin, { method: "POST", body: { ano: 2026, semestre: 2 } })).status === 400 && (await P("/ciclos", tAdmin, { method: "POST", body: { ano: 2026, semestre: 1 } })).status === 400);
     const novo = await P("/ciclos", tAdmin, { method: "POST", body: { ano: 2099, semestre: 1 } });
+    confere("ciclo novo nasce sem amostra mínima (0) e sem as opções removidas (definicaoOnline, naoApuradoQuebraSequencia)", novo.corpo.amostraMinimaHoras === 0 && novo.corpo.definicaoOnline === undefined && novo.corpo.naoApuradoQuebraSequencia === undefined, JSON.stringify(novo.corpo).slice(0, 200));
     confere("cria o ciclo em rascunho", novo.status === 201 && novo.corpo.status === "rascunho" && novo.corpo.editavel === true, JSON.stringify(novo.corpo).slice(0, 160));
     const c99 = novo.corpo;
     if (c99?.id) ciclosCriados.add(c99.id);
@@ -125,10 +132,9 @@ async function main() {
     confere("não publica sem meta, e diz o que falta", pub0.status === 400 && Array.isArray(pub0.corpo.pendencias) && pub0.corpo.pendencias.length >= 2, JSON.stringify(pub0.corpo).slice(0, 200));
 
     const invalidos = [
-      { metaEficienciaGlobal: 150 },
+      { metaEficienciaGlobal: 501 },
       { departamentosArea: [99] },
       { departamentosArea: [] },
-      { definicaoOnline: "Z" },
       { amostraMinimaHoras: -1 },
       { corteEvidencias: "2099-13-45" },
       { indicadores: [{ chave: "inventado", peso: 10 }] },
@@ -143,14 +149,13 @@ async function main() {
       body: {
         metaEficienciaGlobal: 80,
         amostraMinimaHoras: 5,
-        definicaoOnline: "B",
         indicadores: [
           { chave: "produtividade", peso: 50, meta: 85, ativo: true },
           { chave: "apontamento_online", peso: 30, meta: 40, ativo: true },
         ],
       },
     });
-    confere("edita parâmetros e metas do rascunho", ed.status === 200 && ed.corpo.metaEficienciaGlobal === 80 && ed.corpo.definicaoOnline === "B" && ed.corpo.indicadores.find((i: any) => i.chave === "produtividade").meta === 85, JSON.stringify(ed.corpo).slice(0, 200));
+    confere("edita parâmetros e metas do rascunho", ed.status === 200 && ed.corpo.metaEficienciaGlobal === 80 && ed.corpo.amostraMinimaHoras === 5 && ed.corpo.indicadores.find((i: any) => i.chave === "produtividade").meta === 85, JSON.stringify(ed.corpo).slice(0, 200));
     confere("sem pendências depois de definir metas e pesos (50+30+10+5+5 = 100)", ed.corpo.pendenciasPublicacao.length === 0, JSON.stringify(ed.corpo.pendenciasPublicacao));
     const soma = await P(`/ciclos/${c99.id}`, tAdmin, { method: "PUT", body: { indicadores: [{ chave: "produtividade", peso: 60, meta: 85, ativo: true }] } });
     confere("pesos que não somam 100 aparecem como pendência (e bloqueiam a publicação)", soma.corpo.pendenciasPublicacao.some((t: string) => t.includes("somar 100")) && (await P(`/ciclos/${c99.id}/publicar`, tAdmin, { method: "POST" })).status === 400);
@@ -272,50 +277,52 @@ async function main() {
     confere("participante inexistente = 404", (await P("/participantes/999999999/valor-base", tAdmin, { method: "POST", body: { valorHoraBase: 100, desde: "2026-06-20", motivo: "reajuste" } })).status === 404);
     if (tGestor) confere("gestor da Consultoria passa da guarda do valor base (inválido = 400, não 403)", (await P(`/participantes/${p1.id}/valor-base`, tGestor, { method: "POST", body: { valorHoraBase: -1, desde: "2026-07-20", motivo: "reajuste" } })).status === 400);
 
-    // ---- prévia: ciclo de ENSAIO 2026/2 (só cria se ainda não existir; senão usa o existente sem alterar) ----
-    let c26 = await prisma.planoCiclo.findUnique({ where: { ano_semestre: { ano: 2026, semestre: 2 } } });
-    const criouEnsaio = !c26;
-    if (!c26) {
-      const r = await P("/ciclos", tAdmin, { method: "POST", body: { ano: 2026, semestre: 2 } });
-      confere("cria o ciclo de ensaio 2026/2", r.status === 201);
-      ciclosCriados.add(r.corpo.id);
-      await P(`/ciclos/${r.corpo.id}`, tAdmin, {
-        method: "PUT",
-        body: { metaEficienciaGlobal: 1, amostraMinimaHoras: 10, definicaoOnline: "A", indicadores: [{ chave: "produtividade", peso: 50, meta: 1, ativo: true }, { chave: "apontamento_online", peso: 30, meta: 0.01, ativo: true }] },
-      });
-      c26 = await prisma.planoCiclo.findUnique({ where: { id: r.corpo.id } });
-    } else {
-      console.warn("AVISO: já existe o ciclo 2026/2; as verificações de prévia usam os parâmetros dele.");
+    // ---- participantes: valor cadastrado com início no futuro aparece com a data (antes a coluna mostrava "—") ----
+    const hojeIso = new Date().toISOString().slice(0, 10);
+    {
+      const l = await P("/participantes", tAdmin);
+      const futuro = l.corpo.participantes.find((p: any) => p.codfor === adesoes[1]?.codfor);
+      confere(
+        "participante com valor que começa em 10/03/2027 mostra o valor e a data (não fica sem valor)",
+        futuro?.valorHoraBase === 150.5 && futuro?.valorHoraBaseDesde === "2027-03-10" && futuro?.valorHoraBaseVigente === (hojeIso >= "2027-03-10"),
+        JSON.stringify(futuro).slice(0, 220)
+      );
+      const vigente = l.corpo.participantes.find((p: any) => p.codfor === adesoes[0]?.codfor);
+      confere("participante com valor já vigente: valor, data de início e vigente = true", vigente?.valorHoraBase === 999 && vigente?.valorHoraBaseVigente === true && vigente?.valorHoraBaseDesde === "2026-09-01", JSON.stringify(vigente).slice(0, 220));
     }
-    const prev = await P(`/ciclos/${c26!.id}/previa`, tAdmin);
-    confere("prévia do ensaio = 200", prev.status === 200 && prev.corpo.ensaio === true && prev.corpo.mostraValores === true, JSON.stringify(prev.corpo).slice(0, 160));
+
+    // ---- prévia: sobre o ciclo 2099/1 do teste (não há horas em ciclo futuro: aqui se prova o contrato da API, o acesso e os valores projetados) ----
+    const cPrev = await prisma.planoCiclo.findUnique({ where: { id: c99.id } });
+    const prev = await P(`/ciclos/${cPrev!.id}/previa`, tAdmin);
+    confere("prévia = 200, sem o campo 'ensaio'", prev.status === 200 && prev.corpo.ensaio === undefined && prev.corpo.mostraValores === true, JSON.stringify(prev.corpo).slice(0, 160));
     if (prev.status === 200) {
       // O global da prévia tem que bater com o motor rodando direto sobre os mesmos itens.
-      const direto = indicesDoCiclo(await carregarItensDoCiclo({ inicio: "2026-07-01", fim: "2026-12-31", departamentosArea: c26!.departamentosArea }));
-      confere("global da prévia = motor sobre os mesmos itens", prev.corpo.global.executadoMin === direto.global.executado && prev.corpo.global.dentroMin === direto.global.dentro && prev.corpo.global.acimaMin === direto.global.acima, JSON.stringify(prev.corpo.global));
+      const direto = calcularIndiceGlobal(await carregarItensEncerrados({ inicio: "2099-01-01", fim: "2099-06-30", departamentosArea: cPrev!.departamentosArea }));
+      confere("global da prévia = motor sobre os mesmos itens encerrados", prev.corpo.global.orcadoMin === direto.orcadoMin && prev.corpo.global.executadoMin === direto.executadoMin && prev.corpo.global.itens === direto.itens && prev.corpo.global.itensSemHora === direto.itensSemHora, JSON.stringify(prev.corpo.global));
+      const diretoHoras = indicesDoCiclo(await carregarItensDoCiclo({ inicio: "2099-01-01", fim: "2099-06-30", departamentosArea: cPrev!.departamentosArea }));
       for (const a of adesoes) {
         const c = prev.corpo.consultores.find((x: any) => x.codfor === a.codfor);
         confere(`consultor ${a.codfor} aparece na prévia`, !!c);
         if (!c) continue;
-        const d = direto.porConsultor.get(a.codfor);
+        const d = diretoHoras.porConsultor.get(a.codfor);
         confere(`consultor ${a.codfor}: horas e produtividade batem com o motor`, c.produtividade.horasMin === (d?.executado ?? 0) && c.produtividade.dentroMin === (d?.dentro ?? 0));
         confere(`consultor ${a.codfor}: os requisitos do gestor ficam pendentes e há projeção`, ["competencias", "certificacoes", "avaliacaoClientes", "caseTecnico"].every((k) => c.pendentes.includes(k)) && c.projecao?.comGlobal?.statusRotulo !== undefined, JSON.stringify(c.projecao));
       }
       // Percentuais e valores projetados (metas 1% / 0,01%: todo automático com amostra é atingido; o resto vem do reforçador e da base).
       const cA = prev.corpo.consultores.find((x: any) => x.codfor === p1.codfor);
-      if (criouEnsaio && cA?.produtividade.semBase === false) {
+      if (cA) {
         confere("sem consecutivos anteriores: 5% com global e 4% sem global", cA.projecao.comGlobal.percentualBp === 500 && cA.projecao.semGlobal.percentualBp === 400, JSON.stringify(cA.projecao));
-        confere("valor projetado = base vigente em 01/07/2026 (R$ 120 do reajuste de 15/06; o de 01/09 ainda não vale) × 1,05", cA.valorHoraBase === 120 && cA.projecao.comGlobal.valorHora === 126, `${cA.valorHoraBase} ${cA.projecao.comGlobal.valorHora}`);
+        confere("valor projetado = base vigente no início do ciclo (R$ 999, o último reajuste lançado) × 1,05", cA.valorHoraBase === 999 && cA.projecao.comGlobal.valorHora === 1048.95, `${cA.valorHoraBase} ${cA.projecao.comGlobal.valorHora}`);
       }
       const cB = prev.corpo.consultores.find((x: any) => x.codfor === p2.codfor);
-      if (criouEnsaio && cB?.produtividade.semBase === false) {
+      if (cB) {
         confere("4 ciclos já cumpridos: reforçador de 2,0 p.p. (7% com global, R$ 150,50 → 161,04)", cB.projecao.comGlobal.percentualBp === 700 && cB.projecao.comGlobal.valorHora === 161.04, JSON.stringify(cB.projecao.comGlobal));
       }
 
       // Gestor da Consultoria = administrador do Plano: vê todos os participantes, com valores em R$, como o admin.
       if (tGestor) {
-        const g = await P(`/ciclos/${c26!.id}/previa`, tGestor);
-        const a = await P(`/ciclos/${c26!.id}/previa`, tAdmin);
+        const g = await P(`/ciclos/${cPrev!.id}/previa`, tGestor);
+        const a = await P(`/ciclos/${cPrev!.id}/previa`, tAdmin);
         confere("gestor da Consultoria lê a prévia com valores, igual ao admin", g.status === 200 && g.corpo.mostraValores === true && g.corpo.consultores.length === a.corpo.consultores.length, JSON.stringify(g.corpo).slice(0, 120));
         for (const fora of deFora) confere(`consultor ${fora} (de outro departamento da área) aparece pro gestor da Consultoria`, g.corpo.consultores.some((c: any) => c.codfor === fora));
         const gl = await P("/participantes", tGestor);
@@ -341,7 +348,7 @@ async function main() {
     confere("encerrar sem motivo = 400", (await P(`/participantes/${p2.id}/encerrar`, tAdmin, { method: "POST", body: {} })).status === 400);
     confere("encerra a participação", (await P(`/participantes/${p2.id}/encerrar`, tAdmin, { method: "POST", body: { motivo: "teste" } })).status === 200);
     confere("encerrar de novo = 409", (await P(`/participantes/${p2.id}/encerrar`, tAdmin, { method: "POST", body: { motivo: "teste" } })).status === 409);
-    const prev2 = await P(`/ciclos/${c26!.id}/previa`, tAdmin);
+    const prev2 = await P(`/ciclos/${cPrev!.id}/previa`, tAdmin);
     confere("quem encerrou sai da prévia", !prev2.corpo.consultores.some((c: any) => c.codfor === p2.codfor) && prev2.corpo.consultores.some((c: any) => c.codfor === p1.codfor));
 
     // ---- auditoria: o histórico do participante traz valor hora e só o admin enxerga ----

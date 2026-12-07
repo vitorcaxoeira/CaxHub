@@ -126,9 +126,7 @@ export function cicloDto(c: CicloComIndicadores) {
     departamentosArea: c.departamentosArea,
     departamentosAreaRotulos: c.departamentosArea.map((d) => depexeLabel(d)),
     amostraMinimaHoras: c.amostraMinimaHoras,
-    definicaoOnline: c.definicaoOnline as "A" | "B",
     notaMinimaEficienciaIndividual: c.notaMinimaEficienciaIndividual,
-    naoApuradoQuebraSequencia: c.naoApuradoQuebraSequencia,
     certificacoesExigidas: c.certificacoesExigidas,
     atividadesElegiveisClientes: c.atividadesElegiveisClientes,
     corteEvidencias: isoDaData(c.corteEvidencias),
@@ -147,9 +145,7 @@ export function cicloDto(c: CicloComIndicadores) {
 export const parametrosDaPrevia = (c: CicloComIndicadores): ParametrosDaPrevia => ({
   metaEficienciaGlobal: numOuNulo(c.metaEficienciaGlobal),
   amostraMinimaHoras: c.amostraMinimaHoras,
-  definicaoOnline: c.definicaoOnline as "A" | "B",
   notaMinimaEficienciaIndividual: c.notaMinimaEficienciaIndividual,
-  naoApuradoQuebraSequencia: c.naoApuradoQuebraSequencia,
   indicadores: c.indicadores.map((i) => ({ chave: i.chave, tipo: i.tipo as "automatico" | "manual", peso: i.peso, meta: numOuNulo(i.meta), ativo: i.ativo })),
 });
 

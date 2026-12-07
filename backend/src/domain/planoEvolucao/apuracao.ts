@@ -54,6 +54,9 @@ export interface Lancamentos {
   /** Portão 2: os 6 meses integrais (a prorrogação por interrupção formal conta normalmente). */
   cicloCompleto: boolean;
   interrupcaoDias: number;
+  /** Registro formal da interrupção (3.3); os dias são derivados das duas datas. */
+  interrupcaoInicio?: string | null;
+  interrupcaoFim?: string | null;
   /** Portão 3: Avaliação de Competências, 0 a 100. */
   competenciasPct: number | null;
   certificacoesCumpriu: boolean | null;
@@ -70,6 +73,8 @@ export const lancamentosVazios = (): Lancamentos => ({
   contratoAtivoNoCiclo: true,
   cicloCompleto: true,
   interrupcaoDias: 0,
+  interrupcaoInicio: null,
+  interrupcaoFim: null,
   competenciasPct: null,
   certificacoesCumpriu: null,
   clientesMedia: null,
@@ -82,7 +87,7 @@ export const lancamentosVazios = (): Lancamentos => ({
 // ---------------------------------------------------------------- indicadores do ciclo
 
 export interface AutomaticoApurado {
-  chave: "produtividade" | "apontamento_online";
+  chave: "produtividade" | "apontamento_online" | "cronograma";
   /** Índice em %. */
   valor: number | null;
   horasMin: number;
@@ -172,8 +177,6 @@ export interface CicloAnterior {
   rotulo: string;
   inicio: string;
   fim: string;
-  /** Ciclo anterior à vigência: simulação, fora da sequência real. */
-  ensaio: boolean;
   /** Apuração deste participante neste ciclo, se existir. */
   apuracao: { status: StatusApuracao; consecutivosDepois: number | null } | null;
 }
@@ -183,15 +186,15 @@ export interface CicloAnterior {
  * ENCERRADA. Apurar um ciclo com lacuna anterior calcularia o reforçador errado, então é bloqueado.
  */
 export function lacunasAnteriores(ciclos: CicloAnterior[], inicio: string, primeiroCicloInicio: string): CicloAnterior[] {
-  return ciclos.filter((c) => !c.ensaio && c.fim < inicio && c.fim >= primeiroCicloInicio && c.apuracao?.status !== "encerrado");
+  return ciclos.filter((c) => c.fim < inicio && c.fim >= primeiroCicloInicio && c.apuracao?.status !== "encerrado");
 }
 
 /**
  * Ciclos consecutivos cumpridos antes de `inicio`: o do último ciclo REAL encerrado antes dele; sem histórico, o informado na adesão
- * (`ciclosConsecutivosAntes`, trazido de fora do CaxHub). Ensaio nunca alimenta a sequência.
+ * (`ciclosConsecutivosAntes`, trazido de fora do CaxHub).
  */
 export function consecutivosAntesDoCiclo(baselineNaAdesao: number, ciclos: CicloAnterior[], inicio: string): number {
-  const anteriores = ciclos.filter((c) => !c.ensaio && c.fim < inicio && c.apuracao?.status === "encerrado").sort((a, b) => b.fim.localeCompare(a.fim));
+  const anteriores = ciclos.filter((c) => c.fim < inicio && c.apuracao?.status === "encerrado").sort((a, b) => b.fim.localeCompare(a.fim));
   const ultimo = anteriores[0];
   return ultimo?.apuracao?.consecutivosDepois ?? baselineNaAdesao;
 }
@@ -203,10 +206,15 @@ export interface GlobalFechado {
   meta: number;
   atingiu: boolean | null;
   semBase: boolean;
+  /** Σ horas orçadas dos itens encerrados no ciclo (item 6.5). Ausente nos snapshots anteriores a 07/12/2026 (fórmula antiga). */
+  orcadoMin?: number;
   executadoMin: number;
-  dentroMin: number;
-  acimaMin: number;
+  /** Só nos snapshots antigos (fórmula "dentro do orçado ÷ executado"). */
+  dentroMin?: number | null;
+  acimaMin?: number | null;
   itens: number;
+  /** Itens encerrados no ciclo sem hora executada, deixados fora da conta. */
+  itensSemHora?: number;
   calculadoEm: string;
 }
 
@@ -218,10 +226,8 @@ export interface SnapshotApuracao {
     rotulo: string;
     inicio: string;
     fim: string;
-    ensaio: boolean;
     amostraMinimaHoras: number;
     notaMinimaEficienciaIndividual: number;
-    definicaoOnline: "A" | "B";
     departamentosAreaRotulos: string[];
     indicadores: IndicadorConfig[];
   };
@@ -262,7 +268,6 @@ export interface MemoriaDeCalculo {
   ciclo: string;
   periodo: string;
   apuradoEm: string;
-  ensaio: boolean;
   /** Resultado em uma linha: "Cumprido · 6,5% sobre a base". */
   resumo: string;
   secoes: SecaoMemoria[];
@@ -288,7 +293,7 @@ export function montarMemoriaDeCalculo(s: SnapshotApuracao, mostrarValores: bool
     nota: "Os três são eliminatórios: sem eles o ciclo não é apurado ou não pontua.",
     linhas: [
       { rotulo: "Contrato ativo durante o ciclo", valor: l.contratoAtivoNoCiclo ? "sim" : "não", tom: l.contratoAtivoNoCiclo ? "ok" : "bad" },
-      { rotulo: "Ciclo completo (6 meses)", valor: l.cicloCompleto ? "sim" : "não", tom: l.cicloCompleto ? "ok" : "bad", detalhe: l.interrupcaoDias > 30 ? `Interrupção formal de ${l.interrupcaoDias} dias: ciclo prorrogado pelo mesmo número de dias.` : undefined },
+      { rotulo: "Ciclo completo (6 meses)", valor: l.cicloCompleto ? "sim" : "não", tom: l.cicloCompleto ? "ok" : "bad", detalhe: l.interrupcaoDias > 0 ? (l.interrupcaoDias > 30 ? `Interrupção formal de ${l.interrupcaoDias} dias${l.interrupcaoInicio && l.interrupcaoFim ? ` (${l.interrupcaoInicio.split("-").reverse().join("/")} a ${l.interrupcaoFim.split("-").reverse().join("/")})` : ""}: ciclo prorrogado pelo mesmo número de dias, sem quebrar a sequência.` : `Interrupção formal de ${l.interrupcaoDias} dias (até 30 dias o ciclo não é prorrogado).`) : undefined },
       {
         rotulo: "Avaliação de Competências",
         valor: comp == null ? "não lançada" : `${nf1.format(comp)}%`,
@@ -334,7 +339,7 @@ export function montarMemoriaDeCalculo(s: SnapshotApuracao, mostrarValores: bool
   // 3. Indicadores da eficiência operacional
   secoes.push({
     titulo: "Eficiência Individual: indicadores do ciclo",
-    nota: `Eficiência medida pelo item da proposta, nos itens de ${s.ciclo.departamentosAreaRotulos.join(" e ")}. Abaixo de ${s.ciclo.amostraMinimaHoras} h executadas, o indicador automático fica sem base.`,
+    nota: `Eficiência medida pelo item da proposta, nos itens de ${s.ciclo.departamentosAreaRotulos.join(" e ")}. ${s.ciclo.amostraMinimaHoras > 0 ? `Abaixo de ${s.ciclo.amostraMinimaHoras} h executadas, o indicador automático fica sem base.` : "Sem amostra mínima de horas."}`,
     linhas: s.indicadores.map((i) => ({
       rotulo: `${i.rotulo} (peso ${i.peso})`,
       valor: i.semBase ? "sem base" : i.tipo === "manual" ? (i.atingiu == null ? "não lançado" : i.atingiu ? "atingido" : "não atingido") : `${pct(i.valor)}${i.atingiu == null ? "" : i.atingiu ? " · atingido" : " · não atingido"}`,
@@ -349,7 +354,7 @@ export function montarMemoriaDeCalculo(s: SnapshotApuracao, mostrarValores: bool
     titulo: "Requisito global (coletivo, opcional)",
     nota: "Resultado da área inteira, igual para todos. Não atingir não é descumprimento: só tira o 5º ponto.",
     linhas: [
-      { rotulo: "Eficiência global da área", valor: g.semBase ? "sem base" : pct(g.indice), detalhe: `meta ${pct(g.meta)} · ${horas(g.dentroMin)} dentro do orçado de ${horas(g.executadoMin)} executadas em ${g.itens} itens`, tom: g.atingiu == null ? "off" : g.atingiu ? "ok" : "warn" },
+      { rotulo: "Eficiência global da área", valor: g.semBase ? "sem base" : pct(g.indice), detalhe: g.orcadoMin != null ? `meta ${pct(g.meta)} · Σ orçado ${horas(g.orcadoMin)} ÷ Σ executado ${horas(g.executadoMin)} em ${g.itens} itens encerrados no ciclo${g.itensSemHora ? ` (${g.itensSemHora} encerrado(s) sem hora executada ficaram fora da conta)` : ""}` : `meta ${pct(g.meta)} · ${horas(g.dentroMin ?? 0)} dentro do orçado de ${horas(g.executadoMin)} executadas em ${g.itens} itens`, tom: g.atingiu == null ? "off" : g.atingiu ? "ok" : "warn" },
       {
         rotulo: "Meta global",
         valor: g.atingiu == null ? "sem base (o 5º ponto não é concedido)" : g.atingiu ? "atingida (+1 ponto)" : "não atingida (sem o 5º ponto)",
@@ -399,7 +404,6 @@ export function montarMemoriaDeCalculo(s: SnapshotApuracao, mostrarValores: bool
     ciclo: s.ciclo.rotulo,
     periodo: `${dataBr(s.ciclo.inicio)} a ${dataBr(s.ciclo.fim)}`,
     apuradoEm: s.geradoEm,
-    ensaio: s.ciclo.ensaio,
     resumo: `${r.status === "cumprido" ? "Cumprido" : r.status === "descumprido" ? "Descumprido" : "Não apurado"} · ${formatarPercentual(r.percentualBp)} sobre a base`,
     secoes,
     formula,

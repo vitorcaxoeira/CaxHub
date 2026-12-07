@@ -4548,18 +4548,14 @@ model PlanoCiclo {
   status   String   @default("rascunho") @db.VarChar(12)
 
   // Parâmetros do item 12
-  /// Meta do Índice de Eficiência Global, em % (escala dentro ÷ executado, teto 100). Nulo até a gestão definir.
+  /// Meta do Índice de Eficiência Global, em % (Σ orçado ÷ Σ executado × 100, sem teto de 100). Nulo até a gestão definir.
   metaEficienciaGlobal           Decimal? @db.Decimal(5, 2)
   /// depexe do ITEM da proposta que formam "a área" (padrão 8 Consultoria ERP e 9 Consultoria HCM).
   departamentosArea              Int[]    @default([8, 9])
-  /// Horas executadas mínimas no ciclo para um consultor ser avaliado; abaixo disso o indicador fica "sem base".
-  amostraMinimaHoras             Int      @default(10)
-  /// "A" = só Start/Stop ao vivo; "B" = A mais lançamento no Senior no mesmo dia.
-  definicaoOnline                String   @default("A") @db.VarChar(1)
+  /// Amostra mínima OPCIONAL (o regulamento não a prevê): horas executadas mínimas no ciclo para avaliar o consultor. 0 = desligada (padrão).
+  amostraMinimaHoras             Int      @default(0)
   /// % dos pesos dos indicadores da eficiência operacional que o consultor precisa atingir (padrão 100).
   notaMinimaEficienciaIndividual Int      @default(100)
-  /// Ciclo "não apurado" (contrato inativo, ciclo incompleto) quebra a sequência dos 10 ciclos? Padrão: não.
-  naoApuradoQuebraSequencia      Boolean  @default(false)
   certificacoesExigidas          String?  @db.VarChar(1000)
   atividadesElegiveisClientes    String?  @db.VarChar(1000)
 
@@ -4578,6 +4574,8 @@ model PlanoCiclo {
 
   indicadores     PlanoCicloIndicador[]
   apuracoes       PlanoApuracao[]
+  avaliacoesClientes PlanoAvaliacaoCliente[]
+  anexos PlanoApuracaoAnexo[]
   resultadoGlobal PlanoCicloResultadoGlobal?
 
   @@unique([ano, semestre])
@@ -4622,6 +4620,8 @@ model PlanoParticipante {
 
   valoresBase PlanoValorBase[]
   apuracoes   PlanoApuracao[]
+  avaliacoesClientes PlanoAvaliacaoCliente[]
+  anexos PlanoApuracaoAnexo[]
 
   @@map("plano_participantes")
 }
@@ -4650,11 +4650,18 @@ model PlanoCicloResultadoGlobal {
   id           Int        @id @default(autoincrement())
   cicloId      Int        @unique
   ciclo        PlanoCiclo @relation(fields: [cicloId], references: [id], onDelete: Restrict)
+  /// Σ horas orçadas dos itens encerrados no ciclo (com hora executada), em minutos.
+  orcadoMin    Int        @default(0)
+  /// Σ horas executadas nesses itens, em minutos.
   executadoMin Int
-  dentroMin    Int
-  acimaMin     Int
+  /// Só nos índices fechados antes de 07/12/2026 (fórmula antiga "dentro do orçado ÷ executado"); nulo nos demais.
+  dentroMin    Int?
+  acimaMin     Int?
+  /// Itens encerrados no ciclo que entraram na conta.
   itens        Int
-  /// dentro ÷ executado, em %. Nulo sem horas.
+  /// Itens encerrados no ciclo SEM hora executada: ficam fora da conta.
+  itensSemHora Int        @default(0)
+  /// Σ orçado ÷ Σ executado × 100 (item 6.5 do regulamento, sem teto de 100%). Nulo sem horas.
   indice       Decimal?   @db.Decimal(6, 2)
   /// A meta do ciclo NO MOMENTO em que foi fechado (a do ciclo publicado não muda, mas fica registrada).
   meta         Decimal    @db.Decimal(5, 2)
@@ -4675,14 +4682,15 @@ model PlanoApuracao {
   ciclo          PlanoCiclo        @relation(fields: [cicloId], references: [id], onDelete: Restrict)
   participanteId Int
   participante   PlanoParticipante @relation(fields: [participanteId], references: [id], onDelete: Restrict)
-  /// Ciclo anterior à vigência: simulação. Nunca alimenta a sequência de ciclos nem gera efetivação.
-  ensaio         Boolean           @default(false)
   /// rascunho | apurado | devolutiva | encerrado
   status         String            @default("rascunho") @db.VarChar(12)
 
   // Lançamentos do gestor (editáveis só no rascunho)
   contratoAtivoNoCiclo        Boolean  @default(true)
   cicloCompleto               Boolean  @default(true)
+  /// Interrupção formal (3.3): o REGISTRO são as datas; `interrupcaoDias` é derivado delas (fim − início + 1). Acima de 30 dias o ciclo do consultor é prorrogado por esse tanto.
+  interrupcaoInicio           DateTime? @db.Date
+  interrupcaoFim              DateTime? @db.Date
   interrupcaoDias             Int      @default(0)
   competenciasPct             Decimal? @db.Decimal(5, 2)
   certificacoesCumpriu        Boolean?
@@ -4729,6 +4737,9 @@ model PlanoApuracao {
   desfechoTexto           String?   @db.VarChar(1000)
   desfechoEm              DateTime?
   desfechoPor             Int?
+  /// Avisos do sino sobre o prazo de RESPOSTA da contestação (10 dias corridos): um de "vence em breve" e um de "venceu". Zeram quando entra nova contestação.
+  avisoPrazoEm            DateTime?
+  avisoVencidoEm          DateTime?
   encerradoEm             DateTime?
   encerradoPor            Int?
 
@@ -4738,6 +4749,66 @@ model PlanoApuracao {
   @@unique([cicloId, participanteId])
   @@index([status])
   @@map("plano_apuracoes")
+}
+
+// Avaliação de Clientes por formulário (regulamento 6.2.1/6.2.2). O gestor gera um LINK PÚBLICO por atendimento e o envia ele mesmo ao cliente;
+// o cliente responde sem login (única rota pública do CaxHub, routes/planoAvaliacaoPublica.ts). O token nunca é gravado, só o sha256 dele.
+// A média do requisito é a soma de TODAS as notas ÷ (5 × formulários respondidos), nunca média de médias; o comentário não pontua.
+model PlanoAvaliacaoCliente {
+  id             Int               @id @default(autoincrement())
+  cicloId        Int
+  ciclo          PlanoCiclo        @relation(fields: [cicloId], references: [id], onDelete: Restrict)
+  participanteId Int
+  participante   PlanoParticipante @relation(fields: [participanteId], references: [id], onDelete: Restrict)
+  /// Atendimento avaliado (proposta do Senior) e o cliente dela.
+  codemp         Int
+  codpro         Int
+  codcli         Int?
+  /// Rótulo mostrado ao cliente e ao gestor ("Cliente X — proposta 123").
+  clienteNome    String?           @db.VarChar(120)
+  descricao      String?           @db.VarChar(160)
+  tokenHash      String            @unique @db.VarChar(64)
+  expiraEm       DateTime          @db.Timestamptz(6)
+  /// gerado | respondido | cancelado
+  status         String            @default("gerado") @db.VarChar(10)
+  nota1          Int?
+  nota2          Int?
+  nota3          Int?
+  nota4          Int?
+  nota5          Int?
+  comentario     String?           @db.VarChar(1000)
+  respondidoEm   DateTime?         @db.Timestamptz(6)
+  canceladoEm    DateTime?         @db.Timestamptz(6)
+  criadoPor      Int
+  criadoEm       DateTime          @default(now())
+
+  @@index([cicloId, participanteId])
+  @@map("plano_avaliacoes_clientes")
+}
+
+// Evidências da apuração (regulamento 11.2): certificado oficial Senior, case (documento/apresentação) e a aprovação dele, e a Avaliação de
+// Competências. Presas ao par ciclo × participante (a linha de apuração só nasce no primeiro lançamento). Arquivo em disco (PLANO_EVIDENCIAS_DIR),
+// só o metadado aqui; download só por rota autenticada. "Cumprido" no certificado e no case só vale com anexo; certificado e case não se enviam
+// nem se excluem depois do corte de evidências (D+150) do consultor.
+model PlanoApuracaoAnexo {
+  id                  Int               @id @default(autoincrement())
+  cicloId             Int
+  ciclo               PlanoCiclo        @relation(fields: [cicloId], references: [id], onDelete: Restrict)
+  participanteId      Int
+  participante        PlanoParticipante @relation(fields: [participanteId], references: [id], onDelete: Restrict)
+  /// certificado | case | aprovacao_case | competencias
+  categoria           String            @db.VarChar(16)
+  nomeArquivo         String            @db.VarChar(255)
+  caminhoArquivo      String            @db.VarChar(500)
+  tamanhoBytes        Int
+  mimeType            String            @db.VarChar(100)
+  enviadoPor          Int
+  /// true quando quem enviou foi o próprio consultor, pelo Meu plano.
+  enviadoPeloConsultor Boolean          @default(false)
+  enviadoEm           DateTime          @default(now())
+
+  @@index([cicloId, participanteId, categoria])
+  @@map("plano_apuracao_anexos")
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

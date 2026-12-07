@@ -44,6 +44,7 @@ import {
   podeParar,
 } from "../domain/execucaoAtividade";
 import { avaliarDescricaoDaMovimentacao, descricaoEfetiva, erroDaDescricao, referenciasDaAtividade } from "../domain/descricaoApontamento";
+import { MENSAGEM_ENCERRAR_SEM_DATA, exigeDataPrevistaFim, itemTemDataPrevistaFim, moverEncerraItem } from "../domain/encerramentoItem";
 
 // Router à parte de `projetosRouter` (que hoje é admin+comercial só, por causa de
 // Propostas) — aqui a tela é aberta a qualquer usuário autenticado; quem pode ver/mover
@@ -1112,6 +1113,7 @@ atividadesRouter.patch("/:id/mover", async (req: AuthenticatedRequest, res) => {
       res.status(400).json({ error: "Coluna não encontrada" });
       return;
     }
+    const colunaAtualEhFinal = atividade.colunaId != null ? (await prisma.quadroColuna.findUnique({ where: { id: atividade.colunaId }, select: { ehFinal: true } }))?.ehFinal : false;
 
     const item = await prisma.propostaItem.findUnique({
       where: { codemp_codpro_seqite: { codemp: atividade.codemp, codpro: atividade.codpro, seqite: atividade.seqite } },
@@ -1131,6 +1133,16 @@ atividadesRouter.patch("/:id/mover", async (req: AuthenticatedRequest, res) => {
     if (!podeExecutarAcao(role, contexto, "mover", { depexe: item.depexe, codfor: atividade.codfor })) {
       res.status(403).json({ error: "Sem permissão para mover esta atividade" });
       return;
+    }
+
+    // Encerrar o item (último cartão ativo dele entrando numa coluna final) exige a data prevista de fim quando o item é da área do Plano
+    // de Evolução (decisão do Vitor, 07/12/2026). Só vale ao ENTRAR numa coluna final: voltar ou mover dentro das não finais é livre.
+    if (colunaNova.ehFinal && exigeDataPrevistaFim(item.depexe) && colunaAtualEhFinal !== true) {
+      const encerra = await moverEncerraItem(id);
+      if (encerra?.encerra && !(await itemTemDataPrevistaFim(atividade.codemp, atividade.codpro, atividade.seqite))) {
+        res.status(409).json({ error: MENSAGEM_ENCERRAR_SEM_DATA, codigo: "DATA_PREVISTA_ITEM" });
+        return;
+      }
     }
 
     // Mesma regra de bloqueio do botão Iniciar, e pelo mesmo motivo: arrastar o card pra uma

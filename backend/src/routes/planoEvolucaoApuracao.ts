@@ -1,5 +1,5 @@
 import { Response, Router } from "express";
-import { Prisma, PlanoApuracao, PlanoCicloResultadoGlobal, PlanoParticipante, PlanoValorBase } from "@prisma/client";
+import { Prisma, PlanoApuracao, PlanoAvaliacaoCliente, PlanoCicloResultadoGlobal, PlanoParticipante, PlanoValorBase } from "@prisma/client";
 import { AuthenticatedRequest } from "../auth/middleware";
 import { prisma } from "../db/prisma";
 import { diffCampos } from "../audit/registrarEvento";
@@ -8,9 +8,12 @@ import { codforsDoTime } from "../domain/contextoProjeto";
 import { AcessoEficiencia, ehGestor } from "../domain/eficienciaAcesso";
 import { hojeIso } from "../domain/eficienciaAcoes";
 import { notificarConsultorPorCodfor } from "../domain/notificacoes";
-import { depexeLabel } from "../domain/propostasDominio";
+import { SITPRO_GANHAS, depexeLabel } from "../domain/propostasDominio";
+import { contarPorCategoria, evidenciasFaltantes } from "../domain/planoEvolucao/evidencias";
+import { calcularMediaClientes, estadoDoLink, expiraEmDe, gerarToken, hashDoToken } from "../domain/planoEvolucao/avaliacaoCliente";
 import { gerarPdfDaPagina, RelatorioPdfError } from "../lib/relatorioPdf";
-import { VIGENCIA_INICIO, somarDias } from "../domain/planoEvolucao/calendario";
+import { calendarioDoParticipante, diasDeInterrupcao, prazoParaContestar, prazoParaResponder, prorrogacaoDias, situacaoDoPrazo, somarDias } from "../domain/planoEvolucao/calendario";
+import { carregarItensEncerrados } from "../domain/encerramentoItem";
 import {
   AutomaticoApurado,
   CicloAnterior,
@@ -66,17 +69,18 @@ export const planoApuracaoRouter = Router();
 type ParticipanteComValores = PlanoParticipante & { valoresBase: PlanoValorBase[] };
 type ApuracaoComTudo = PlanoApuracao & { ciclo: CicloComIndicadores; participante: ParticipanteComValores };
 
-const ehEnsaio = (c: { fim: Date }) => isoDaData(c.fim) < VIGENCIA_INICIO;
 const dataBr = (iso: string) => iso.split("-").reverse().join("/");
 const configDoCiclo = (c: CicloComIndicadores): IndicadorConfig[] =>
   c.indicadores.map((i) => ({ chave: i.chave, tipo: i.tipo as "automatico" | "manual", peso: i.peso, meta: numOuNulo(i.meta), ativo: i.ativo }));
 
-function lancamentosDaLinha(a: PlanoApuracao | null): Lancamentos {
+export function lancamentosDaLinha(a: PlanoApuracao | null): Lancamentos {
   if (!a) return lancamentosVazios();
   return {
     contratoAtivoNoCiclo: a.contratoAtivoNoCiclo,
     cicloCompleto: a.cicloCompleto,
     interrupcaoDias: a.interrupcaoDias,
+    interrupcaoInicio: a.interrupcaoInicio ? isoDaData(a.interrupcaoInicio) : null,
+    interrupcaoFim: a.interrupcaoFim ? isoDaData(a.interrupcaoFim) : null,
     competenciasPct: numOuNulo(a.competenciasPct),
     certificacoesCumpriu: a.certificacoesCumpriu,
     clientesMedia: numOuNulo(a.clientesMedia),
@@ -87,9 +91,35 @@ function lancamentosDaLinha(a: PlanoApuracao | null): Lancamentos {
   };
 }
 const observacoesDaLinha = (a: PlanoApuracao | null) => (a?.observacoes && typeof a.observacoes === "object" && !Array.isArray(a.observacoes) ? (a.observacoes as Record<string, string | null>) : {});
+
+// Avaliação de Clientes: a média e a quantidade de respostas do lançamento vêm SEMPRE dos formulários respondidos (6.2.2), nunca digitadas.
+// Link ainda aberto (gerado e dentro da validade) segura a apuração: o gestor espera a resposta ou cancela o link.
+function sobreporAvaliacoes(l: Lancamentos, formularios: PlanoAvaliacaoCliente[], agora: Date) {
+  const r = calcularMediaClientes(formularios.filter((f) => f.status === "respondido"));
+  const abertos = formularios.filter((f) => estadoDoLink(f, agora) === "gerado").length;
+  return { lancamentos: { ...l, clientesMedia: r.media, clientesRespostas: r.respostas }, resumo: { respostas: r.respostas, media: r.media, abertos } };
+}
+const comPendenciaDeLinks = (pendentes: string[], abertos: number) => (abertos > 0 && !pendentes.includes("avaliacaoClientes") ? [...pendentes, "avaliacaoClientes"] : pendentes);
+
+function avaliacaoDto(f: PlanoAvaliacaoCliente, agora: Date) {
+  const respondido = f.status === "respondido";
+  return {
+    id: f.id,
+    codemp: f.codemp,
+    codpro: f.codpro,
+    cliente: f.clienteNome,
+    atendimento: f.descricao,
+    estado: estadoDoLink(f, agora),
+    criadoEm: f.criadoEm,
+    expiraEm: f.expiraEm,
+    respondidoEm: f.respondidoEm,
+    ...(respondido ? { notas: [f.nota1, f.nota2, f.nota3, f.nota4, f.nota5], comentario: f.comentario } : {}),
+  };
+}
+
 const snapshotDe = (a: PlanoApuracao | null) => (a?.snapshot ? (a.snapshot as unknown as SnapshotApuracao) : null);
 
-async function podeGerir(a: AcessoEficiencia, codfor: number): Promise<boolean> {
+export async function podeGerir(a: AcessoEficiencia, codfor: number): Promise<boolean> {
   if (a.admin) return true;
   if (!ehGestor(a)) return false;
   const time = await codforsDoTime("gestor", a.contexto);
@@ -117,10 +147,10 @@ async function carregarApuracao(id: number): Promise<ApuracaoComTudo | null> {
 function globalDto(g: PlanoCicloResultadoGlobal | null) {
   if (!g) return null;
   return {
+    orcadoMin: g.orcadoMin,
     executadoMin: g.executadoMin,
-    dentroMin: g.dentroMin,
-    acimaMin: g.acimaMin,
     itens: g.itens,
+    itensSemHora: g.itensSemHora,
     indice: numOuNulo(g.indice),
     meta: Number(g.meta),
     atingiu: g.atingiu,
@@ -133,33 +163,54 @@ const globalParaSnapshot = (g: PlanoCicloResultadoGlobal): GlobalFechado => ({
   meta: Number(g.meta),
   atingiu: g.atingiu,
   semBase: g.semBase,
+  orcadoMin: g.orcadoMin,
   executadoMin: g.executadoMin,
   dentroMin: g.dentroMin,
   acimaMin: g.acimaMin,
   itens: g.itens,
+  itensSemHora: g.itensSemHora,
   calculadoEm: g.calculadoEm.toISOString(),
 });
 
 /** Indicadores automáticos de todos os participantes de uma vez (uma leitura do ciclo), mais o global da ÁREA calculado agora. */
-async function calcularAutomaticos(ciclo: CicloComIndicadores, participantes: { id: number; codfor: number; nome: string }[]) {
+/**
+ * Indicadores automáticos de cada consultor e o índice global. `fimEfetivo` (opcional) é o fim PRORROGADO do consultor por interrupção formal acima de
+ * 30 dias (3.3): as horas e os itens dele contam até lá. O global é sempre do calendário do ciclo.
+ */
+async function calcularAutomaticos(ciclo: CicloComIndicadores, participantes: { id: number; codfor: number; nome: string; fimEfetivo?: string }[]) {
   const inicio = isoDaData(ciclo.inicio);
   const fim = isoDaData(ciclo.fim);
-  const [itens, horas] = await Promise.all([
+  const [itens, horas, encerrados] = await Promise.all([
     carregarItensDoCiclo({ inicio, fim, departamentosArea: ciclo.departamentosArea }),
     carregarHorasPorOrigem(inicio, fim, participantes.map((p) => p.codfor)),
+    carregarItensEncerrados({ inicio, fim, departamentosArea: ciclo.departamentosArea }),
   ]);
   const previa = montarPrevia(
     parametrosDaPrevia(ciclo),
     participantes.map((p) => ({ id: p.id, codfor: p.codfor, nome: p.nome, baseCentavos: null, consecutivosAntes: 0 })),
     itens,
-    horas
+    horas,
+    encerrados
   );
+  const automaticosDe = (c: (typeof previa.consultores)[number]): AutomaticoApurado[] => [
+    { chave: "produtividade", valor: c.produtividade.indice, horasMin: c.produtividade.horasMin, atingiu: c.produtividade.atingiu, semBase: c.produtividade.semBase },
+    { chave: "apontamento_online", valor: c.online.indice, horasMin: c.online.horasMin, atingiu: c.online.atingiu, semBase: c.online.semBase },
+    { chave: "cronograma", valor: c.cronograma.indice, horasMin: 0, atingiu: c.cronograma.atingiu, semBase: c.cronograma.semBase },
+  ];
   const porCodfor = new Map<number, AutomaticoApurado[]>();
-  for (const c of previa.consultores) {
-    porCodfor.set(c.codfor, [
-      { chave: "produtividade", valor: c.produtividade.indice, horasMin: c.produtividade.horasMin, atingiu: c.produtividade.atingiu, semBase: c.produtividade.semBase },
-      { chave: "apontamento_online", valor: c.online.indice, horasMin: c.online.horasMin, atingiu: c.online.atingiu, semBase: c.online.semBase },
+  for (const c of previa.consultores) porCodfor.set(c.codfor, automaticosDe(c));
+
+  // Quem tem o ciclo prorrogado é medido até o fim dele: refaz só esses consultores com a janela estendida (agrupados pelo mesmo fim).
+  const estendidos = new Map<string, typeof participantes>();
+  for (const p of participantes) if (p.fimEfetivo && p.fimEfetivo > fim) estendidos.set(p.fimEfetivo, [...(estendidos.get(p.fimEfetivo) ?? []), p]);
+  for (const [fimEf, grupo] of estendidos) {
+    const [itensE, horasE, encerradosE] = await Promise.all([
+      carregarItensDoCiclo({ inicio, fim: fimEf, departamentosArea: ciclo.departamentosArea }),
+      carregarHorasPorOrigem(inicio, fimEf, grupo.map((p) => p.codfor)),
+      carregarItensEncerrados({ inicio, fim: fimEf, departamentosArea: ciclo.departamentosArea }),
     ]);
+    const previaE = montarPrevia(parametrosDaPrevia(ciclo), grupo.map((p) => ({ id: p.id, codfor: p.codfor, nome: p.nome, baseCentavos: null, consecutivosAntes: 0 })), itensE, horasE, encerradosE);
+    for (const c of previaE.consultores) porCodfor.set(c.codfor, automaticosDe(c));
   }
   return { global: previa.global, porCodfor };
 }
@@ -172,24 +223,29 @@ async function ciclosDoParticipante(participanteId: number): Promise<CicloAnteri
     rotulo: rotuloCiclo(c),
     inicio: isoDaData(c.inicio),
     fim: isoDaData(c.fim),
-    ensaio: ehEnsaio(c),
     apuracao: c.apuracoes[0] ? { status: c.apuracoes[0].status as StatusApuracao, consecutivosDepois: c.apuracoes[0].consecutivosDepois } : null,
   }));
 }
 
-/** Base vigente no início do ciclo (ou no fim); no ENSAIO, sem base vigente, a mais antiga lançada. */
-function baseDoCiclo(valores: PlanoValorBase[], inicio: string, fim: string, ensaio: boolean): number | null {
-  const vigente = baseVigenteEm(valores, inicio) ?? baseVigenteEm(valores, fim);
-  if (vigente != null || !ensaio || valores.length === 0) return vigente;
-  return Math.round(Number([...valores].sort((a, b) => a.desde.getTime() - b.desde.getTime())[0].valorHoraBase) * 100);
+/** Calendário do ciclo para ESTE consultor: prorrogado pelos dias da interrupção formal quando ela passa de 30 dias (3.3). */
+export function calendarioEfetivoDo(ciclo: CicloComIndicadores, linha: PlanoApuracao | null) {
+  return calendarioDoParticipante(
+    { abertura: isoDaData(ciclo.inicio), corteEvidencias: isoDaData(ciclo.corteEvidencias), apuracaoAte: isoDaData(ciclo.apuracaoAte), devolutivaEm: isoDaData(ciclo.devolutivaEm), contestacaoAte: isoDaData(ciclo.contestacaoAte), encerramento: isoDaData(ciclo.fim) },
+    linha?.interrupcaoDias ?? 0
+  );
+}
+const fimEfetivoDo = (ciclo: CicloComIndicadores, linha: PlanoApuracao | null): string | undefined => (prorrogacaoDias(linha?.interrupcaoDias ?? 0) > 0 ? calendarioEfetivoDo(ciclo, linha).encerramento : undefined);
+
+/** Base vigente no início do ciclo (ou no fim). */
+function baseDoCiclo(valores: PlanoValorBase[], inicio: string, fim: string): number | null {
+  return baseVigenteEm(valores, inicio) ?? baseVigenteEm(valores, fim);
 }
 
-function bloqueiosDeApuracao(ciclo: CicloComIndicadores, global: PlanoCicloResultadoGlobal | null, lacunas: CicloAnterior[], participante: PlanoParticipante, hoje: string): string[] {
+function bloqueiosDeApuracao(ciclo: CicloComIndicadores, global: PlanoCicloResultadoGlobal | null, lacunas: CicloAnterior[], participante: PlanoParticipante, hoje: string, corteEfetivo: string): string[] {
   const b: string[] = [];
-  const ensaio = ehEnsaio(ciclo);
   if (participante.status !== "ativo") b.push("A participação deste consultor está encerrada.");
-  if (ciclo.status === "rascunho" && !ensaio) b.push("Publique o ciclo antes de apurar.");
-  if (!ensaio && hoje < isoDaData(ciclo.corteEvidencias)) b.push(`A apuração só abre no corte de evidências (${dataBr(isoDaData(ciclo.corteEvidencias))}).`);
+  if (ciclo.status === "rascunho") b.push("Publique o ciclo antes de apurar.");
+  if (hoje < corteEfetivo) b.push(`A apuração só abre no corte de evidências (${dataBr(corteEfetivo)}${corteEfetivo !== isoDaData(ciclo.corteEvidencias) ? ", prorrogado pela interrupção formal" : ""}).`);
   if (!global) b.push("Feche o índice global do ciclo antes de apurar (ele é o mesmo para todos).");
   if (lacunas.length > 0) b.push(`Apure e encerre antes: ${lacunas.map((l) => l.rotulo).join(", ")}.`);
   return b;
@@ -205,12 +261,11 @@ planoApuracaoRouter.post("/ciclos/:id/global", exigirAdmin, async (req: Authenti
       res.status(404).json({ error: "Ciclo não encontrado" });
       return;
     }
-    const ensaio = ehEnsaio(ciclo);
-    if (ciclo.status === "rascunho" && !ensaio) {
+    if (ciclo.status === "rascunho") {
       res.status(409).json({ error: "Publique o ciclo antes de fechar o índice global." });
       return;
     }
-    if (!ensaio && hojeIso() < isoDaData(ciclo.corteEvidencias)) {
+    if (hojeIso() < isoDaData(ciclo.corteEvidencias)) {
       res.status(409).json({ error: `O índice global só pode ser fechado a partir do corte de evidências (${dataBr(isoDaData(ciclo.corteEvidencias))}).` });
       return;
     }
@@ -233,10 +288,12 @@ planoApuracaoRouter.post("/ciclos/:id/global", exigirAdmin, async (req: Authenti
     }
     const { global } = await calcularAutomaticos(ciclo, []);
     const dados = {
+      orcadoMin: global.orcadoMin,
       executadoMin: global.executadoMin,
-      dentroMin: global.dentroMin,
-      acimaMin: global.acimaMin,
+      dentroMin: null,
+      acimaMin: null,
       itens: global.itens,
+      itensSemHora: global.itensSemHora,
       indice: global.indice == null ? null : Math.round(global.indice * 100) / 100,
       meta: ciclo.metaEficienciaGlobal,
       atingiu: global.atingiu,
@@ -247,7 +304,7 @@ planoApuracaoRouter.post("/ciclos/:id/global", exigirAdmin, async (req: Authenti
     const gravado = await prisma.$transaction(async (tx) => {
       const g = await tx.planoCicloResultadoGlobal.upsert({ where: { cicloId: ciclo.id }, create: { cicloId: ciclo.id, ...dados }, update: dados });
       await auditar(tx, req, { tipo: "ciclo", id: ciclo.id, rotulo: `Ciclo ${rotuloCiclo(ciclo)}` }, EVENTOS_AUDITORIA.PLANO_GLOBAL_FECHADO, {
-        metadata: { indice: dados.indice, meta: Number(dados.meta), atingiu: dados.atingiu, executadoMin: dados.executadoMin, dentroMin: dados.dentroMin, refeito: !!existente },
+        metadata: { indice: dados.indice, meta: Number(dados.meta), atingiu: dados.atingiu, orcadoMin: dados.orcadoMin, executadoMin: dados.executadoMin, itens: dados.itens, itensSemHora: dados.itensSemHora, refeito: !!existente },
       });
       return g;
     });
@@ -268,22 +325,24 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
       return;
     }
     const a = acessoDe(res);
-    const ensaio = ehEnsaio(ciclo);
     const hoje = hojeIso();
     const time = await codforsDoTime(a.admin ? "admin" : "gestor", a.contexto);
     let participantes: ParticipanteComValores[] = await prisma.planoParticipante.findMany({
-      where: ensaio ? { status: "ativo" } : { OR: [{ status: "ativo", primeiroCicloInicio: { lte: ciclo.fim } }, { apuracoes: { some: { cicloId: ciclo.id } } }] },
+      where: { OR: [{ status: "ativo", primeiroCicloInicio: { lte: ciclo.fim } }, { apuracoes: { some: { cicloId: ciclo.id } } }] },
       include: { valoresBase: true },
       orderBy: { id: "asc" },
     });
     if (time != null) participantes = participantes.filter((p) => time.has(p.codfor));
 
-    const [nomes, linhas, global] = await Promise.all([
+    const [nomes, linhas, global, avaliacoes] = await Promise.all([
       carregarNomesDeConsultores(participantes.map((p) => p.codfor)),
       prisma.planoApuracao.findMany({ where: { cicloId: ciclo.id, participanteId: { in: participantes.map((p) => p.id) } } }),
       prisma.planoCicloResultadoGlobal.findUnique({ where: { cicloId: ciclo.id } }),
+      prisma.planoAvaliacaoCliente.findMany({ where: { cicloId: ciclo.id, participanteId: { in: participantes.map((p) => p.id) } } }),
     ]);
-    const lista = participantes.map((p) => ({ id: p.id, codfor: p.codfor, nome: nomes.get(p.codfor)?.nome ?? `Consultor ${p.codfor}` }));
+    const avaliacoesPor = new Map<number, PlanoAvaliacaoCliente[]>();
+    for (const f of avaliacoes) avaliacoesPor.set(f.participanteId, [...(avaliacoesPor.get(f.participanteId) ?? []), f]);
+    const lista = participantes.map((p) => ({ id: p.id, codfor: p.codfor, nome: nomes.get(p.codfor)?.nome ?? `Consultor ${p.codfor}`, fimEfetivo: fimEfetivoDo(ciclo, linhas.find((l) => l.participanteId === p.id) ?? null) }));
     const automaticos = await calcularAutomaticos(ciclo, lista);
     const config = configDoCiclo(ciclo);
 
@@ -294,9 +353,9 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
       const status: StatusApuracao | "nao_iniciada" = linha ? (linha.status as StatusApuracao) : "nao_iniciada";
       let pendentes: string[] = [];
       if (!linha || linha.status === "rascunho") {
-        const l = lancamentosDaLinha(linha);
+        const { lancamentos: l, resumo } = sobreporAvaliacoes(lancamentosDaLinha(linha), avaliacoesPor.get(p.id) ?? [], new Date());
         const inds = resultadosDosIndicadores(config, automaticos.porCodfor.get(p.codfor) ?? [], l.manuais);
-        pendentes = pendenciasDeLancamento(config, l, eficienciaIndividualDaApuracao(inds, ciclo.notaMinimaEficienciaIndividual, l.eficienciaIndividualDecisao));
+        pendentes = comPendenciaDeLinks(pendenciasDeLancamento(config, l, eficienciaIndividualDaApuracao(inds, ciclo.notaMinimaEficienciaIndividual, l.eficienciaIndividualDecisao)), resumo.abertos);
       }
       itens.push({
         participanteId: p.id,
@@ -312,18 +371,18 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
         efetivou: linha?.efetivou ?? false,
         devolutivaEm: linha?.devolutivaEm ? isoDaData(linha.devolutivaEm) : null,
         contestacaoPendente: !!linha?.contestacaoTexto && !linha?.desfecho,
+        contestacaoPrazo: linha?.contestacaoTexto && !linha.desfecho && linha.contestacaoRecebidaEm ? situacaoDoPrazo(prazoParaResponder(isoDaData(linha.contestacaoRecebidaEm)), hoje) : null,
         // Valor hora: só o admin.
         ...(a.admin ? { valorHora: linha?.valorHoraCentavos != null ? linha.valorHoraCentavos / 100 : null } : {}),
       });
     }
     res.json({
       ciclo: cicloDto(ciclo),
-      ensaio,
       mostraValores: a.admin,
       global: globalDto(global),
       // O que o índice global seria AGORA (antes de fechar), pra o admin conferir com a Gerência.
-      globalAgora: { executadoMin: automaticos.global.executadoMin, dentroMin: automaticos.global.dentroMin, indice: automaticos.global.indice, atingiu: automaticos.global.atingiu, semBase: automaticos.global.semBase },
-      podeFecharGlobal: a.admin && (ciclo.status !== "rascunho" || ensaio) && (ensaio || hoje >= isoDaData(ciclo.corteEvidencias)) && ciclo.metaEficienciaGlobal != null,
+      globalAgora: { orcadoMin: automaticos.global.orcadoMin, executadoMin: automaticos.global.executadoMin, itens: automaticos.global.itens, itensSemHora: automaticos.global.itensSemHora, indice: automaticos.global.indice, atingiu: automaticos.global.atingiu, semBase: automaticos.global.semBase },
+      podeFecharGlobal: a.admin && ciclo.status !== "rascunho" && hoje >= isoDaData(ciclo.corteEvidencias) && ciclo.metaEficienciaGlobal != null,
       abreEm: isoDaData(ciclo.corteEvidencias),
       participantes: itens.sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR")),
     });
@@ -334,7 +393,7 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
 
 // ---------------------------------------------------------------- uma apuração
 
-async function resolverAlvo(req: AuthenticatedRequest, res: Response): Promise<{ ciclo: CicloComIndicadores; participante: ParticipanteComValores; linha: PlanoApuracao | null } | null> {
+export async function resolverAlvo(req: AuthenticatedRequest, res: Response): Promise<{ ciclo: CicloComIndicadores; participante: ParticipanteComValores; linha: PlanoApuracao | null } | null> {
   const cicloId = idDoParametro(req.params.cicloId);
   const participanteId = idDoParametro(req.params.participanteId);
   const [ciclo, participante] = await Promise.all([
@@ -351,22 +410,24 @@ async function resolverAlvo(req: AuthenticatedRequest, res: Response): Promise<{
 
 async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, participante: ParticipanteComValores, linha: PlanoApuracao | null) {
   const hoje = hojeIso();
-  const ensaio = ehEnsaio(ciclo);
   const nomes = await carregarNomesDeConsultores([participante.codfor]);
   const nome = nomes.get(participante.codfor)?.nome ?? `Consultor ${participante.codfor}`;
-  const [global, anteriores, auto] = await Promise.all([
+  const [global, anteriores, auto, formularios] = await Promise.all([
     prisma.planoCicloResultadoGlobal.findUnique({ where: { cicloId: ciclo.id } }),
     ciclosDoParticipante(participante.id),
-    calcularAutomaticos(ciclo, [{ id: participante.id, codfor: participante.codfor, nome }]),
+    calcularAutomaticos(ciclo, [{ id: participante.id, codfor: participante.codfor, nome, fimEfetivo: fimEfetivoDo(ciclo, linha) }]),
+    prisma.planoAvaliacaoCliente.findMany({ where: { cicloId: ciclo.id, participanteId: participante.id }, orderBy: { id: "asc" } }),
   ]);
+  const agora = new Date();
+  const sobreposto = sobreporAvaliacoes(lancamentosDaLinha(linha), formularios, agora);
   const inicio = isoDaData(ciclo.inicio);
-  const lacunas = ensaio ? [] : lacunasAnteriores(anteriores, inicio, isoDaData(participante.primeiroCicloInicio));
+  const lacunas = lacunasAnteriores(anteriores, inicio, isoDaData(participante.primeiroCicloInicio));
   const config = configDoCiclo(ciclo);
   const status = (linha?.status as StatusApuracao) ?? "rascunho";
   const snap = snapshotDe(linha);
   const congelado = status !== "rascunho" && snap != null;
 
-  const l = congelado ? snap!.lancamentos : lancamentosDaLinha(linha);
+  const l = congelado ? snap!.lancamentos : sobreposto.lancamentos;
   const indicadores = congelado ? snap!.indicadores : resultadosDosIndicadores(config, auto.porCodfor.get(participante.codfor) ?? [], l.manuais);
   const eficiencia = congelado
     ? { cumpriu: snap!.eficienciaIndividual.cumpriu, nota: snap!.eficienciaIndividual.nota, semBase: snap!.eficienciaIndividual.semBase, decisaoManual: snap!.eficienciaIndividual.decisaoManual }
@@ -374,16 +435,15 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
         const e = eficienciaIndividualDaApuracao(indicadores, ciclo.notaMinimaEficienciaIndividual, l.eficienciaIndividualDecisao);
         return { cumpriu: e.cumpriu, nota: e.veredito.nota, semBase: e.veredito.semBase, decisaoManual: e.decisaoManual };
       })();
-  const pendentes = status === "rascunho" ? pendenciasDeLancamento(config, l, { cumpriu: eficiencia.cumpriu }) : [];
-  const bloqueios = status === "rascunho" ? bloqueiosDeApuracao(ciclo, global, lacunas, participante, hoje) : [];
+  const pendentes = status === "rascunho" ? comPendenciaDeLinks(pendenciasDeLancamento(config, l, { cumpriu: eficiencia.cumpriu }), sobreposto.resumo.abertos) : [];
+  const bloqueios = status === "rascunho" ? bloqueiosDeApuracao(ciclo, global, lacunas, participante, hoje, calendarioEfetivoDo(ciclo, linha).corteEvidencias) : [];
 
-  const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim), ensaio);
+  const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim));
   const consecutivos = consecutivosAntesDoCiclo(participante.ciclosConsecutivosAntes, anteriores, inicio);
   const mostrarValores = a.admin;
 
   return {
     ciclo: cicloDto(ciclo),
-    ensaio,
     mostraValores: mostrarValores,
     participante: { id: participante.id, codfor: participante.codfor, nome, departamento: nomes.get(participante.codfor)?.departamento ?? null, primeiroCicloInicio: isoDaData(participante.primeiroCicloInicio) },
     apuracao: {
@@ -392,6 +452,7 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
       statusRotulo: linha ? rotuloStatusApuracao(status) : "Não iniciada",
       lancamentos: l,
       observacoes: observacoesDaLinha(linha),
+      avaliacoesClientes: { resumo: sobreposto.resumo, formularios: formularios.map((f) => avaliacaoDto(f, agora)) },
       lancadoEm: linha?.lancadoEm ?? null,
       indicadores,
       eficienciaIndividual: eficiencia,
@@ -410,8 +471,17 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
             ...(mostrarValores ? { valorHora: (linha.valorHoraCentavos ?? 0) / 100, valorHoraBase: (linha.baseCentavos ?? 0) / 100 } : {}),
           }
         : null,
-      devolutiva: linha?.devolutivaEm ? { em: isoDaData(linha.devolutivaEm), observacao: linha.devolutivaObs } : null,
-      contestacao: linha?.contestacaoTexto ? { recebidaEm: linha.contestacaoRecebidaEm ? isoDaData(linha.contestacaoRecebidaEm) : null, texto: linha.contestacaoTexto } : null,
+      devolutiva: linha?.devolutivaEm ? { em: isoDaData(linha.devolutivaEm), observacao: linha.devolutivaObs, contestarAte: situacaoDoPrazo(prazoParaContestar(isoDaData(linha.devolutivaEm)), hoje) } : null,
+      contestacao: linha?.contestacaoTexto
+        ? {
+            recebidaEm: linha.contestacaoRecebidaEm ? isoDaData(linha.contestacaoRecebidaEm) : null,
+            texto: linha.contestacaoTexto,
+            // Resposta formal da gestão: 10 dias corridos do recebimento. Respondida (desfecho registrado) não tem mais prazo correndo.
+            resposta: linha.contestacaoRecebidaEm && !linha.desfecho ? situacaoDoPrazo(prazoParaResponder(isoDaData(linha.contestacaoRecebidaEm)), hoje) : null,
+          }
+        : null,
+      calendario: calendarioEfetivoDo(ciclo, linha),
+      prorrogadoPorInterrupcao: prorrogacaoDias(linha?.interrupcaoDias ?? 0) > 0,
       desfecho: linha?.desfecho ? { resultado: linha.desfecho, texto: linha.desfechoTexto, em: linha.desfechoEm } : null,
       encerradoEm: linha?.encerradoEm ?? null,
       revisoes: Array.isArray(linha?.revisoes) ? (linha!.revisoes as unknown[]).length : 0,
@@ -434,14 +504,142 @@ planoApuracaoRouter.get("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)", exigi
   }
 });
 
+// ---------------------------------------------------------------- Avaliação de Clientes por link público (6.2.1)
+// O gestor gera um link por atendimento e o envia ele mesmo ao cliente (não há envio de e-mail). O token só aparece NESTA resposta: no banco fica o
+// sha256 dele. Perdeu o link? Cancele e gere outro. A resposta do cliente entra pela rota pública (routes/planoAvaliacaoPublica.ts).
+
+/** Propostas ganhas em que o consultor tem alocação ativa: os atendimentos que o gestor pode mandar avaliar. */
+async function atendimentosDoConsultor(codfor: number) {
+  const alocacoes = await prisma.atividadeConsultor.findMany({
+    where: { codfor, sitreg: "A", removidoEmSenior: null },
+    distinct: ["codemp", "codpro"],
+    select: { codemp: true, codpro: true },
+    orderBy: { codpro: "desc" },
+    take: 300,
+  });
+  if (alocacoes.length === 0) return [];
+  const propostas = await prisma.proposta.findMany({
+    where: { sitpro: { in: [...SITPRO_GANHAS] }, OR: alocacoes.map((x) => ({ codemp: x.codemp, codpro: x.codpro })) },
+    select: { codemp: true, codpro: true, codcli: true, despro: true },
+    orderBy: { codpro: "desc" },
+  });
+  const clientes = await prisma.cliente.findMany({ where: { codcli: { in: [...new Set(propostas.map((x) => x.codcli))] } }, select: { codcli: true, apecli: true, nomcli: true } });
+  const nomeDe = new Map(clientes.map((c) => [c.codcli, (c.apecli || c.nomcli || "").trim() || null]));
+  return propostas.map((x) => ({ codemp: x.codemp, codpro: x.codpro, codcli: x.codcli, cliente: nomeDe.get(x.codcli) ?? null, descricao: x.despro }));
+}
+
+planoApuracaoRouter.get("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)/avaliacoes-clientes", exigirAdminOuGestor, async (req: AuthenticatedRequest, res) => {
+  try {
+    const alvo = await resolverAlvo(req, res);
+    if (!alvo) return;
+    const agora = new Date();
+    const formularios = await prisma.planoAvaliacaoCliente.findMany({ where: { cicloId: alvo.ciclo.id, participanteId: alvo.participante.id }, orderBy: { id: "asc" } });
+    const sobreposto = sobreporAvaliacoes(lancamentosVazios(), formularios, agora);
+    res.json({
+      resumo: sobreposto.resumo,
+      formularios: formularios.map((f) => avaliacaoDto(f, agora)),
+      atendimentos: await atendimentosDoConsultor(alvo.participante.codfor),
+    });
+  } catch (error) {
+    handleError(res, error, "listar-avaliacoes-clientes");
+  }
+});
+
+planoApuracaoRouter.post("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)/avaliacoes-clientes", exigirAdminOuGestor, async (req: AuthenticatedRequest, res) => {
+  try {
+    const alvo = await resolverAlvo(req, res);
+    if (!alvo) return;
+    const { ciclo, participante, linha } = alvo;
+    if (ciclo.status === "rascunho") {
+      res.status(409).json({ error: "Publique o ciclo antes de gerar avaliações." });
+      return;
+    }
+    if (linha && linha.status !== "rascunho") {
+      res.status(409).json({ error: "A apuração já foi fechada: não é possível gerar novos links." });
+      return;
+    }
+    const codemp = Number(req.body?.codemp);
+    const codpro = Number(req.body?.codpro);
+    if (!Number.isInteger(codemp) || !Number.isInteger(codpro)) {
+      res.status(400).json({ error: "Escolha o atendimento (proposta) a avaliar." });
+      return;
+    }
+    const atendimento = (await atendimentosDoConsultor(participante.codfor)).find((x) => x.codemp === codemp && x.codpro === codpro);
+    if (!atendimento) {
+      res.status(400).json({ error: "Este consultor não tem alocação ativa nessa proposta." });
+      return;
+    }
+    const extra = typeof req.body?.descricao === "string" ? req.body.descricao.trim().slice(0, 160) : "";
+    const token = gerarToken();
+    const nomes = await carregarNomesDeConsultores([participante.codfor]);
+    const rotulo = `Avaliação de cliente — ${nomes.get(participante.codfor)?.nome ?? participante.codfor}, proposta ${codpro}`;
+    const criada = await prisma.$transaction(async (tx) => {
+      const f = await tx.planoAvaliacaoCliente.create({
+        data: {
+          cicloId: ciclo.id,
+          participanteId: participante.id,
+          codemp,
+          codpro,
+          codcli: atendimento.codcli,
+          clienteNome: atendimento.cliente?.slice(0, 120) ?? null,
+          descricao: (extra || atendimento.descricao || `Proposta ${codpro}`).slice(0, 160),
+          tokenHash: hashDoToken(token),
+          expiraEm: expiraEmDe(new Date()),
+          criadoPor: req.user!.userId,
+        },
+      });
+      await auditar(tx, req, { tipo: "participante", id: participante.id, rotulo }, EVENTOS_AUDITORIA.PLANO_AVALIACAO_LINK_GERADO, { metadata: { avaliacaoId: f.id, codemp, codpro, codcli: atendimento.codcli, cicloId: ciclo.id } });
+      return f;
+    });
+    res.status(201).json({ formulario: avaliacaoDto(criada, new Date()), token, caminho: `/avaliacao/${token}` });
+  } catch (error) {
+    handleError(res, error, "gerar-avaliacao-cliente");
+  }
+});
+
+planoApuracaoRouter.post("/avaliacoes-clientes/:id(\\d+)/cancelar", exigirAdminOuGestor, async (req: AuthenticatedRequest, res) => {
+  try {
+    const f = await prisma.planoAvaliacaoCliente.findUnique({ where: { id: Number(req.params.id) }, include: { participante: true } });
+    if (!f || !(await podeGerir(acessoDe(res), f.participante.codfor))) {
+      res.status(404).json({ error: "Avaliação não encontrada" });
+      return;
+    }
+    if (f.status !== "gerado") {
+      res.status(409).json({ error: f.status === "respondido" ? "O cliente já respondeu: a avaliação não pode ser cancelada." : "Este link já está cancelado." });
+      return;
+    }
+    const linha = await prisma.planoApuracao.findUnique({ where: { cicloId_participanteId: { cicloId: f.cicloId, participanteId: f.participanteId } } });
+    if (linha && linha.status !== "rascunho") {
+      res.status(409).json({ error: "A apuração já foi fechada." });
+      return;
+    }
+    const nomes = await carregarNomesDeConsultores([f.participante.codfor]);
+    const rotulo = `Avaliação de cliente — ${nomes.get(f.participante.codfor)?.nome ?? f.participante.codfor}, proposta ${f.codpro}`;
+    const agora = new Date();
+    await prisma.$transaction(async (tx) => {
+      // A condição vai no UPDATE: se o cliente respondeu agora há pouco, o cancelamento não passa por cima.
+      const r = await tx.planoAvaliacaoCliente.updateMany({ where: { id: f.id, status: "gerado" }, data: { status: "cancelado", canceladoEm: agora } });
+      if (r.count !== 1) throw Object.assign(new Error("avaliacao-ja-respondida"), { codigo: "JA_RESPONDIDA" });
+      await auditar(tx, req, { tipo: "participante", id: f.participanteId, rotulo }, EVENTOS_AUDITORIA.PLANO_AVALIACAO_LINK_CANCELADO, { metadata: { avaliacaoId: f.id, codpro: f.codpro } });
+    });
+    res.json({ ok: true });
+  } catch (error) {
+    if ((error as { codigo?: string }).codigo === "JA_RESPONDIDA") {
+      res.status(409).json({ error: "O cliente acabou de responder: a avaliação não pode mais ser cancelada." });
+      return;
+    }
+    handleError(res, error, "cancelar-avaliacao-cliente");
+  }
+});
+
 const CAMPOS_LANCAMENTO_AUDITADOS: Record<string, string> = {
   contratoAtivoNoCiclo: "Contrato ativo no ciclo",
   cicloCompleto: "Ciclo completo",
   interrupcaoDias: "Interrupção formal (dias)",
+  interrupcaoInicio: "Interrupção formal: início",
+  interrupcaoFim: "Interrupção formal: fim",
   competenciasPct: "Avaliação de Competências (%)",
   certificacoesCumpriu: "Certificações cumpridas",
-  clientesMedia: "Média da avaliação de clientes",
-  clientesRespostas: "Avaliações de clientes respondidas",
   caseCumpriu: "Case Técnico cumprido",
   eficienciaIndividualDecisao: "Decisão sobre a eficiência individual",
 };
@@ -451,8 +649,7 @@ planoApuracaoRouter.put("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)", exigi
     const alvo = await resolverAlvo(req, res);
     if (!alvo) return;
     const { ciclo, participante, linha } = alvo;
-    const ensaio = ehEnsaio(ciclo);
-    if (ciclo.status === "rascunho" && !ensaio) {
+    if (ciclo.status === "rascunho") {
       res.status(409).json({ error: "Publique o ciclo antes de lançar a apuração." });
       return;
     }
@@ -468,17 +665,35 @@ planoApuracaoRouter.put("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)", exigi
     const e = v.dados;
     const antes = lancamentosDaLinha(linha);
     const obsAtuais = observacoesDaLinha(linha);
+    // "Requisito sem evidência é requisito não cumprido" (11.2): Cumprido em certificações e case, e a nota de competências, só com o anexo.
+    const contagem = contarPorCategoria(await prisma.planoApuracaoAnexo.findMany({ where: { cicloId: ciclo.id, participanteId: participante.id }, select: { categoria: true } }));
+    const faltam = evidenciasFaltantes(
+      {
+        certificacoesCumpriu: e.certificacoesCumpriu !== undefined ? e.certificacoesCumpriu : antes.certificacoesCumpriu,
+        caseCumpriu: e.caseCumpriu !== undefined ? e.caseCumpriu : antes.caseCumpriu,
+        competenciasPct: e.competenciasPct !== undefined ? e.competenciasPct : antes.competenciasPct,
+      },
+      contagem
+    );
+    if (faltam.length > 0) {
+      res.status(400).json({ error: faltam.join(" "), codigo: "EVIDENCIA_FALTANDO", faltando: faltam });
+      return;
+    }
     const manuaisNovos = e.manuais
       ? [...antes.manuais.filter((m) => !e.manuais!.some((n) => n.chave === m.chave)), ...e.manuais].sort((x, y) => x.chave.localeCompare(y.chave))
       : antes.manuais;
     const dados: Prisma.PlanoApuracaoUncheckedUpdateInput = {
       ...(e.contratoAtivoNoCiclo !== undefined ? { contratoAtivoNoCiclo: e.contratoAtivoNoCiclo } : {}),
       ...(e.cicloCompleto !== undefined ? { cicloCompleto: e.cicloCompleto } : {}),
-      ...(e.interrupcaoDias !== undefined ? { interrupcaoDias: e.interrupcaoDias } : {}),
+      ...(e.interrupcaoInicio !== undefined
+        ? {
+            interrupcaoInicio: e.interrupcaoInicio ? dataDeIso(e.interrupcaoInicio) : null,
+            interrupcaoFim: e.interrupcaoFim ? dataDeIso(e.interrupcaoFim) : null,
+            interrupcaoDias: e.interrupcaoInicio && e.interrupcaoFim ? diasDeInterrupcao(e.interrupcaoInicio, e.interrupcaoFim) : 0,
+          }
+        : {}),
       ...(e.competenciasPct !== undefined ? { competenciasPct: e.competenciasPct } : {}),
       ...(e.certificacoesCumpriu !== undefined ? { certificacoesCumpriu: e.certificacoesCumpriu } : {}),
-      ...(e.clientesMedia !== undefined ? { clientesMedia: e.clientesMedia } : {}),
-      ...(e.clientesRespostas !== undefined ? { clientesRespostas: e.clientesRespostas } : {}),
       ...(e.caseCumpriu !== undefined ? { caseCumpriu: e.caseCumpriu } : {}),
       ...(e.eficienciaIndividualDecisao !== undefined ? { eficienciaIndividualDecisao: e.eficienciaIndividualDecisao } : {}),
       ...(e.manuais ? { manuais: manuaisNovos as unknown as Prisma.InputJsonValue } : {}),
@@ -492,7 +707,7 @@ planoApuracaoRouter.put("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)", exigi
     await prisma.$transaction(async (tx) => {
       const gravada = linha
         ? await tx.planoApuracao.update({ where: { id: linha.id }, data: dados })
-        : await tx.planoApuracao.create({ data: { ...dados, cicloId: ciclo.id, participanteId: participante.id, ensaio } as Prisma.PlanoApuracaoUncheckedCreateInput });
+        : await tx.planoApuracao.create({ data: { ...dados, cicloId: ciclo.id, participanteId: participante.id } as Prisma.PlanoApuracaoUncheckedCreateInput });
       const diff = diffCampos(CAMPOS_LANCAMENTO_AUDITADOS, antes as unknown as Record<string, unknown>, lancamentosDaLinha(gravada) as unknown as Record<string, unknown>);
       const alteracoes = { ...diff.alteracoes };
       for (const m of e.manuais ?? []) {
@@ -528,9 +743,15 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/apurar", exigirAdm
       return;
     }
 
-    const ensaio = ehEnsaio(ciclo);
+    // Mesma regra do lançamento, conferida de novo na hora de congelar o resultado (um anexo pode ter sido excluído no meio do caminho).
+    const faltamEvidencias = evidenciasFaltantes(detalhe.apuracao.lancamentos, contarPorCategoria(await prisma.planoApuracaoAnexo.findMany({ where: { cicloId: ciclo.id, participanteId: participante.id }, select: { categoria: true } })));
+    if (faltamEvidencias.length > 0) {
+      res.status(400).json({ error: faltamEvidencias.join(" "), codigo: "EVIDENCIA_FALTANDO", faltando: faltamEvidencias });
+      return;
+    }
+
     const inicio = isoDaData(ciclo.inicio);
-    const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim), ensaio);
+    const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim));
     if (base == null) {
       res.status(409).json({ error: "Este participante não tem Valor Hora Base lançado." });
       return;
@@ -545,7 +766,7 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/apurar", exigirAdm
     const eficiencia = detalhe.apuracao.eficienciaIndividual;
     // Índice global sem base (poucas horas na área) não trava a apuração de ninguém: o 5º ponto é opcional e, sem como medir, não é concedido.
     const entrada = montarEntrada(lanc, eficiencia.cumpriu, global.atingiu === true);
-    const saida = apurarCiclo(estadoAntes, entrada, { naoApuradoQuebraSequencia: ciclo.naoApuradoQuebraSequencia });
+    const saida = apurarCiclo(estadoAntes, entrada);
     const r = saida.resultado;
 
     const snapshot: SnapshotApuracao = {
@@ -556,10 +777,8 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/apurar", exigirAdm
         rotulo: rotuloCiclo(ciclo),
         inicio,
         fim: isoDaData(ciclo.fim),
-        ensaio,
         amostraMinimaHoras: ciclo.amostraMinimaHoras,
         notaMinimaEficienciaIndividual: ciclo.notaMinimaEficienciaIndividual,
-        definicaoOnline: ciclo.definicaoOnline as "A" | "B",
         departamentosAreaRotulos: ciclo.departamentosArea.map((d) => depexeLabel(d)),
         indicadores: configDoCiclo(ciclo),
       },
@@ -599,7 +818,7 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/apurar", exigirAdm
       };
       const row = linha
         ? await tx.planoApuracao.update({ where: { id: linha.id }, data: dados })
-        : await tx.planoApuracao.create({ data: { cicloId: ciclo.id, participanteId: participante.id, ensaio, ...dados } });
+        : await tx.planoApuracao.create({ data: { cicloId: ciclo.id, participanteId: participante.id, ...dados } });
       await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_APURADA, {
         metadata: { statusCiclo: r.status, percentualBp: r.percentualBp, valorHoraCentavos: r.valorHoraCentavos, efetivou: r.efetivou, motivos: r.motivos, consecutivosAntes: estadoAntes.consecutivos },
       });
@@ -647,7 +866,7 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/devolutiva", exigi
       await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_DEVOLUTIVA, { metadata: { devolutivaEm: v.dados.devolutivaEm, observacao: v.dados.observacao } });
       return row;
     });
-    if (!linha.ensaio) await avisar(participante.codfor, "plano_resultado_disponivel", `O resultado do ${rotuloCiclo(ciclo)} no Plano de Evolução está disponível, com a memória de cálculo. Veja em Meu plano.`, req.user!.userId);
+    await avisar(participante.codfor, "plano_resultado_disponivel", `O resultado do ${rotuloCiclo(ciclo)} no Plano de Evolução está disponível, com a memória de cálculo. Veja em Meu plano.`, req.user!.userId);
     res.json(await montarDetalhe(acessoDe(res), ciclo, participante, atualizada));
   } catch (error) {
     handleError(res, error, "devolutiva");
@@ -672,13 +891,26 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/contestacao", exig
       res.status(400).json({ error: v.erro });
       return;
     }
+    // Prazo do item 11.3: o consultor tem 5 dias corridos depois da devolutiva para contestar. O que chegar depois não é recebido.
+    if (linha.devolutivaEm) {
+      const devolutiva = isoDaData(linha.devolutivaEm);
+      if (v.dados.recebidaEm < devolutiva) {
+        res.status(400).json({ error: `A contestação não pode ser anterior à devolutiva (${dataBr(devolutiva)}).` });
+        return;
+      }
+      const ate = prazoParaContestar(devolutiva);
+      if (v.dados.recebidaEm > ate) {
+        res.status(400).json({ error: `Fora do prazo: o consultor podia contestar até ${dataBr(ate)} (5 dias corridos depois da devolutiva de ${dataBr(devolutiva)}).`, codigo: "CONTESTACAO_FORA_DO_PRAZO", prazo: ate });
+        return;
+      }
+    }
     const nomes = await carregarNomesDeConsultores([participante.codfor]);
     const rotulo = `Apuração ${rotuloCiclo(ciclo)}: ${nomes.get(participante.codfor)?.nome ?? participante.codfor}`;
     const atualizada = await prisma.$transaction(async (tx) => {
       // Nova contestação (depois de um desfecho "mantida") começa limpa: o desfecho anterior fica na auditoria.
       const row = await tx.planoApuracao.update({
         where: { id: linha.id },
-        data: { contestacaoRecebidaEm: dataDeIso(v.dados.recebidaEm), contestacaoTexto: v.dados.texto, contestacaoRegistradaPor: req.user!.userId, desfecho: null, desfechoTexto: null, desfechoEm: null, desfechoPor: null },
+        data: { contestacaoRecebidaEm: dataDeIso(v.dados.recebidaEm), contestacaoTexto: v.dados.texto, contestacaoRegistradaPor: req.user!.userId, desfecho: null, desfechoTexto: null, desfechoEm: null, desfechoPor: null, avisoPrazoEm: null, avisoVencidoEm: null },
       });
       await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_CONTESTADA, { metadata: { recebidaEm: v.dados.recebidaEm, texto: v.dados.texto } });
       return row;
@@ -723,8 +955,8 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/desfecho", exigirA
       res.status(403).json({ error: "Só o administrador reabre uma apuração." });
       return;
     }
-    const posteriores = await prisma.planoApuracao.count({ where: { participanteId: participante.id, ensaio: false, status: { not: "rascunho" }, ciclo: { inicio: { gt: ciclo.inicio } } } });
-    if (!linha.ensaio && posteriores > 0) {
+    const posteriores = await prisma.planoApuracao.count({ where: { participanteId: participante.id, status: { not: "rascunho" }, ciclo: { inicio: { gt: ciclo.inicio } } } });
+    if (posteriores > 0) {
       res.status(409).json({ error: "Há ciclos posteriores já apurados para este consultor: reabrir este mudaria o reforçador deles." });
       return;
     }
@@ -762,6 +994,8 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/desfecho", exigirA
           contestacaoRecebidaEm: null,
           contestacaoTexto: null,
           contestacaoRegistradaPor: null,
+          avisoPrazoEm: null,
+          avisoVencidoEm: null,
           desfecho: null,
           desfechoTexto: null,
           desfechoEm: null,
@@ -797,15 +1031,15 @@ planoApuracaoRouter.post("/apuracoes/:cicloId/:participanteId/encerrar", exigirA
     const atualizada = await prisma.$transaction(async (tx) => {
       const row = await tx.planoApuracao.update({ where: { id: linha.id }, data: { status: "encerrado", encerradoEm: new Date(), encerradoPor: req.user!.userId } });
       let novaBase: number | null = null;
-      // Efetivação (10º ciclo consecutivo): o valor do ciclo vira o novo Valor Hora Base a partir do dia seguinte, em definitivo. Ensaio não efetiva.
-      if (!linha.ensaio && linha.efetivou && linha.valorHoraCentavos != null) {
+      // Efetivação (10º ciclo consecutivo): o valor do ciclo vira o novo Valor Hora Base a partir do dia seguinte, em definitivo.
+      if (linha.efetivou && linha.valorHoraCentavos != null) {
         const ja = await tx.planoValorBase.findFirst({ where: { participanteId: participante.id, desde: dataDeIso(efetivacaoDesde), motivo: "efetivacao" } });
         if (!ja) {
           novaBase = linha.valorHoraCentavos / 100;
           await tx.planoValorBase.create({ data: { participanteId: participante.id, valorHoraBase: novaBase, desde: dataDeIso(efetivacaoDesde), motivo: "efetivacao", observacao: `Efetivação do ${rotuloCiclo(ciclo)}`, criadoPor: req.user!.userId } });
         }
       }
-      await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_ENCERRADA, { metadata: { efetivou: linha.efetivou && !linha.ensaio, novoValorHoraBase: novaBase, desde: novaBase != null ? efetivacaoDesde : null } });
+      await auditar(tx, req, { tipo: "apuracao", id: row.id, rotulo }, EVENTOS_AUDITORIA.PLANO_APURACAO_ENCERRADA, { metadata: { efetivou: linha.efetivou, novoValorHoraBase: novaBase, desde: novaBase != null ? efetivacaoDesde : null } });
       return row;
     });
     res.json(await montarDetalhe(acessoDe(res), ciclo, participante, atualizada));
@@ -897,13 +1131,12 @@ planoApuracaoRouter.get("/ciclos/:id/export", exigirAdmin, async (req: Authentic
     }
     const linhas = await prisma.planoApuracao.findMany({ where: { cicloId: ciclo.id, status: "encerrado" }, include: { participante: true } });
     const nomes = await carregarNomesDeConsultores(linhas.map((l) => l.participante.codfor));
-    const cabecalho = ["Ciclo", "Ensaio", "Consultor", "Codigo", "Situacao", "Pontuacao %", "Reforcador %", "Percentual %", "Valor hora base (R$)", "Valor hora do ciclo (R$)", "Efetiva (10o ciclo)", "Novo valor base (R$)", "Devolutiva em", "Encerrada em"];
+    const cabecalho = ["Ciclo", "Consultor", "Codigo", "Situacao", "Pontuacao %", "Reforcador %", "Percentual %", "Valor hora base (R$)", "Valor hora do ciclo (R$)", "Efetiva (10o ciclo)", "Novo valor base (R$)", "Devolutiva em", "Encerrada em"];
     const corpo = linhas
       .sort((x, y) => (nomes.get(x.participante.codfor)?.nome ?? "").localeCompare(nomes.get(y.participante.codfor)?.nome ?? "", "pt-BR"))
       .map((l) =>
         [
           rotuloCiclo(ciclo),
-          l.ensaio ? "SIM" : "não",
           nomes.get(l.participante.codfor)?.nome ?? `Consultor ${l.participante.codfor}`,
           l.participante.codfor,
           l.statusCiclo === "cumprido" ? "cumprido" : l.statusCiclo === "descumprido" ? "descumprido" : "não apurado",
@@ -912,8 +1145,8 @@ planoApuracaoRouter.get("/ciclos/:id/export", exigirAdmin, async (req: Authentic
           pctBp(l.percentualBp),
           reais(l.baseCentavos),
           reais(l.valorHoraCentavos),
-          l.efetivou && !l.ensaio ? "SIM" : "não",
-          l.efetivou && !l.ensaio ? reais(l.valorHoraCentavos) : "",
+          l.efetivou ? "SIM" : "não",
+          l.efetivou ? reais(l.valorHoraCentavos) : "",
           l.devolutivaEm ? dataBr(isoDaData(l.devolutivaEm)) : "",
           l.encerradoEm ? dataBr(isoDaData(l.encerradoEm)) : "",
         ]

@@ -62,22 +62,22 @@ export function ComoCalculamosPlano() {
     [
       "Eficiência individual e global",
       <>
-        <Cod>horas dentro do orçado ÷ horas executadas</Cod>. A <b>individual</b> usa só as horas do consultor nos itens da área; a <b>global</b> soma todos os consultores nos itens da área (por padrão, itens de Consultoria
-        ERP e HCM). Tem teto de 100%. Diferença consciente do texto do regulamento (Σ orçado ÷ Σ executado das tarefas encerradas): o item do Senior não tem data de encerramento, então essa conta não existe. A meta é
-        escrita nesta escala.
+        A <b>individual</b> (produtividade) continua hora a hora: <Cod>horas dentro do orçado ÷ horas executadas</Cod> do consultor nos itens da área. A <b>global</b> segue o regulamento (6.5):
+        <Cod>Σ horas orçadas ÷ Σ horas executadas × 100</Cod> dos itens da área (por padrão, Consultoria ERP e HCM) <b>encerrados no ciclo</b>, sem teto de 100%. Um item está encerrado quando todas as
+        alocações ativas dele estão na coluna final do quadro; item encerrado sem nenhuma hora apontada fica fora da conta e é listado na memória. A meta é escrita nesta escala.
       </>,
     ],
     [
-      "Amostra mínima: \"sem base\"",
+      "Sem base",
       <>
-        Quem executou menos horas que a amostra mínima do ciclo (padrão 10 h) fica <b>sem base</b> naquele indicador: não aprova nem reprova. Indicador sem base não entra na nota da eficiência individual.
+        O regulamento não prevê amostra mínima de horas, então ela vem <b>desligada</b>; a gestão pode ligá-la nos parâmetros do ciclo. Quem não tem nenhuma hora no ciclo (ou fica abaixo da amostra, se ligada) fica <b>sem base</b> naquele indicador: não aprova nem reprova. Indicador sem base não entra na nota da eficiência individual.
       </>,
     ],
     [
       "Apontamento online",
       <>
-        Parte das horas do ciclo apontadas <b>ao vivo</b>, pelo Start/Stop. Sessão criada mais de 5 minutos depois de começar, ou nascida de uma solicitação de apontamento aprovada, conta como retroativa. Na definição{" "}
-        <b>A</b> só o Start/Stop ao vivo é online; na <b>B</b>, o lançamento direto no Senior registrado no mesmo dia também. A escolha vale por ciclo.
+        Parte das horas do ciclo apontadas <b>ao vivo</b>, pelo Start/Stop. Sessão criada mais de 5 minutos depois de começar, ou nascida de uma solicitação de apontamento aprovada, conta como retroativa. Seguindo o item 6.4 do regulamento ("online, via StartStop, no momento da execução"),{" "}
+        <b>só o Start/Stop ao vivo</b> é online: lançamento no Senior, mesmo no mesmo dia, não conta.
       </>,
     ],
     [
@@ -149,11 +149,11 @@ export function ComoCalculamosPlano() {
 
       <Cartao titulo="O que ainda não temos">
         <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
-          <li><b className="text-foreground">Prazos automáticos:</b> as datas do ciclo (apuração, devolutiva, contestação) são só referência. O CaxHub não bloqueia nem cobra por prazo vencido; quem decide o ritmo é o gestor.</li>
-          <li><b className="text-foreground">Upload de evidências:</b> certificações, case e competências são registrados pelo gestor, com uma linha de evidência. Não há envio de arquivos.</li>
-          <li><b className="text-foreground">Cumprimento de cronogramas:</b> desativado. A data prevista de fim está preenchida em menos de 1% das atividades, então não há base para medir.</li>
-          <li><b className="text-foreground">Encerramento de tarefa:</b> o item do Senior não tem data de encerramento. Por isso a eficiência é medida hora a hora no ciclo e não "por tarefa encerrada".</li>
-          <li><b className="text-foreground">Avaliação de Clientes por formulário:</b> o CaxHub não envia o formulário. O gestor lança o resultado na apuração.</li>
+          <li><b className="text-foreground">Prazos:</b> a contestação só é aceita até 5 dias corridos depois da devolutiva, e a resposta do gestor vence em 10 dias corridos. O CaxHub avisa admin e gestores dois dias antes e no vencimento. Uma interrupção formal acima de 30 dias desloca o corte, a apuração, a devolutiva e a contestação desse consultor pelos mesmos dias, sem quebrar a sequência.</li>
+          <li><b className="text-foreground">Evidências:</b> certificado e case são anexados em arquivo (pelo gestor ou pelo próprio consultor, em Meu plano) até o corte de evidências, D+150; depois dele não se envia nem se exclui. Cada requisito só vale como cumprido com o anexo que o sustenta. A aprovação do case e a Avaliação de Competências são anexadas pelo gestor.</li>
+          <li><b className="text-foreground">Cumprimento de cronogramas:</b> automático: % dos itens encerrados no ciclo até a data prevista de fim. Item sem data prevista não entra na conta. Vem desativado; o gestor define peso e meta.</li>
+          <li><b className="text-foreground">Encerramento de tarefa:</b> o item do Senior não tem data de encerramento; o CaxHub a deriva do quadro (data em que o último cartão do item entrou na coluna final). Voltar um cartão reabre o item.</li>
+          <li><b className="text-foreground">Avaliação de Clientes por formulário:</b> o gestor gera um link por atendimento (válido por 30 dias) e o envia ele mesmo ao cliente; o CaxHub não envia e-mail. O cliente responde sem login, uma vez, às 5 perguntas fixas (0 a 10). A média é a soma de todas as notas ÷ (5 × formulários respondidos), nunca média de médias, truncada em 2 casas; o comentário aberto não entra na conta. Com menos de 3 respondidos, o requisito é cumprido. Link ainda aberto segura a apuração: espere a resposta ou cancele o link.</li>
         </ul>
       </Cartao>
     </div>

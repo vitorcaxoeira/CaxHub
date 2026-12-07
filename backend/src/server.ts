@@ -46,6 +46,7 @@ import { scheduleKyriaCustomerHoursSync } from "./kyria/customerHoursSync";
 import { scheduleKyriaTimeEntriesSync } from "./kyria/timeEntriesSync";
 import { scheduleKyriaTicketLabelsSync } from "./kyria/ticketLabelsSync";
 import { alocacaoRouter } from "./routes/alocacao";
+import { planoAvaliacaoPublicaRouter } from "./routes/planoAvaliacaoPublica";
 import { eficienciaRouter } from "./routes/eficiencia";
 import { planoEvolucaoRouter } from "./routes/planoEvolucao";
 import { solicitacoesExcedenteRouter } from "./routes/solicitacoesExcedente";
@@ -127,6 +128,7 @@ import { recuperarEnviosSituacaoInterrompidos, scheduleOutboxSeniorPropostaSync 
 import { agendarParadaAutomatica } from "./sync/pararExecucoesAutomaticamente";
 import { agendarParadaPorFechamento } from "./sync/pararSessoesAoFecharPagina";
 import { agendarAcoesVencidas } from "./sync/acoesEficienciaVencidas";
+import { agendarPrazosDeContestacao } from "./sync/planoPrazosContestacao";
 import { agendarFechamentoDescontos } from "./sync/fechamentoDescontos";
 import { scheduleFilaSemanalSync } from "./kyria/filaSemanalSync";
 import { agendarRegistroDeLeituras } from "./kyria/registroLeitura";
@@ -210,6 +212,8 @@ app.use("/sync-kyria", syncKyriaRouter);
 app.use("/alocacao", alocacaoRouter);
 app.use("/eficiencia", eficienciaRouter);
 app.use("/plano-evolucao", planoEvolucaoRouter);
+// ÚNICA rota pública do CaxHub (sem login): o cliente responde a Avaliação de Clientes do Plano de Evolução por link com token.
+app.use("/publico/avaliacao-cliente", planoAvaliacaoPublicaRouter);
 app.use("/solicitacoes-excedente", solicitacoesExcedenteRouter);
 app.use("/solicitacoes-apontamento", solicitacoesApontamentoRouter);
 app.use("/solicitacoes-ajuste", solicitacoesAjusteRouter);
@@ -351,6 +355,7 @@ async function iniciar() {
     agendarParadaPorFechamento();
     // Plano de ação do Painel de Eficiência: avisa pelo sino a ação que passou do prazo (de hora em hora, dias úteis).
     agendarAcoesVencidas();
+    agendarPrazosDeContestacao();
     // Gestão de Descontos: fecha a competência que acabou (reparte a nota do consultor entre as parcelas), todo dia 03:10, idempotente.
     agendarFechamentoDescontos();
     // Kyria — segunda origem de dados, ao lado do Senior (ver src/kyria/).

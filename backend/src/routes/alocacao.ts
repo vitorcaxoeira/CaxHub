@@ -46,6 +46,7 @@ import {
   resolverBloqueioComConfig,
 } from "../domain/bloqueioApontamento";
 import { formatarMinutos, saldoDaAtividade } from "../domain/tetoAtividade";
+import { garantirDataPrevistaFimItem } from "../domain/encerramentoItem";
 import { Prisma, AtividadeConsultor } from "@prisma/client";
 
 // Área de alocação: o Líder Técnico (Gestor) distribui as horas de um item de proposta
@@ -2216,6 +2217,15 @@ alocacaoRouter.patch("/estrutura/:id", async (req: AuthenticatedRequest, res) =>
         }
       }
       houveMudancaResponsavel = responsavelCodfor !== undefined && responsavelCodfor !== no.responsavelCodfor;
+      // Item da área do Plano de Evolução só recebe consultor com a data prevista de fim do item preenchida (editada no Cronograma).
+      if (houveMudancaResponsavel && responsavelCodfor != null && no.seqite != null) {
+        const itemDoNo = await prisma.propostaItem.findUnique({ where: { codemp_codpro_seqite: { codemp: no.codemp, codpro: no.codpro, seqite: no.seqite } }, select: { depexe: true } });
+        const dataItem = await garantirDataPrevistaFimItem({ codemp: no.codemp, codpro: no.codpro, seqite: no.seqite, depexe: itemDoNo?.depexe ?? null, codusu: contexto.consultor?.codusu ?? null });
+        if (!dataItem.ok) {
+          res.status(400).json({ error: dataItem.erro, codigo: "DATA_PREVISTA_ITEM" });
+          return;
+        }
+      }
       // `nome` vira `desAti` no Senior — mudar só ele (sem duracaoHoras no body) também
       // precisa da alocação vinculada pra poder reenviar (pedido do Vitor, 14/09/2026: antes
       // só duracaoHoras/responsável cascateavam pro Senior, nome ficava pra próxima edição que
@@ -2676,10 +2686,6 @@ alocacaoRouter.patch("/propostas/:codemp/:codpro/itens/:seqite/planejamento", as
       return;
     }
     const modo = await resolverModoAlocacao(codemp, codpro);
-    if (modo !== "estrutura") {
-      res.status(400).json({ error: "Esta proposta não está no modo de alocação por estrutura" });
-      return;
-    }
     const item = await prisma.propostaItem.findUnique({ where: { codemp_codpro_seqite: { codemp, codpro, seqite } } });
     if (!item || item.depexe == null) {
       res.status(404).json({ error: "Item de proposta não encontrado" });
@@ -2723,7 +2729,8 @@ alocacaoRouter.patch("/propostas/:codemp/:codpro/itens/:seqite/planejamento", as
 
     const datasMudaram = inicio !== paraIso(atual?.dataPrevistaInicio) || fim !== paraIso(atual?.dataPrevistaFim);
     let ajustes: Awaited<ReturnType<typeof montarOperacoesAjuste>> = { operacoes: [], alocacoes: [] };
-    if (datasMudaram) {
+    // Modo "item" não tem árvore de nós: o item é a própria unidade, então não há hierarquia de datas a conferir (só o início ≤ fim, acima).
+    if (datasMudaram && modo === "estrutura") {
       const arvDatas = await carregarArvoreDatas(codemp, codpro);
       const plano = planejarAlteracao(arvDatas, chaveItem(seqite), {
         paiDestino: arvDatas.nos.get(chaveItem(seqite))?.pai ?? null,
@@ -2932,6 +2939,21 @@ alocacaoRouter.post("/itens/:codemp/:codpro/:seqite/alocacoes", async (req: Auth
       return;
     }
 
+    // Item da área do Plano de Evolução exige a data prevista de fim do item. No modo "item" ela pode vir junto (dataPrevistaFimItem);
+    // no modo estrutura é editada no Cronograma (onde a hierarquia de datas é validada).
+    const dataItemOk = await garantirDataPrevistaFimItem({
+      codemp,
+      codpro,
+      seqite,
+      depexe: item.depexe,
+      dataInline: estruturaAtividadeId == null ? req.body?.dataPrevistaFimItem : undefined,
+      codusu: contexto.consultor?.codusu ?? null,
+    });
+    if (!dataItemOk.ok) {
+      res.status(400).json({ error: dataItemOk.erro, codigo: "DATA_PREVISTA_ITEM" });
+      return;
+    }
+
     // O consultor precisa ser de um dos departamentos alocáveis no item — o do item ou um
     // que eu gerencie (ver departamentosAlocaveisNoItem). Antes exigia o time do item, e
     // era isso que impedia o dono da proposta de pôr o próprio pessoal num item de outro
@@ -3126,6 +3148,12 @@ alocacaoRouter.post("/itens/:codemp/:codpro/:seqite/alocar-lote", async (req: Au
 
     if (!podeMexerNoItem(role, contexto, "criar", item.depexe, proposta.depexe)) {
       res.status(403).json({ error: "Sem permissão para alocar neste departamento" });
+      return;
+    }
+
+    const dataItemLote = await garantirDataPrevistaFimItem({ codemp, codpro, seqite, depexe: item.depexe, codusu: contexto.consultor?.codusu ?? null });
+    if (!dataItemLote.ok) {
+      res.status(400).json({ error: dataItemLote.erro, codigo: "DATA_PREVISTA_ITEM" });
       return;
     }
 

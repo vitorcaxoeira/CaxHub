@@ -1,6 +1,7 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
 import { Skeleton } from "../../components/ui/Skeleton";
+import { AnexosEvidencia } from "../../components/planoEvolucao/AnexosEvidencia";
 import { Cartao, Chip, Indicador, Vazio } from "../../components/eficiencia/comum";
 import { hn } from "../../lib/eficiencia";
 import { MeuPlanoResposta, ProjecaoDto, ROTULO_REQUISITO, ResultadoCicloDto, brl2, dataBr, pctBp, pctNum, rotuloSituacaoCiclo, tomDaMeta, tomDaSituacaoCiclo } from "../../lib/planoEvolucao";
@@ -76,11 +77,6 @@ export function MeuPlano() {
       {dados && (
         <div className="space-y-5">
           {dados.aviso && <p className="rounded-md border border-border bg-surface px-4 py-3 text-sm text-muted">{dados.aviso}</p>}
-          {dados.ensaio && (
-            <p className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2.5 text-[13px] text-foreground" role="status">
-              <b>Simulação.</b> Este ciclo é anterior ao início do plano (01/01/2027): os números são calculados com as suas horas reais, só para você conhecer como o plano funciona. Nada aqui vale como resultado.
-            </p>
-          )}
 
           {dados.ciclo && (
             <>
@@ -138,6 +134,10 @@ export function MeuPlano() {
                 <Vazio>A projeção do valor hora aparece quando o administrador lançar o seu Valor Hora Base.</Vazio>
               )}
 
+              <Cartao titulo="Minhas evidências" nota="certificado Senior e case técnico, até o corte de evidências (D+150)">
+                <AnexosEvidencia urlLista={`/api/plano-evolucao/meu/ciclos/${dados.ciclo.id}/anexos`} urlExcluir="/api/plano-evolucao/meu/anexos" categorias={["certificado", "case"]} quem="consultor" />
+              </Cartao>
+
               {c && c.pendentes.length > 0 && !dados.historico.some((h) => h.cicloRotulo === dados.ciclo?.rotulo) && (
                 <Cartao titulo="O que depende da apuração" nota="lançado pelo gestor, com evidência">
                   <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
@@ -163,7 +163,6 @@ export function MeuPlano() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="font-medium text-foreground">{h.cicloRotulo}</span>
                       <Chip tom={tomDaSituacaoCiclo(h.statusCiclo)}>{rotuloSituacaoCiclo(h.statusCiclo)}</Chip>
-                      {h.ensaio && <Chip tom="warn">simulação</Chip>}
                       <span className="text-[12px] text-muted">{h.statusRotulo}</span>
                     </div>
                     <p className="mt-1 text-[13px] text-muted">
