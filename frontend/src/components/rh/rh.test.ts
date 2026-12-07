@@ -52,7 +52,18 @@ describe("formatadores", () => {
 
   it("percentual, horas e variação com vírgula decimal", () => {
     expect(fmtPct(3.54, 2)).toBe("3,54%");
-    expect(fmtHoras(1234.5)).toBe("1.234,5 h");
+    expect(fmtHoras(1234.5)).toBe("1234:30");
+  });
+
+  it("horas em HH:MM: minuto exato, zero à esquerda, sinal na frente e sem estourar 59:60", () => {
+    expect(fmtHoras(0)).toBe("00:00");
+    expect(fmtHoras(0.5)).toBe("00:30");
+    expect(fmtHoras(7.5833)).toBe("07:35"); // 7h35 vindo do backend com 4 casas
+    expect(fmtHoras(125)).toBe("125:00");
+    expect(fmtHoras(-0.5)).toBe("-00:30"); // saldo devedor do banco: o sinal sobrevive à hora zero
+    expect(fmtHoras(-12.25)).toBe("-12:15");
+    expect(fmtHoras(59.999)).toBe("60:00");
+    expect(fmtHoras(-0.0001)).toBe("00:00");
     expect(fmtVariacao(8.8)).toBe("+8,8%");
     expect(fmtVariacao(-2.7)).toBe("-2,7%");
   });

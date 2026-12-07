@@ -89,6 +89,7 @@ export function PontoHoras() {
               ]}
               empilhado
               formato={fmtHoras}
+              formatoEsquerdo={fmtHoras}
               formatoDireito={(v) => fmtPct(v, 1)}
               aoClicar={(i) => abrir({ indicador: "mes", mes: d.evolucao[i].mes })}
             />

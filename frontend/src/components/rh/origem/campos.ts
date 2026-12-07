@@ -39,7 +39,7 @@ function comFormato<T>(formatar: (v: number | null) => string, resumo: (v: numbe
 }
 
 export const moeda = <T>(nome: Nome<T>, titulo: string, largura = 130, extra: Extra<T> = {}) => comFormato<T>(fmtMoedaCentavos, fmtMoedaCentavos)(nome, titulo, largura, extra);
-export const horas = <T>(nome: Nome<T>, titulo: string, largura = 100, extra: Extra<T> = {}) => comFormato<T>((v) => fmtDec(v, 2), fmtHoras)(nome, titulo, largura, extra);
+export const horas = <T>(nome: Nome<T>, titulo: string, largura = 100, extra: Extra<T> = {}) => comFormato<T>(fmtHoras, fmtHoras)(nome, titulo, largura, extra);
 export const dias = <T>(nome: Nome<T>, titulo: string, largura = 110, extra: Extra<T> = {}) => comFormato<T>((v) => fmtDec(v), (v) => fmtDec(v))(nome, titulo, largura, extra);
 export const percentual = <T>(nome: Nome<T>, titulo: string, largura = 110, extra: Extra<T> = {}) =>
   comFormato<T>((v) => fmtPct(v), (v) => fmtPct(v))(nome, titulo, largura, { resumos: ["media", "minimo", "maximo"], ...extra });

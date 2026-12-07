@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import {
-  consulta, dataBr, exigirGrupo, exigirMes, horas, noMes, nomeVisivel, numBr, PassoDaConta, PedidoDeDetalhe, pct, periodoBr, pessoasEm, respostaDeOrigem,
+  consulta, dataBr, exigirGrupo, exigirMes, horas, hhmm, noMes, nomeVisivel, numBr, PassoDaConta, PedidoDeDetalhe, pct, periodoBr, pessoasEm, respostaDeOrigem,
   rotuloMes, somaDe, suprimir,
 } from "./comum";
 import { joinCargo, joinCcu, rotuloCargo, rotuloCcu } from "./recortes";
@@ -236,16 +236,16 @@ export async function detalhePonto(f: FiltroRh, p: PedidoDeDetalhe, individual: 
       const pos = saldos.filter((s) => s.saldo > 0);
       const neg = saldos.filter((s) => s.saldo < 0);
       return devolver("Saldo do banco de horas", saldos.map(linhaDeSaldo), valor, [
-        { rotulo: "A favor do colaborador", conta: `${pos.length} pessoas = ${numBr(horas(somaDe(pos, (s) => s.saldo)))} h` },
-        { rotulo: "Devendo horas", conta: `${neg.length} pessoas = ${numBr(horas(somaDe(neg, (s) => s.saldo)))} h` },
-        { rotulo: "Saldo", conta: `soma dos saldos = ${numBr(valor)} h` },
+        { rotulo: "A favor do colaborador", conta: `${pos.length} pessoas = ${hhmm(horas(somaDe(pos, (s) => s.saldo)))}` },
+        { rotulo: "Devendo horas", conta: `${neg.length} pessoas = ${hhmm(horas(somaDe(neg, (s) => s.saldo)))}` },
+        { rotulo: "Saldo", conta: `soma dos saldos = ${hhmm(valor)}` },
       ]);
     }
     const g = exigirGrupo(p);
     const i = FAIXAS_DO_SALDO.indexOf(g);
     const daFaixa = i < 0 ? [] : saldos.filter((s) => s.saldo > 0 && idadeDoSaldo(s)[i] > 0).sort((a, b) => idadeDoSaldo(b)[i] - idadeDoSaldo(a)[i]);
     const valor = horas(somaDe(daFaixa, (s) => idadeDoSaldo(s)[i]));
-    return devolver(`Saldo positivo: ${g}`, daFaixa.map(linhaDeSaldo), valor, [{ rotulo: g, conta: `soma da parcela desta faixa no saldo de ${daFaixa.length} pessoas = ${numBr(valor)} h` }]);
+    return devolver(`Saldo positivo: ${g}`, daFaixa.map(linhaDeSaldo), valor, [{ rotulo: g, conta: `soma da parcela desta faixa no saldo de ${daFaixa.length} pessoas = ${hhmm(valor)}` }]);
   }
 
   const todas = await lancamentosDeHora(f);
@@ -256,7 +256,7 @@ export async function detalhePonto(f: FiltroRh, p: PedidoDeDetalhe, individual: 
     respostaDeOrigem<LancamentoDeHora>({ tipoLinha: "lancamentos", formato, titulo, subtitulo, valor, conta, nota: NOTA, linhas }, individual, "centroCusto", ["horas"]);
   const emHoras = (titulo: string, linhas: LancamentoDeHora[], subtitulo = periodo, extra: PassoDaConta[] = []) => {
     const valor = horas(minutos(linhas));
-    return devolver(titulo, subtitulo, linhas, valor, "horas", [{ rotulo: titulo, conta: `soma de ${linhas.length} lançamentos (${pessoasEm(linhas)} pessoas) = ${numBr(valor)} h` }, ...extra]);
+    return devolver(titulo, subtitulo, linhas, valor, "horas", [{ rotulo: titulo, conta: `soma de ${linhas.length} lançamentos (${pessoasEm(linhas)} pessoas) = ${hhmm(valor)}` }, ...extra]);
   };
 
   switch (p.indicador) {
@@ -274,7 +274,7 @@ export async function detalhePonto(f: FiltroRh, p: PedidoDeDetalhe, individual: 
       const mes = exigirMes(p);
       const doMes = todas.filter((l) => l.data.startsWith(mes));
       return emHoras(`Horas extras de ${rotuloMes(mes)}`, doMes.filter((l) => EXTRAS.includes(l.codsit)), "mês da data de apuração do ponto", [
-        { rotulo: "Débito no banco no mês", conta: `${numBr(horas(minutos(doMes.filter((l) => BH_DEBITO.includes(l.codsit)))))} h (não entra nas extras)` },
+        { rotulo: "Débito no banco no mês", conta: `${hhmm(horas(minutos(doMes.filter((l) => BH_DEBITO.includes(l.codsit)))))} (não entra nas extras)` },
       ]);
     }
     case "situacao": { const g = exigirGrupo(p); return emHoras(g, todas.filter((l) => l.situacao === g)); }
@@ -289,9 +289,9 @@ export async function detalhePonto(f: FiltroRh, p: PedidoDeDetalhe, individual: 
       const trab = await minutosTrabalhados(mes ? noMes(f, mes) : f);
       const valor = mes ? pct(minutos(linhas), trab, 1) : pct(horas(minutos(linhas)), horas(trab), 1);
       return devolver("Horas extras sobre trabalhadas", mes ? rotuloMes(mes) : periodo, linhas, valor, "pct", [
-        { rotulo: "Horas extras", conta: `${numBr(horas(minutos(linhas)))} h` },
-        { rotulo: "Horas trabalhadas", conta: `${numBr(horas(trab))} h` },
-        { rotulo: "Percentual", conta: `${numBr(horas(minutos(linhas)))} ÷ ${numBr(horas(trab))} = ${numBr(valor)}%` },
+        { rotulo: "Horas extras", conta: `${hhmm(horas(minutos(linhas)))}` },
+        { rotulo: "Horas trabalhadas", conta: `${hhmm(horas(trab))}` },
+        { rotulo: "Percentual", conta: `${hhmm(horas(minutos(linhas)))} ÷ ${hhmm(horas(trab))} = ${numBr(valor)}%` },
       ]);
     }
   }

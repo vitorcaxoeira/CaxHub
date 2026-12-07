@@ -3,7 +3,7 @@ import { cn } from "../../lib/cn";
 import { PaginaRh, Painel, Aviso, LinkOrigem } from "../../components/rh/blocos";
 import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
 import { TIPOS_DRE } from "../../components/rh/origem/dre";
-import { fmtDec, fmtInt, fmtMoeda, fmtPct } from "../../components/rh/formato";
+import { fmtHoras, fmtInt, fmtMoeda, fmtPct } from "../../components/rh/formato";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
 
 type Tipo = "moeda" | "horas" | "percentual" | "quantidade";
@@ -18,7 +18,7 @@ function formatar(tipo: Tipo, v: number | null): string {
   if (v == null) return "—";
   switch (tipo) {
     case "moeda": return fmtMoeda(v);
-    case "horas": return `${fmtDec(v)} h`;
+    case "horas": return fmtHoras(v);
     case "percentual": return fmtPct(v, 1);
     default: return fmtInt(v);
   }

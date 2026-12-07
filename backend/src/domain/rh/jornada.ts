@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import {
-  consulta, exigirGrupo, exigirMes, horas, nomeVisivel, numBr, PassoDaConta, PedidoDeDetalhe, pct, periodoBr, pessoasEm, respostaDeOrigem, rotuladorDeCentro,
+  consulta, exigirGrupo, exigirMes, horas, hhmm, nomeVisivel, numBr, PassoDaConta, PedidoDeDetalhe, pct, periodoBr, pessoasEm, respostaDeOrigem, rotuladorDeCentro,
   rotuloMes, somaDe, suprimir,
 } from "./comum";
 import { condicoesColaborador, FiltroRh } from "./filtros";
@@ -309,7 +309,7 @@ export async function detalheJornada(f: FiltroRh, p: PedidoDeDetalhe, individual
     case "horasTrabalhadas": {
       const linhas = todos.filter((l) => l.horas != null);
       const valor = horas(somaDe(linhas, (l) => l.horas! * 60));
-      return dias("Horas efetivamente trabalhadas", periodo, linhas, valor, "horas", [{ rotulo: "Horas", conta: `soma dos pares entrada-saída de ${linhas.length} dias = ${numBr(valor)} h` }]);
+      return dias("Horas efetivamente trabalhadas", periodo, linhas, valor, "horas", [{ rotulo: "Horas", conta: `soma dos pares entrada-saída de ${linhas.length} dias = ${hhmm(valor)}` }]);
     }
     case "impares": {
       const linhas = todos.filter((l) => l.qtdMarcacoes % 2 === 1);

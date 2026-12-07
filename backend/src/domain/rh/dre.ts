@@ -4,7 +4,7 @@ import { absenteismo, detalheIndicadorAbsenteismo } from "./absenteismo";
 import { detalhePonto, ponto } from "./ponto";
 import { detalheIndicadorTurnover, turnover } from "./turnover";
 import { detalheRescisoes, rescisoes } from "./rescisoes";
-import { exigirMes, horas, noMes, numBr, OrigemDoIndicador, PassoDaConta, PedidoDeDetalhe, pct, respostaDeOrigem, rotuloMes } from "./comum";
+import { exigirMes, horas, hhmm, noMes, OrigemDoIndicador, PassoDaConta, PedidoDeDetalhe, pct, respostaDeOrigem, rotuloMes } from "./comum";
 
 // DRE de RH: uma matriz mês a mês (colunas) por indicador (linhas), montada com as mesmas funções das
 // telas, para o número da DRE ser exatamente o da tela correspondente. Cada linha diz como o total é
@@ -44,7 +44,7 @@ export async function dre(f: FiltroRh, individual: boolean) {
   };
   const somar = (v: Record<string, number | null>) => {
     const nums = Object.values(v).filter((x): x is number => x != null);
-    return nums.length ? Math.round(nums.reduce((s, x) => s + x, 0) * 100) / 100 : null;
+    return nums.length ? Math.round(nums.reduce((s, x) => s + x, 0) * 10000) / 10000 : null;
   };
   const ultimo = (v: Record<string, number | null>) => {
     for (let i = chaves.length - 1; i >= 0; i--) if (v[chaves[i]] != null) return v[chaves[i]];
@@ -62,7 +62,7 @@ export async function dre(f: FiltroRh, individual: boolean) {
   const horasExtrasTotais = Object.fromEntries(chaves.map((m) => {
     const a = poMes("horasExtrasPagas")[m];
     const b = poMes("creditoNoBanco")[m];
-    return [m, a == null && b == null ? null : Math.round(((a ?? 0) + (b ?? 0)) * 10) / 10];
+    return [m, a == null && b == null ? null : Math.round(((a ?? 0) + (b ?? 0)) * 10000) / 10000];
   })) as Record<string, number | null>;
 
   const linha = (origem: OrigemDre, grupo: string, rotulo: string, tipo: TipoLinha, valores: Record<string, number | null>, totalDe: TotalDe, total?: number | null): LinhaDre => ({
@@ -114,18 +114,18 @@ type LinhaDeOrigem = { centroCusto: string; data?: string; minutos?: number; cod
 type Origem = OrigemDoIndicador<LinhaDeOrigem>;
 type Fonte = (f: FiltroRh, p: PedidoDeDetalhe, individual: boolean) => Promise<object>;
 
-/** O total de uma linha de horas na DRE é a soma dos meses já arredondados, não o arredondamento da soma: a conta mostra essa soma.
+/** O total de uma linha de horas na DRE é a soma dos meses (cada um exato ao minuto), e a conta mostra essa soma.
  * `parcelas` separa o que cada mês arredonda por conta própria (nas extras, pagas e crédito de banco). */
 function somaDosMeses(o: Origem, parcelas: ((l: LinhaDeOrigem) => boolean)[]): Origem {
   const meses = [...new Set(o.linhas.map((l) => l.data!.slice(0, 7)))].sort();
-  const umaCasa = (v: number) => Math.round(v * 10) / 10;
+  const aoMinuto = (v: number) => Math.round(v * 10000) / 10000;
   const porMes = meses.map((mes) => ({
     mes,
-    valor: umaCasa(parcelas.reduce((s, p) => s + horas(o.linhas.filter((l) => l.data!.startsWith(mes) && p(l)).reduce((x, l) => x + l.minutos!, 0)), 0)),
+    valor: aoMinuto(parcelas.reduce((s, p) => s + horas(o.linhas.filter((l) => l.data!.startsWith(mes) && p(l)).reduce((x, l) => x + l.minutos!, 0)), 0)),
   }));
-  const valor = Math.round(porMes.reduce((s, m) => s + m.valor, 0) * 100) / 100;
-  const conta: PassoDaConta[] = porMes.map((m) => ({ rotulo: rotuloMes(m.mes), conta: `${numBr(m.valor)} h` }));
-  conta.push({ rotulo: "Total", conta: `soma dos meses = ${numBr(valor)} h` });
+  const valor = aoMinuto(porMes.reduce((s, m) => s + m.valor, 0));
+  const conta: PassoDaConta[] = porMes.map((m) => ({ rotulo: rotuloMes(m.mes), conta: `${hhmm(m.valor)}` }));
+  conta.push({ rotulo: "Total", conta: `soma dos meses = ${hhmm(valor)}` });
   return { ...o, valor, conta };
 }
 

@@ -90,6 +90,7 @@ export function Absenteismo() {
                 { nome: "Índice", cor: "destructive", tipo: "linha", eixoDireito: true },
               ]}
               formato={(v) => fmtHoras(v)}
+              formatoEsquerdo={fmtHoras}
               formatoDireito={(v) => fmtPct(v, 1)}
               aoClicar={(i) => abrir({ indicador: "mes", mes: d.evolucao[i].mes })}
             />

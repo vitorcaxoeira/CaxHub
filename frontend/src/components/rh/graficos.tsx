@@ -260,6 +260,7 @@ export function Colunas({
   empilhado = false,
   formato = fmtInt,
   formatoDireito = (v) => fmtPct(v),
+  formatoEsquerdo = (v) => fmtCompacto(v),
   vazio = "Sem dados no período.",
   mostrarValores = true,
   aoClicar,
@@ -269,6 +270,8 @@ export function Colunas({
   empilhado?: boolean;
   formato?: (v: number) => string;
   formatoDireito?: (v: number) => string;
+  /** Rótulos do eixo esquerdo (padrão: compacto, "1,2 mil"); nos gráficos de horas, fmtHoras. */
+  formatoEsquerdo?: (v: number) => string;
   vazio?: string;
   mostrarValores?: boolean;
   /** Mês (ponto) que abre os dados de origem: devolva a ação do ponto ou undefined se ele não abre nada. */
@@ -313,7 +316,7 @@ export function Colunas({
           <g key={t}>
             <line x1={M.l} x2={L - M.r} y1={M.t + alt - t * alt} y2={M.t + alt - t * alt} stroke="var(--border)" strokeDasharray={t === 0 ? undefined : "3 4"} />
             <text x={M.l - 6} y={M.t + alt - t * alt + 3.5} textAnchor="end" fontSize="10.5" fill="var(--muted)">
-              {fmtCompacto(maxEsq * t)}
+              {formatoEsquerdo(maxEsq * t)}
             </text>
             {linhasNoDireito && (
               <text x={L - M.r + 6} y={M.t + alt - t * alt + 3.5} textAnchor="start" fontSize="10.5" fill="var(--muted)">

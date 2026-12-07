@@ -59,6 +59,16 @@ describe("gráficos clicáveis", () => {
     expect(html).toContain("jan/26: ver os dados de origem");
   });
 
+  it("eixo esquerdo: compacto por padrão, e no formato pedido (horas em HH:MM)", () => {
+    const pontos = [{ rotulo: "jan/26", valores: [100] }];
+    const series = [{ nome: "Horas", cor: "primary" as const }];
+    const padrao = renderToStaticMarkup(<Colunas pontos={pontos} series={series} />);
+    expect(padrao).toContain(">25<");
+    const horas = renderToStaticMarkup(<Colunas pontos={pontos} series={series} formatoEsquerdo={(v) => `${v}h`} />);
+    expect(horas).toContain(">25h<");
+    for (const r of ["0h", "25h", "50h", "75h", "100h"]) expect(horas).toContain(`>${r}<`);
+  });
+
   it("degrau da ponte", () => {
     const ponte = { inicio: { rotulo: "ago", valor: 100 }, passos: [{ rotulo: "Entradas (1)", valor: 10 }], fim: { rotulo: "set", valor: 110 }, formato: String };
     expect(renderToStaticMarkup(<Ponte {...ponte} />)).not.toContain('role="button"');

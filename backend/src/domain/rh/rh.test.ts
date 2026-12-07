@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Request } from "express";
 import { condicoesColaborador, lerFiltro, lerMes, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
 import { mediaMensal, mesFechadoAte, resumoDosMeses, turnoverDoMes } from "./turnover";
-import { agruparSemNomes, arred, media, mediana, noMes, pct, respostaDeOrigem, suprimir } from "./comum";
+import { agruparSemNomes, arred, hhmm, horas, media, mediana, noMes, pct, respostaDeOrigem, suprimir } from "./comum";
 import { INDICADORES_QUADRO } from "./quadro";
 import { iniciativaDaCausa } from "./dominios";
 import { diasDoGozoNoPeriodo } from "./ferias";
@@ -210,4 +210,17 @@ test("filtro: situação do colaborador vira lista de inteiros, sem padrão, e e
   assert.match(com.sql, /c\.sitafa IN/);
   assert.equal(com.values.length, sem.values.length + 2);
   assert.doesNotMatch(sem.sql, /sitafa/);
+});
+
+test("horas: o backend manda precisão de minuto e hhmm usa a mesma regra do frontend", () => {
+  assert.equal(horas(455), 7.5833); // 7h35: com 1 casa (6 min) viraria 7,6 = 07:36
+  assert.equal(horas(null), 0);
+  assert.equal(hhmm(horas(455)), "07:35");
+  assert.equal(hhmm(horas(7500)), "125:00");
+  assert.equal(hhmm(horas(-30)), "-00:30");
+  assert.equal(hhmm(0), "00:00");
+  assert.equal(hhmm(null), "—");
+  assert.equal(hhmm(59.999), "60:00");
+  // Toda soma de minutos inteiros volta ao mesmo minuto depois de ir e vir por horas decimais.
+  for (const m of [1, 59, 61, 359, 1439, 98765]) assert.equal(Math.round(horas(m) * 60), m);
 });

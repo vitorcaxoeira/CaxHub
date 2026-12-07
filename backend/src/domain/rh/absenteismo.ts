@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import {
-  consulta, exigirGrupo, exigirMes, FormatoDoValor, horas, nomeVisivel, numBr, PassoDaConta, PedidoDeDetalhe, pct, periodoBr, pessoasEm, respostaDeOrigem,
+  consulta, exigirGrupo, exigirMes, FormatoDoValor, horas, hhmm, nomeVisivel, numBr, PassoDaConta, PedidoDeDetalhe, pct, periodoBr, pessoasEm, respostaDeOrigem,
   rotuloMes, somaDe, suprimir,
 } from "./comum";
 import { joinCargo, joinCcu, rotuloCargo, rotuloCcu } from "./recortes";
@@ -216,16 +216,16 @@ export async function detalheIndicadorAbsenteismo(f: FiltroRh, p: PedidoDeDetalh
 
   const emHoras = (titulo: string, linhas: DiaDePonto[]) => {
     const valor = horas(minutos(linhas));
-    return devolver(titulo, periodo, linhas, valor, "horas", [{ rotulo: titulo, conta: `soma de ${linhas.length} lançamentos (${pessoasEm(linhas)} pessoas) = ${numBr(valor)} h` }]);
+    return devolver(titulo, periodo, linhas, valor, "horas", [{ rotulo: titulo, conta: `soma de ${linhas.length} lançamentos (${pessoasEm(linhas)} pessoas) = ${hhmm(valor)}` }]);
   };
   const doIndiceDe = (titulo: string, linhas: DiaDePonto[], casas: 1 | 2, subtitulo = periodo) => {
     const aus = minutos(linhas.filter((l) => AUSENTE.includes(l.conabs)));
     const trab = minutos(linhas.filter((l) => l.conabs === 2));
     const valor = pct(aus, trab + aus, casas);
     return devolver(titulo, subtitulo, linhas, valor, casas === 2 ? "pct2" : "pct", [
-      { rotulo: "Horas de ausência", conta: `${numBr(horas(aus))} h` },
-      { rotulo: "Horas trabalhadas", conta: `${numBr(horas(trab))} h` },
-      { rotulo: "Índice", conta: `${numBr(horas(aus))} ÷ (${numBr(horas(trab))} + ${numBr(horas(aus))}) = ${numBr(valor)}%` },
+      { rotulo: "Horas de ausência", conta: `${hhmm(horas(aus))}` },
+      { rotulo: "Horas trabalhadas", conta: `${hhmm(horas(trab))}` },
+      { rotulo: "Índice", conta: `${hhmm(horas(aus))} ÷ (${hhmm(horas(trab))} + ${hhmm(horas(aus))}) = ${numBr(valor)}%` },
     ]);
   };
 
