@@ -9,7 +9,7 @@ import { buscarOpcoes, type OpcoesRh } from "./opcoesRh";
 // elas), salvo no servidor na tela "rh". Aplicado uma vez por sessão da página, antes da 1ª consulta de qualquer tela de RH (useRh).
 
 export const TELA_RH = "rh";
-export const CAMPOS_RH = ["periodo", "empresa", "filial", "tipcol", "ccu", "local", "cargo"];
+export const CAMPOS_RH = ["periodo", "empresa", "filial", "tipcol", "situacao", "ccu", "local", "cargo"];
 
 /**
  * Os campos do filtro do RH para o padrão. Filial e centro de custo dependem da empresa: valem as opções da empresa que vai ficar
@@ -32,6 +32,7 @@ export function camposRh(f: FiltroRhEstado, opcoes: OpcoesRh | null, empresaEfet
     empresa: { rotulo: "Empresa", atual: f.empresa, aplicar: (v: number | null) => atualizarFiltro({ empresa: v }), validar: regras.valorUnico("number", opcoes?.empresas.map((o) => o.valor), { nuloOk: true }) },
     filial: { rotulo: "Filial", atual: f.filial, aplicar: (v: number | null) => atualizarFiltro({ filial: v }), validar: regras.valorUnico("number", daEmpresa(opcoes?.filiais)?.map((o) => o.valor), { nuloOk: true }) },
     tipcol: { rotulo: "Tipo de colaborador", atual: f.tipcol, aplicar: (v: number[]) => atualizarFiltro({ tipcol: [...v].sort() }), validar: regras.lista("number", opcoes?.tiposDeColaborador.map((o) => o.valor)) },
+    situacao: { rotulo: "Situação do colaborador", atual: f.situacao, aplicar: (v: number[]) => atualizarFiltro({ situacao: [...v].sort() }), validar: regras.lista("number", opcoes?.situacoes.map((o) => o.valor)) },
     ccu: { rotulo: "Centro de custo", atual: f.ccu, aplicar: (v: string | null) => atualizarFiltro({ ccu: v }), validar: regras.valorUnico("string", daEmpresa(opcoes?.centrosDeCusto)?.map((o) => o.valor), { nuloOk: true }) },
     local: { rotulo: "Local de trabalho", atual: f.local, aplicar: (v: number | null) => atualizarFiltro({ local: v }), validar: regras.valorUnico("number", opcoes?.locais.map((o) => o.valor), { nuloOk: true }) },
     cargo: { rotulo: "Cargo", atual: f.cargo, aplicar: (v: string | null) => atualizarFiltro({ cargo: v }), validar: regras.valorUnico("string", opcoes?.cargos.map((o) => o.valor), { nuloOk: true }) },

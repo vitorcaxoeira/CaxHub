@@ -15,6 +15,8 @@ export interface FiltroRhEstado {
   empresa: number | null;
   filial: number | null;
   tipcol: number[];
+  /** Situação ATUAL do colaborador no cadastro (R034FUN.SitAfa). Vazio = todas. */
+  situacao: number[];
   ccu: string | null;
   local: number | null;
   cargo: string | null;
@@ -51,7 +53,7 @@ export function periodoDoPreset(preset: PresetPeriodo, hoje = new Date()): { de:
 }
 
 function padrao(): FiltroRhEstado {
-  return { preset: "12m", ...periodoDoPreset("12m"), empresa: null, filial: null, tipcol: [], ccu: null, local: null, cargo: null };
+  return { preset: "12m", ...periodoDoPreset("12m"), empresa: null, filial: null, tipcol: [], situacao: [], ccu: null, local: null, cargo: null };
 }
 
 function carregar(): FiltroRhEstado {
@@ -81,7 +83,7 @@ export function aplicarPreset(preset: PresetPeriodo) {
 }
 
 export function limparRecorte() {
-  atualizarFiltro({ empresa: null, filial: null, tipcol: [], ccu: null, local: null, cargo: null });
+  atualizarFiltro({ empresa: null, filial: null, tipcol: [], situacao: [], ccu: null, local: null, cargo: null });
 }
 
 export function useFiltroRh(): FiltroRhEstado {
@@ -96,7 +98,7 @@ export function useFiltroRh(): FiltroRhEstado {
 
 /** Quantos recortes de cadastro (fora o período) estão ativos. */
 export function recortesAtivos(f: FiltroRhEstado): number {
-  return [f.empresa, f.filial, f.ccu, f.local, f.cargo].filter((v) => v != null).length + (f.tipcol.length ? 1 : 0);
+  return [f.empresa, f.filial, f.ccu, f.local, f.cargo].filter((v) => v != null).length + (f.tipcol.length ? 1 : 0) + (f.situacao.length ? 1 : 0);
 }
 
 /** Parâmetros da query string da API de RH. */
@@ -105,6 +107,7 @@ export function paramsDoFiltro(f: FiltroRhEstado): Record<string, string> {
   if (f.empresa != null) p.empresa = String(f.empresa);
   if (f.filial != null) p.filial = String(f.filial);
   if (f.tipcol.length) p.tipcol = f.tipcol.join(",");
+  if (f.situacao.length) p.situacao = f.situacao.join(",");
   if (f.ccu) p.ccu = f.ccu;
   if (f.local != null) p.local = String(f.local);
   if (f.cargo) p.cargo = f.cargo;

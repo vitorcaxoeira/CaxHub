@@ -15,6 +15,7 @@ export interface OpcoesRh {
   locais: Opcao<number>[];
   cargos: Opcao<string>[];
   tiposDeColaborador: Opcao<number>[];
+  situacoes: Opcao<number>[];
   dados: {
     primeiraAdmissao: string | null;
     ultimaApuracaoDePonto: string | null;

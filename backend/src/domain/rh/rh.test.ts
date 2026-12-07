@@ -200,3 +200,14 @@ test("férias no período: conta só os dias do gozo que caem dentro de De e At�
   assert.equal(diasDoGozoNoPeriodo("2026-07-31", "2026-08-09", "2026-07-01", "2026-07-31"), 1);
   assert.equal(diasDoGozoNoPeriodo("2026-06-21", "2026-07-01", "2026-07-01", "2026-07-31"), 1);
 });
+
+test("filtro: situação do colaborador vira lista de inteiros, sem padrão, e entra no SQL parametrizada", () => {
+  assert.equal(lerFiltro(req({})).situacao, undefined);
+  assert.equal(lerFiltro(req({ situacao: "  " })).situacao, undefined);
+  assert.deepEqual(lerFiltro(req({ situacao: "1,7,x,1.5,-2,99999" })).situacao, [1, 7]);
+  const sem = condicoesColaborador(lerFiltro(req({})));
+  const com = condicoesColaborador(lerFiltro(req({ situacao: "1,7" })));
+  assert.match(com.sql, /c\.sitafa IN/);
+  assert.equal(com.values.length, sem.values.length + 2);
+  assert.doesNotMatch(sem.sql, /sitafa/);
+});

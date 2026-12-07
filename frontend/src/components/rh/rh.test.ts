@@ -21,7 +21,7 @@ describe("períodos pré-definidos", () => {
 });
 
 describe("filtro enviado à API", () => {
-  const base: FiltroRhEstado = { preset: "12m", de: "2025-11-01", ate: "2026-10-09", empresa: null, filial: null, tipcol: [], ccu: null, local: null, cargo: null };
+  const base: FiltroRhEstado = { preset: "12m", de: "2025-11-01", ate: "2026-10-09", empresa: null, filial: null, tipcol: [], situacao: [], ccu: null, local: null, cargo: null };
 
   it("só manda o que foi escolhido", () => {
     expect(paramsDoFiltro(base)).toEqual({ de: "2025-11-01", ate: "2026-10-09" });
@@ -33,6 +33,12 @@ describe("filtro enviado à API", () => {
   it("conta os recortes de cadastro ativos (o período não conta)", () => {
     expect(recortesAtivos(base)).toBe(0);
     expect(recortesAtivos({ ...base, empresa: 1, tipcol: [1], local: 3 })).toBe(3);
+    expect(recortesAtivos({ ...base, situacao: [1, 7] })).toBe(1);
+  });
+
+  it("a situação do colaborador vai como lista separada por vírgula, e vazia não vai", () => {
+    expect(paramsDoFiltro({ ...base, situacao: [1, 7] })).toEqual({ de: "2025-11-01", ate: "2026-10-09", situacao: "1,7" });
+    expect(paramsDoFiltro(base).situacao).toBeUndefined();
   });
 });
 

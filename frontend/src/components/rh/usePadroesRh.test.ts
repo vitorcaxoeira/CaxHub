@@ -3,7 +3,7 @@ import { camposRh } from "./usePadroesRh";
 import type { FiltroRhEstado } from "./filtroStore";
 import type { OpcoesRh } from "./opcoesRh";
 
-const F: FiltroRhEstado = { preset: "12m", de: "2025-11-01", ate: "2026-10-31", empresa: null, filial: null, tipcol: [], ccu: null, local: null, cargo: null };
+const F: FiltroRhEstado = { preset: "12m", de: "2025-11-01", ate: "2026-10-31", empresa: null, filial: null, tipcol: [], situacao: [], ccu: null, local: null, cargo: null };
 
 const OPCOES: OpcoesRh = {
   empresas: [
@@ -23,6 +23,10 @@ const OPCOES: OpcoesRh = {
   tiposDeColaborador: [
     { valor: 1, rotulo: "Empregado" },
     { valor: 3, rotulo: "Terceiro" },
+  ],
+  situacoes: [
+    { valor: 1, rotulo: "Trabalhando" },
+    { valor: 7, rotulo: "Demitido" },
   ],
   dados: { primeiraAdmissao: null, ultimaApuracaoDePonto: null, ultimaCompetenciaDeFolha: null, ultimaSincronizacao: null },
 };
@@ -57,6 +61,9 @@ describe("camposRh", () => {
     const c = camposRh(F, OPCOES, null);
     expect(c.tipcol.validar([1, 3])).toEqual({ ok: true, valor: [1, 3] });
     expect(c.tipcol.validar([5])).toEqual({ ok: false });
+    expect(c.situacao.validar([1, 7])).toEqual({ ok: true, valor: [1, 7] });
+    expect(c.situacao.validar([1, 99])).toEqual({ ok: false });
+    expect(camposRh({ ...F, situacao: [7, 1] }, OPCOES, null).situacao.atual).toEqual([7, 1]);
     expect(c.local.validar(3)).toEqual({ ok: true, valor: 3 });
     expect(c.cargo.validar("9:XX")).toEqual({ ok: false });
     expect(camposRh(F, null, null).cargo.validar("9:XX")).toEqual({ ok: true, valor: "9:XX" });

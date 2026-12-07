@@ -231,7 +231,7 @@ rhRouter.put("/configuracao/categorias-esocial", async (req: AuthenticatedReques
 rhRouter.get("/filtros", async (_req, res) => {
   try {
     const contado = categoriaNaoIgnoradaSql("c");
-    const [empresas, filiais, centros, locais, cargos, limites, sync] = await Promise.all([
+    const [empresas, filiais, centros, locais, cargos, situacoes, limites, sync] = await Promise.all([
       prisma.$queryRaw<{ valor: number; rotulo: string }[]>(Prisma.sql`
         SELECT e.numemp AS valor, COALESCE(NULLIF(btrim(e.apeemp), ''), btrim(e.nomemp)) AS rotulo FROM hcm_empresas e ORDER BY 2`),
       prisma.$queryRaw<{ valor: number; empresa: number; rotulo: string }[]>(Prisma.sql`
@@ -245,6 +245,10 @@ rhRouter.get("/filtros", async (_req, res) => {
       prisma.$queryRaw<{ valor: string; rotulo: string }[]>(Prisma.sql`
         SELECT (ca.estcar::text || ':' || ca.codcar) AS valor, COALESCE(NULLIF(btrim(ca.titred), ''), ca.codcar) AS rotulo
         FROM hcm_cargos ca WHERE EXISTS (SELECT 1 FROM hcm_colaboradores c WHERE c.removido_em_senior IS NULL AND ${contado} AND c.estcar = ca.estcar AND c.codcar = ca.codcar) ORDER BY 2`),
+      prisma.$queryRaw<{ valor: number; rotulo: string }[]>(Prisma.sql`
+        SELECT DISTINCT c.sitafa AS valor, COALESCE(NULLIF(btrim(s.dessit), ''), c.sitafa::text) AS rotulo
+        FROM hcm_colaboradores c LEFT JOIN hcm_situacoes s ON s.codsit = c.sitafa
+        WHERE c.removido_em_senior IS NULL AND ${contado} AND c.sitafa IS NOT NULL ORDER BY 1`),
       prisma.$queryRaw<{ primeira_admissao: Date | null; ultima_apuracao: Date | null; ultima_competencia: Date | null }[]>(Prisma.sql`
         SELECT (SELECT min(c.datadm) FROM hcm_colaboradores c WHERE c.removido_em_senior IS NULL AND ${contado}) AS primeira_admissao,
                (SELECT max(ap.datapu) FROM hcm_apuracao_ponto ap WHERE ap.removido_em_senior IS NULL) AS ultima_apuracao,
@@ -258,6 +262,7 @@ rhRouter.get("/filtros", async (_req, res) => {
       centrosDeCusto: centros,
       locais,
       cargos,
+      situacoes,
       tiposDeColaborador: Object.entries(TIPO_COLABORADOR).map(([valor, rotulo]) => ({ valor: Number(valor), rotulo })),
       dados: {
         primeiraAdmissao: limites[0]?.primeira_admissao ?? null,
