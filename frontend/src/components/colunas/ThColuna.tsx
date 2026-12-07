@@ -1,6 +1,7 @@
 import axios from "axios";
 import { type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
+import { horasParaHhmm } from "../../lib/horas";
 import { TH, TH_DIR } from "./estilosTabela";
 import { CabecalhoColuna } from "./CabecalhoColuna";
 import type { FiltroColuna, OperadorColuna, RespostaValores } from "./FiltroColunaServidor";
@@ -15,6 +16,8 @@ export interface ColunaApi {
   nome: string;
   tipo: "texto" | "inteiro" | "decimal" | "data" | "booleano" | "json";
   operadores: OperadorColuna[];
+  /** Decimal de HORAS exibido em HH:MM (filtro e lista de valores em HH:MM). */
+  horas?: boolean;
   agregada?: boolean;
   semAbaValores?: boolean;
   dominio?: { valor: string; rotulo: string }[];
@@ -33,8 +36,9 @@ export interface EstadoColunas {
 }
 
 /** Valor de uma coluna como aparece na lista do funil. */
-export function formatarValorColuna(valor: unknown, tipo: ColunaApi["tipo"]): string {
+export function formatarValorColuna(valor: unknown, tipo: ColunaApi["tipo"], horas = false): string {
   if (valor === null || valor === undefined) return "—";
+  if (horas && typeof valor === "number") return horasParaHhmm(valor);
   if (tipo === "data" && typeof valor === "string") return new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
   if (tipo === "decimal" && typeof valor === "number") return valor.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
   if (tipo === "booleano") return valor ? "sim" : "não";
@@ -219,11 +223,11 @@ export function ThColuna({ nome, titulo, direita, colunas, estado, carregarValor
         filtro={
           c && carregarValores && c.operadores.length > 0
             ? {
-                coluna: { nome, rotulo: rotulo ?? (typeof titulo === "string" ? titulo : undefined), tipo: c.tipo, operadores: c.operadores, dominio: c.dominio, semAbaValores: c.semAbaValores },
+                coluna: { nome, rotulo: rotulo ?? (typeof titulo === "string" ? titulo : undefined), tipo: c.tipo, horas: c.horas, operadores: c.operadores, dominio: c.dominio, semAbaValores: c.semAbaValores },
                 atual: estado.filtros.find((f) => f.coluna === nome) ?? null,
                 onAplicar: (f) => estado.aplicarFiltro(nome, f),
                 carregarValores,
-                formatarValor: formatarValor ?? ((v) => formatarValorColuna(v, c.tipo)),
+                formatarValor: formatarValor ?? ((v) => formatarValorColuna(v, c.tipo, c.horas)),
               }
             : null
         }

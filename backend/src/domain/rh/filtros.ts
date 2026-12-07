@@ -7,6 +7,7 @@ import { categoriaNaoIgnoradaSql } from "../hcmCategoriasIgnoradas";
 //   empresa      numemp
 //   filial       codfil
 //   tipcol       lista (1 Empregado, 2 Terceiro, 3 Parceiro), separada por vírgula
+//   situacao     lista de situações do cadastro (R034FUN.SitAfa: 1 Trabalhando, 7 Demitido...), separada por vírgula; sem ela não filtra
 //   ccu          centro de custo (codccu)
 //   local        numloc
 //   cargo        "estcar:codcar"
@@ -22,6 +23,8 @@ export interface FiltroRh {
   tipcol?: number[];
   /** true quando `tipcol` veio do padrão da tela (ex.: só empregados), não de uma escolha do usuário. */
   tipcolImplicito?: boolean;
+  /** Situação ATUAL do colaborador no cadastro (hcm_colaboradores.sitafa). Sem a lista, todas as situações entram. */
+  situacao?: number[];
   ccu?: string;
   local?: number;
   cargo?: { estcar: number; codcar: string };
@@ -73,6 +76,10 @@ export function lerFiltro(req: Request, tipcolPadrao?: number[]): FiltroRh {
     const lista = q.tipcol.split(",").map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 9);
     if (lista.length) f.tipcol = lista;
   }
+  if (typeof q.situacao === "string" && q.situacao.trim()) {
+    const lista = q.situacao.split(",").map((x) => Number(x)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 999);
+    if (lista.length) f.situacao = lista;
+  }
   if (!f.tipcol && tipcolPadrao) {
     f.tipcol = tipcolPadrao;
     f.tipcolImplicito = true;
@@ -118,6 +125,7 @@ export function condicoesColaborador(f: FiltroRh, alias = "c"): Prisma.Sql {
   if (f.empresa !== undefined) partes.push(Prisma.sql`${a}.numemp = ${f.empresa}`);
   if (f.filial !== undefined) partes.push(Prisma.sql`${a}.codfil = ${f.filial}`);
   if (f.tipcol) partes.push(Prisma.sql`${a}.tipcol IN (${Prisma.join(f.tipcol)})`);
+  if (f.situacao) partes.push(Prisma.sql`${a}.sitafa IN (${Prisma.join(f.situacao)})`);
   if (f.ccu !== undefined) partes.push(Prisma.sql`${a}.codccu = ${f.ccu}`);
   if (f.local !== undefined) partes.push(Prisma.sql`${a}.numloc = ${f.local}`);
   if (f.cargo) partes.push(Prisma.sql`${a}.estcar = ${f.cargo.estcar} AND ${a}.codcar = ${f.cargo.codcar}`);

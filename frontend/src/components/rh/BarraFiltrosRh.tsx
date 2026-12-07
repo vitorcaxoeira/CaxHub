@@ -27,6 +27,31 @@ function Campo({ rotulo, children, className }: { rotulo: string; children: Reac
   );
 }
 
+/** Botões de múltipla escolha em pílula (tipo de colaborador, situação). Nenhum marcado = não filtra. */
+function Pilulas({ opcoes, marcados, alternar }: { opcoes: { valor: number; rotulo: string }[]; marcados: number[]; alternar: (valor: number) => void }) {
+  return (
+    <>
+      {opcoes.map((t) => {
+        const on = marcados.includes(t.valor);
+        return (
+          <button
+            key={t.valor}
+            type="button"
+            onClick={() => alternar(t.valor)}
+            aria-pressed={on}
+            className={cn(
+              "h-8 rounded-full border px-3 text-[12px] font-medium transition",
+              on ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted hover:text-foreground"
+            )}
+          >
+            {t.rotulo}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
 export function BarraFiltrosRh({ escopoPadrao }: { escopoPadrao?: string }) {
   const f = useFiltroRh();
   const [opcoes, setOpcoes] = useState<OpcoesRh | null>(null);
@@ -51,6 +76,11 @@ export function BarraFiltrosRh({ escopoPadrao }: { escopoPadrao?: string }) {
   function alternarTipo(valor: number) {
     const tem = f.tipcol.includes(valor);
     atualizarFiltro({ tipcol: tem ? f.tipcol.filter((t) => t !== valor) : [...f.tipcol, valor].sort() });
+  }
+
+  function alternarSituacao(valor: number) {
+    const tem = f.situacao.includes(valor);
+    atualizarFiltro({ situacao: tem ? f.situacao.filter((s) => s !== valor) : [...f.situacao, valor].sort() });
   }
 
   return (
@@ -101,25 +131,17 @@ export function BarraFiltrosRh({ escopoPadrao }: { escopoPadrao?: string }) {
 
         <Campo rotulo="Tipo de colaborador">
           <MolduraFiltro acessorio={p.estrela("tipcol")} className="gap-1">
-            {(opcoes?.tiposDeColaborador ?? []).map((t) => {
-              const on = f.tipcol.includes(t.valor);
-              return (
-                <button
-                  key={t.valor}
-                  type="button"
-                  onClick={() => alternarTipo(t.valor)}
-                  aria-pressed={on}
-                  className={cn(
-                    "h-8 rounded-full border px-3 text-[12px] font-medium transition",
-                    on ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted hover:text-foreground"
-                  )}
-                >
-                  {t.rotulo}
-                </button>
-              );
-            })}
+            <Pilulas opcoes={opcoes?.tiposDeColaborador ?? []} marcados={f.tipcol} alternar={alternarTipo} />
           </MolduraFiltro>
         </Campo>
+
+        {(opcoes?.situacoes.length ?? 0) > 0 && (
+          <Campo rotulo="Situação do colaborador">
+            <MolduraFiltro acessorio={p.estrela("situacao")} className="gap-1">
+              <Pilulas opcoes={opcoes?.situacoes ?? []} marcados={f.situacao} alternar={alternarSituacao} />
+            </MolduraFiltro>
+          </Campo>
+        )}
 
         <div className="ml-auto flex items-center gap-2 pb-0.5">
           <button

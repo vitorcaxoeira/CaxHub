@@ -20,6 +20,11 @@ interface Programada extends Pessoa {
   dias: number;
   abono: number;
 }
+interface NoPeriodo extends Programada {
+  fim: string;
+  diasNoPeriodo: number;
+  tipo: string;
+}
 
 export const TIPOS_FERIAS = {
   periodos: tabela<Periodo>("rh.ferias.origem", [
@@ -38,5 +43,15 @@ export const TIPOS_FERIAS = {
     dias<Programada>("dias", "Dias de gozo", 120),
     dias<Programada>("abono", "Abono"),
     centroCusto<Programada>(),
+  ]),
+  noPeriodo: tabela<NoPeriodo>("rh.ferias.origem.noPeriodo", [
+    ...pessoa<NoPeriodo>(),
+    data<NoPeriodo>("inicio", "Início"),
+    data<NoPeriodo>("fim", "Fim"),
+    dias<NoPeriodo>("dias", "Dias de gozo", 120),
+    dias<NoPeriodo>("abono", "Abono"),
+    dias<NoPeriodo>("diasNoPeriodo", "Dias no período", 140),
+    texto<NoPeriodo>("tipo", "Tipo", 110),
+    centroCusto<NoPeriodo>(),
   ]),
 };

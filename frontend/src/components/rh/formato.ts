@@ -1,8 +1,10 @@
 // Formatadores das telas de RH. Regras que valem para todas:
 //   moeda      sempre com "R$"; compacta (mil, mi) só em eixo de gráfico e cartão apertado
-//   horas      decimais com "h" (1.234,5 h), nunca "2649:16:12"
+//   horas      HH:MM (07:35, 125:00, -00:30), vindas do backend como horas decimais com precisão de minuto; nunca "2649:16:12"
 //   percentual valor já em % (12,3) -> "12,3%"; null vira "—"
 //   null       "—": nunca zero no lugar de "sem dado"
+
+import { horasParaHhmm } from "../../lib/horas";
 
 const inteiro = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const decimal1 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -17,7 +19,9 @@ export const fmtDec = (v: number | null | undefined, casas = 1) => (v == null ? 
 export const fmtMoeda = (v: number | null | undefined) => (v == null ? VAZIO : reais.format(v));
 export const fmtMoedaCentavos = (v: number | null | undefined) => (v == null ? VAZIO : reaisCentavos.format(v));
 export const fmtPct = (v: number | null | undefined, casas = 1) => (v == null ? VAZIO : `${(casas === 2 ? decimal2 : decimal1).format(v)}%`);
-export const fmtHoras = (v: number | null | undefined) => (v == null ? VAZIO : `${decimal1.format(v)} h`);
+/** Horas decimais (7,5833) -> "07:35", com o sinal na frente (saldo devedor do banco: "-00:30"). A regra está em lib/horas.ts e é a mesma do `hhmm` do
+ * backend (domain/rh/comum.ts). */
+export const fmtHoras = (v: number | null | undefined) => (v == null ? VAZIO : horasParaHhmm(v));
 
 /** 1.234.567 -> "1,2 mi"; 45.300 -> "45 mil". Para rótulo de eixo e valor sobre barra. */
 export function fmtCompacto(v: number | null | undefined, prefixo = ""): string {

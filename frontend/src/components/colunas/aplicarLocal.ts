@@ -1,5 +1,6 @@
 import type { FiltroColuna, OperadorColuna, RespostaValores } from "./FiltroColunaServidor";
 import type { OrdemColuna } from "./estadoColunas";
+import { horasParaHhmm, lerHhmm } from "../../lib/horas";
 
 // Filtro e ordenação por coluna APLICADOS NO NAVEGADOR (24/10/2026), para as tabelas pequenas que já vêm inteiras na tela (Evolução, detalhe
 // da obra e da peça, Explorador). Mesmos operadores e mesma semântica do servidor (backend/src/sync/filtroColunaLocal.ts e
@@ -14,6 +15,8 @@ export interface ColunaLocal {
   obrigatoria?: boolean;
   /** Data pura em UTC (coluna @db.Date): o dia é o da própria data. Padrão: carimbo com hora, cujo dia é o de Brasília (UTC-3). */
   utc?: boolean;
+  /** Coluna numérica (decimal) que guarda HORAS e aparece em HH:MM: filtra, ordena e agrupa pelo MINUTO (o filtro é digitado em HH:MM). */
+  horas?: boolean;
 }
 
 /** Operadores que o funil oferece por tipo: a MESMA tabela de backend/src/sync/filtroColunaLocal.ts (operadoresDaColuna). */
@@ -50,11 +53,20 @@ function dia(v: Valor, utc: boolean): string | null {
   return new Date(utc ? instante : instante - BRT_MS).toISOString().slice(0, 10);
 }
 
+/** Valor de uma coluna de horas em MINUTOS inteiros: o da linha (horas decimais) ou o do filtro (texto "HH:MM" ou decimal). Assim 7,5833 h e 07:35 são o
+ * mesmo valor, qualquer que seja a precisão com que a linha chegou. */
+function minutosDe(v: Valor): number | null {
+  if (typeof v === "string") return lerHhmm(v);
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 60) : null;
+}
+
 function comparavel(coluna: ColunaLocal, v: Valor): string | number | null {
   if (vazio(v)) return null;
   switch (coluna.tipo) {
     case "inteiro":
     case "decimal": {
+      if (coluna.horas) return minutosDe(v);
       const n = Number(v);
       return Number.isFinite(n) ? n : null;
     }
@@ -148,18 +160,22 @@ export function valoresLocais<T>(
   ler: LeitorDeValor<T> = lerPadrao,
 ): RespostaValores {
   const base = aplicarFiltrosLocal(linhas, colunas, filtros.filter((f) => f.coluna !== coluna), ler);
+  const horasDaColuna = !!colunas.find((c) => c.nome === coluna)?.horas;
+  /** Texto pelo qual a busca da aba "Valores" procura: HH:MM nas colunas de horas. */
+  const textoDoValor = (v: Valor) => (horasDaColuna && minutosDe(v) !== null ? horasParaHhmm(minutosDe(v)! / 60) : String(v));
   const contagem = new Map<string, { valor: Valor; quantidade: number }>();
   for (const l of base) {
     const bruto = ler(l, coluna);
     const valor = vazio(bruto) ? null : bruto;
-    const chave = valor === null ? "\u0000vazio" : String(valor);
+    // Coluna de horas: um valor distinto por MINUTO (7,5833 e 7,58333333 são o mesmo 07:35).
+    const chave = valor === null ? "\u0000vazio" : horasDaColuna ? `${minutosDe(valor)}` : String(valor);
     const atual = contagem.get(chave);
     if (atual) atual.quantidade++;
     else contagem.set(chave, { valor, quantidade: 1 });
   }
   const t = termo.trim().toLowerCase();
   const todos = [...contagem.values()]
-    .filter((v) => !t || (v.valor !== null && String(v.valor).toLowerCase().includes(t)))
+    .filter((v) => !t || (v.valor !== null && textoDoValor(v.valor).toLowerCase().includes(t)))
     .sort((a, b) => b.quantidade - a.quantidade || String(a.valor ?? "").localeCompare(String(b.valor ?? ""), "pt-BR", { numeric: true }));
   return { valores: todos.slice(0, MAX_VALORES), temMais: todos.length > MAX_VALORES };
 }

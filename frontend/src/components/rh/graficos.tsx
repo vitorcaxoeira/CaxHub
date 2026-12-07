@@ -1,5 +1,6 @@
 import { ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
+import { diasEntre, montarEscalaGantt } from "../../lib/gantt";
 import { fmtCompacto, fmtInt, fmtPct } from "./formato";
 import { VazioRh } from "./blocos";
 
@@ -259,6 +260,7 @@ export function Colunas({
   empilhado = false,
   formato = fmtInt,
   formatoDireito = (v) => fmtPct(v),
+  formatoEsquerdo = (v) => fmtCompacto(v),
   vazio = "Sem dados no período.",
   mostrarValores = true,
   aoClicar,
@@ -268,6 +270,8 @@ export function Colunas({
   empilhado?: boolean;
   formato?: (v: number) => string;
   formatoDireito?: (v: number) => string;
+  /** Rótulos do eixo esquerdo (padrão: compacto, "1,2 mil"); nos gráficos de horas, fmtHoras. */
+  formatoEsquerdo?: (v: number) => string;
   vazio?: string;
   mostrarValores?: boolean;
   /** Mês (ponto) que abre os dados de origem: devolva a ação do ponto ou undefined se ele não abre nada. */
@@ -312,7 +316,7 @@ export function Colunas({
           <g key={t}>
             <line x1={M.l} x2={L - M.r} y1={M.t + alt - t * alt} y2={M.t + alt - t * alt} stroke="var(--border)" strokeDasharray={t === 0 ? undefined : "3 4"} />
             <text x={M.l - 6} y={M.t + alt - t * alt + 3.5} textAnchor="end" fontSize="10.5" fill="var(--muted)">
-              {fmtCompacto(maxEsq * t)}
+              {formatoEsquerdo(maxEsq * t)}
             </text>
             {linhasNoDireito && (
               <text x={L - M.r + 6} y={M.t + alt - t * alt + 3.5} textAnchor="start" fontSize="10.5" fill="var(--muted)">
@@ -594,6 +598,98 @@ export function Ponte({
         );
       })}
     </svg>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Linha do tempo: uma linha por pessoa e uma barra por gozo (férias), sobre os dias do período.
+// ---------------------------------------------------------------------------------------------
+
+export interface FaixaTempo {
+  /** AAAA-MM-DD, ambos inclusive. */
+  inicio: string;
+  fim: string;
+  /** Tooltip da barra. */
+  titulo: string;
+  cor?: CorSerie;
+}
+
+export interface ItemTempo {
+  /** Chave da linha quando o rótulo pode se repetir (dois colaboradores com o mesmo nome). */
+  id?: string;
+  rotulo: string;
+  detalhe?: string;
+  faixas: FaixaTempo[];
+}
+
+export function LinhaDoTempo({
+  de,
+  ate,
+  itens,
+  hoje,
+  linhasVisiveis = 10,
+  vazio = "Sem dados no período.",
+}: {
+  de: string;
+  ate: string;
+  itens: ItemTempo[];
+  /** AAAA-MM-DD: desenha a marca de hoje quando cai no período. */
+  hoje?: string;
+  /** Altura do card em linhas (padrão 10): todas as pessoas entram, e o que passar disso rola dentro dele. */
+  linhasVisiveis?: number;
+  vazio?: string;
+}) {
+  // +1: o cabeçalho do eixo é o primeiro filho da lista e fica parado enquanto as linhas rolam.
+  const { ref, rola, estilo } = useAlturaDeLinhas<HTMLUListElement>(linhasVisiveis + 1, itens.length + 1);
+  const escala = montarEscalaGantt(de, ate);
+  if (!itens.length || !escala) return <VazioRh>{vazio}</VazioRh>;
+  const dia = 100 / escala.totalDias;
+  const foraEsq = Math.max(0, escala.posicao(de));
+  const foraDir = Math.max(0, 100 - escala.posicao(ate) - dia);
+  const marcaHoje = hoje && hoje >= de && hoje <= ate ? escala.posicao(hoje) + dia / 2 : null;
+  const coluna = "grid grid-cols-[minmax(0,10rem)_1fr] items-center gap-3 sm:grid-cols-[minmax(0,13rem)_1fr]";
+
+  return (
+    <ul ref={ref} className={cn("space-y-1.5", rola && "relative -mx-1 overflow-y-auto px-1")} style={estilo} tabIndex={rola ? 0 : undefined}>
+      <li className={cn(coluna, "sticky top-0 z-[2] bg-surface pb-1")} aria-hidden="true">
+        <span />
+        <div className="relative h-4 text-[10px] text-muted">
+          {escala.marcas.map((m) => (
+            <span key={m.inicio} className="absolute top-0 truncate border-l border-border pl-1 leading-4" style={{ left: `${m.esquerda}%`, width: `${m.largura}%` }}>
+              {m.rotulo}
+            </span>
+          ))}
+        </div>
+      </li>
+      {itens.map((item) => (
+        <li key={item.id ?? item.rotulo} className={cn(coluna, "text-[12.5px]")}>
+          <div className="min-w-0" title={item.rotulo}>
+            <p className="truncate text-foreground">{item.rotulo}</p>
+            {item.detalhe && <p className="truncate text-[11px] text-muted">{item.detalhe}</p>}
+          </div>
+          <div className="relative h-5 overflow-hidden rounded bg-surface-2">
+            {foraEsq > 0 && <div className="absolute inset-y-0 left-0 bg-border/50" style={{ width: `${foraEsq}%` }} />}
+            {foraDir > 0 && <div className="absolute inset-y-0 right-0 bg-border/50" style={{ width: `${foraDir}%` }} />}
+            {marcaHoje != null && <div className="absolute inset-y-0 w-px bg-destructive/70" style={{ left: `${marcaHoje}%` }} title="Hoje" />}
+            {item.faixas.map((f, i) => {
+              const ini = f.inicio < de ? de : f.inicio;
+              const fim = f.fim > ate ? ate : f.fim;
+              if (diasEntre(ini, fim) < 0) return null;
+              const b = escala.barra(ini, fim);
+              return (
+                <div
+                  key={`${f.inicio}-${i}`}
+                  data-faixa=""
+                  title={f.titulo}
+                  className={cn("absolute inset-y-1 border-x border-surface", f.inicio >= de && "rounded-l-full", f.fim <= ate && "rounded-r-full")}
+                  style={{ left: `${b.esquerda}%`, width: `${b.largura}%`, background: COR[f.cor ?? "primary"] }}
+                />
+              );
+            })}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 

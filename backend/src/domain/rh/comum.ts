@@ -65,8 +65,19 @@ export function pct(parte: number, total: number, casas = 1): number | null {
   return Math.round((parte / total) * 100 * 10 ** casas) / 10 ** casas;
 }
 
+/** Minutos -> horas decimais com precisão de minuto (4 casas: 0,0001 h = 0,36 s). O HH:MM da tela é feito arredondando horas × 60; com 1 casa
+ * (6 minutos) um 7h35 chegaria como 7,6 e apareceria como 07:36. */
 export function horas(minutos: number | null): number {
-  return Math.round(((minutos ?? 0) / 60) * 10) / 10;
+  return Math.round(((minutos ?? 0) / 60) * 10000) / 10000;
+}
+
+/** Horas decimais (7,5833) -> "07:35". A mesma regra do fmtHoras do frontend (components/rh/formato.ts): minutos inteiros, no mínimo 2 dígitos de
+ * hora, sem separador de milhar, sinal na frente. Para os textos das contas dos modais. */
+export function hhmm(h: number | null | undefined): string {
+  if (h == null) return "—";
+  const total = Math.round(Math.abs(h) * 60);
+  const sinal = h < 0 && total > 0 ? "-" : "";
+  return `${sinal}${String(Math.trunc(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
 export const MESES_ABREV = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];

@@ -5,9 +5,10 @@ import { join } from "node:path";
 import type { Request } from "express";
 import { condicoesColaborador, lerFiltro, lerMes, lerPessoa, primeiroDiaDoMes, somarMeses } from "./filtros";
 import { mediaMensal, mesFechadoAte, resumoDosMeses, turnoverDoMes } from "./turnover";
-import { agruparSemNomes, arred, media, mediana, noMes, pct, respostaDeOrigem, suprimir } from "./comum";
+import { agruparSemNomes, arred, hhmm, horas, media, mediana, noMes, pct, respostaDeOrigem, suprimir } from "./comum";
 import { INDICADORES_QUADRO } from "./quadro";
 import { iniciativaDaCausa } from "./dominios";
+import { diasDoGozoNoPeriodo } from "./ferias";
 
 const req = (query: Record<string, unknown>) => ({ query }) as unknown as Request;
 
@@ -186,4 +187,40 @@ test("detalhe: o mês corta o período do filtro nas pontas", () => {
   assert.deepEqual(noMes(f, "2026-03"), { de: "2026-03-15", ate: "2026-03-31" });
   assert.deepEqual(noMes(f, "2026-04"), { de: "2026-04-01", ate: "2026-04-30" });
   assert.deepEqual(noMes(f, "2026-11"), { de: "2026-11-01", ate: "2026-11-20" });
+});
+
+test("férias no período: conta só os dias do gozo que caem dentro de De e Até", () => {
+  // Dentro, começa antes, termina depois, cobre o período todo, fora dos dois lados e encostando no limite.
+  assert.equal(diasDoGozoNoPeriodo("2026-07-10", "2026-07-19", "2026-07-01", "2026-07-31"), 10);
+  assert.equal(diasDoGozoNoPeriodo("2026-06-25", "2026-07-04", "2026-07-01", "2026-07-31"), 4);
+  assert.equal(diasDoGozoNoPeriodo("2026-07-28", "2026-08-06", "2026-07-01", "2026-07-31"), 4);
+  assert.equal(diasDoGozoNoPeriodo("2026-06-01", "2026-09-01", "2026-07-01", "2026-07-31"), 31);
+  assert.equal(diasDoGozoNoPeriodo("2026-05-01", "2026-05-30", "2026-07-01", "2026-07-31"), 0);
+  assert.equal(diasDoGozoNoPeriodo("2026-08-01", "2026-08-30", "2026-07-01", "2026-07-31"), 0);
+  assert.equal(diasDoGozoNoPeriodo("2026-07-31", "2026-08-09", "2026-07-01", "2026-07-31"), 1);
+  assert.equal(diasDoGozoNoPeriodo("2026-06-21", "2026-07-01", "2026-07-01", "2026-07-31"), 1);
+});
+
+test("filtro: situação do colaborador vira lista de inteiros, sem padrão, e entra no SQL parametrizada", () => {
+  assert.equal(lerFiltro(req({})).situacao, undefined);
+  assert.equal(lerFiltro(req({ situacao: "  " })).situacao, undefined);
+  assert.deepEqual(lerFiltro(req({ situacao: "1,7,x,1.5,-2,99999" })).situacao, [1, 7]);
+  const sem = condicoesColaborador(lerFiltro(req({})));
+  const com = condicoesColaborador(lerFiltro(req({ situacao: "1,7" })));
+  assert.match(com.sql, /c\.sitafa IN/);
+  assert.equal(com.values.length, sem.values.length + 2);
+  assert.doesNotMatch(sem.sql, /sitafa/);
+});
+
+test("horas: o backend manda precisão de minuto e hhmm usa a mesma regra do frontend", () => {
+  assert.equal(horas(455), 7.5833); // 7h35: com 1 casa (6 min) viraria 7,6 = 07:36
+  assert.equal(horas(null), 0);
+  assert.equal(hhmm(horas(455)), "07:35");
+  assert.equal(hhmm(horas(7500)), "125:00");
+  assert.equal(hhmm(horas(-30)), "-00:30");
+  assert.equal(hhmm(0), "00:00");
+  assert.equal(hhmm(null), "—");
+  assert.equal(hhmm(59.999), "60:00");
+  // Toda soma de minutos inteiros volta ao mesmo minuto depois de ir e vir por horas decimais.
+  for (const m of [1, 59, 61, 359, 1439, 98765]) assert.equal(Math.round(horas(m) * 60), m);
 });
