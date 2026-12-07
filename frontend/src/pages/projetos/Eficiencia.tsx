@@ -361,7 +361,7 @@ export function Eficiencia() {
   if (semAcesso) {
     return (
       <div>
-        <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Projetos · Eficiência</p>
+        <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Eficiência · Eficiência</p>
         <p className="rounded-md border border-border bg-surface p-6 text-sm text-muted">
           Esta área é só para quem gerencia algum departamento. Fale com um administrador se você acha que deveria ter acesso.
         </p>
@@ -381,7 +381,7 @@ export function Eficiencia() {
 
   return (
     <div>
-      <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Projetos · Eficiência</p>
+      <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Eficiência · Eficiência</p>
 
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div>

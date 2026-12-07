@@ -3,7 +3,7 @@
 > **Estado em 16/10/2026 — Fase 0 medida (`FASE0-medicoes.md`), Fase 1 commitada e Fase 2 entregue e SEM commit** na worktree `CaxHub-plano-evolucao` (branch `plano-evolucao`).
 > Fase 1 = motor puro (`backend/src/domain/planoEvolucao/`), tabelas `plano_*`, `routes/planoEvolucao.ts`, telas `PlanoEvolucao` (gestão) e `MeuPlano`.
 > Fase 2 = `domain/planoEvolucao/apuracao.ts`, `routes/planoEvolucaoApuracao.ts` (+ `planoEvolucaoComum.ts`), migration `20261016100000`, aba **Apuração**,
-> memória de cálculo em tela e PDF (`/projetos/eficiencia/plano-evolucao/memoria/:id`), devolutiva, contestação/desfecho, encerramento com efetivação e CSV.
+> memória de cálculo em tela e PDF (`/eficiencia/plano-evolucao/memoria/:id`), devolutiva, contestação/desfecho, encerramento com efetivação e CSV.
 > Testes: `verificar-plano-evolucao.ts` (173), `verificarPlanoEvolucaoApi.ts` (88) e `verificarPlanoApuracaoApi.ts` (84).
 > Regras fechadas na Fase 2: estados `rascunho → apurado → devolutiva → encerrado`; resultado congelado em snapshot; índice global fechado uma vez por ciclo (global sem base = não atingido);
 > sequência do reforçador derivada das apurações reais ENCERRADAS (ciclo anterior aberto bloqueia o seguinte); ensaio (ciclo anterior a 01/01/2027) nunca alimenta sequência nem efetiva;
@@ -188,7 +188,7 @@ A pasta `D:\Projeto com IA\CaxHub` está na branch `painel-eficiencia-fase2` com
 
 ### Telas (dentro de Gestão de Projetos › Eficiência)
 
-- **`/projetos/eficiencia/plano-evolucao`** (gestorOuAdmin), com link a partir do Painel de Eficiência. Abas:
+- **`/eficiencia/plano-evolucao`** (gestorOuAdmin), com link a partir do Painel de Eficiência. Abas:
   - **Ciclo atual:** prévia por consultor, com indicadores ao vivo, requisitos lançados, status e valor projetado;
     mais o índice global da área contra a meta.
   - **Apuração:** gaveta por consultor para lançar portão e requisitos, apurar e registrar devolutiva e contestação.
@@ -197,7 +197,7 @@ A pasta `D:\Projeto com IA\CaxHub` está na branch `painel-eficiencia-fase2` com
   - **Como calculamos:** regras do regulamento com a matriz.
 - **Memória de cálculo:** página de impressão com PDF via `gerarPdfDaPagina`, mostrando os 5 requisitos, o portão, o
   reforçador e o valor hora.
-- **`/projetos/meu-plano`** (souConsultor): ciclo atual, eficiência individual parcial, eficiência global da área,
+- **`/eficiencia/meu-plano`** (souConsultor): ciclo atual, eficiência individual parcial, eficiência global da área,
   requisitos, valor projetado e histórico. Sem colegas.
 - **Arquivos novos:** `frontend/src/pages/projetos/PlanoEvolucao.tsx`, `MeuPlano.tsx`,
   `components/planoEvolucao/*`, `lib/planoEvolucao.ts`.

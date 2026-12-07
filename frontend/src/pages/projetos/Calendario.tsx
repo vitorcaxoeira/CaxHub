@@ -45,7 +45,7 @@ export function Calendario() {
 
   return (
     <div>
-      <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Gestão de Projetos · Calendário</p>
+      <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Gestão de Eficiência · Calendário</p>
       <h1 className="mt-1 font-display text-2xl font-bold text-foreground">Calendário de trabalho</h1>
       <p className="mt-1 text-sm text-muted">
         As férias lançadas pelo gestor e as folgas que você marca aqui (dia inteiro ou parte do dia) saem da meta do "Progresso da meta". Clique num dia para

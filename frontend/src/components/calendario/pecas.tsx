@@ -16,7 +16,7 @@ import {
 } from "../../lib/feriasCalendario";
 import { type Feriado, carregarFeriados } from "../../lib/feriados";
 
-// Peças do calendário de trabalho do consultor (13/11/2026), usadas pela página /projetos/calendario e pelo card "Calendário" da Home: a grade do mês, a célula
+// Peças do calendário de trabalho do consultor (13/11/2026), usadas pela página /eficiencia/calendario e pelo card "Calendário" da Home: a grade do mês, a célula
 // do dia, o modal do dia (marcar/remover folga) e o hook que busca o mês. Férias e folgas saem da meta (domain/calendarioTrabalho.ts no backend).
 
 export const horas = (min: number) => `${formatHorasCompacto(min)} h`;

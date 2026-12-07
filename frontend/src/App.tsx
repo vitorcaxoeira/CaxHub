@@ -118,12 +118,23 @@ function SoFlutuanteNoApp({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-// O Plano de Evolução PJ morava em /projetos/eficiencia/plano-evolucao (botão dentro da Eficiência) e virou menu próprio em
-// /projetos/plano-evolucao (20/10/2026). Favorito e link antigo (inclusive a memória de cálculo) caem no endereço novo, com a busca.
-const PREFIXO_ANTIGO_PLANO = "/projetos/eficiencia/plano-evolucao";
-function RedirecionarPlanoEvolucao() {
+// Gestão de Eficiência (08/12/2026): o Painel de Eficiência, o Plano de Evolução PJ, Meu plano, Minhas ações, Meta diária, Calendário e Férias
+// moraram em /projetos/... (e o Plano, antes disso, em /projetos/eficiencia/plano-evolucao). Favorito, notificação já criada e link antigo
+// (inclusive a memória de cálculo e o aviso de férias) caem no endereço novo, com a busca. A ordem importa: o prefixo mais específico primeiro.
+const REDIRECIONAMENTOS_EFICIENCIA: ReadonlyArray<readonly [string, string]> = [
+  ["/projetos/eficiencia/plano-evolucao", "/eficiencia/plano-evolucao"],
+  ["/projetos/plano-evolucao", "/eficiencia/plano-evolucao"],
+  ["/projetos/eficiencia", "/eficiencia"],
+  ["/projetos/minhas-acoes", "/eficiencia/minhas-acoes"],
+  ["/projetos/meu-plano", "/eficiencia/meu-plano"],
+  ["/projetos/jornadas", "/eficiencia/meta-diaria"],
+  ["/projetos/calendario", "/eficiencia/calendario"],
+  ["/projetos/ferias", "/eficiencia/ferias"],
+];
+function RedirecionarEficiencia() {
   const { pathname, search } = useLocation();
-  return <Navigate to={pathname.replace(PREFIXO_ANTIGO_PLANO, "/projetos/plano-evolucao") + search} replace />;
+  const par = REDIRECIONAMENTOS_EFICIENCIA.find(([antigo]) => pathname === antigo || pathname.startsWith(`${antigo}/`));
+  return <Navigate to={(par ? par[1] + pathname.slice(par[0].length) : "/eficiencia") + search} replace />;
 }
 
 export default function App() {
@@ -178,7 +189,7 @@ export default function App() {
             {/* Aviso de férias do consultor (botão "Aviso" da tela Férias, 13/11/2026) — fora do AppShell pelo mesmo motivo das rotas acima. Sem RequireRole: o backend
                 (GET /ferias/gozos/:id/aviso) decide quem vê: gestor do departamento, admin ou o próprio consultor. */}
             <Route
-              path="/projetos/ferias/aviso/:id"
+              path="/eficiencia/ferias/aviso/:id"
               element={
                 <ProtectedRoute>
                   <RelatorioAvisoFerias />
@@ -196,9 +207,11 @@ export default function App() {
             {/* Memória de cálculo da apuração do Plano de Evolução (botão Imprimir/Baixar PDF da Apuração e do Meu plano) — fora do
                 AppShell pelo mesmo motivo das rotas acima. Sem RequireRole: o backend (GET .../memoria) decide quem enxerga: admin, gestor da
                 Consultoria do time (sem R$) ou o próprio consultor depois da devolutiva. */}
-            <Route path={`${PREFIXO_ANTIGO_PLANO}/memoria/:id`} element={<RedirecionarPlanoEvolucao />} />
+            {REDIRECIONAMENTOS_EFICIENCIA.map(([antigo]) => (
+              <Route key={antigo} path={`${antigo}/*`} element={<RedirecionarEficiencia />} />
+            ))}
             <Route
-              path="/projetos/plano-evolucao/memoria/:id"
+              path="/eficiencia/plano-evolucao/memoria/:id"
               element={
                 <ProtectedRoute>
                   <RelatorioMemoriaPlano />
@@ -244,14 +257,14 @@ export default function App() {
               <Route path="/projetos/apontamentos" element={<MeusApontamentos />} />
               {/* Minhas ações: o responsável de uma ação do Plano de ação é consultor do time (não gestor), então a rota fica
                   fora do RequireGestorOuAdmin; o backend só devolve as ações dele. */}
-              <Route path="/projetos/minhas-acoes" element={<MinhasAcoes />} />
+              <Route path="/eficiencia/minhas-acoes" element={<MinhasAcoes />} />
               {/* Meu plano (Plano de Evolução dos consultores PJ): o consultor vê só o PRÓPRIO andamento, então fica fora do
                   RequireGestorOuAdmin; o backend devolve 404 a quem não participa do plano. */}
-              <Route path="/projetos/meu-plano" element={<MeuPlano />} />
+              <Route path="/eficiencia/meu-plano" element={<MeuPlano />} />
               <Route path="/projetos/alocacao" element={<Alocacao />} />
-              <Route path="/projetos/jornadas" element={<Jornadas />} />
-              <Route path="/projetos/calendario" element={<Calendario />} />
-              <Route path="/projetos/ferias" element={<FeriasConsultores />} />
+              <Route path="/eficiencia/meta-diaria" element={<Jornadas />} />
+              <Route path="/eficiencia/calendario" element={<Calendario />} />
+              <Route path="/eficiencia/ferias" element={<FeriasConsultores />} />
               <Route path="/projetos/aprovacoes" element={<Aprovacoes />} />
               <Route path="/projetos/auditoria" element={<Auditoria />} />
               {/* Gestão de Descontos: sem guarda de papel nas telas de leitura (o backend recorta: consultor vê os próprios, gestor o time,
@@ -285,12 +298,11 @@ export default function App() {
                   Vitor). Líder não é Role (vem de DepartamentoGestor), então a guarda é dinâmica. Em
                   sincronia com o menu (Sidebar, `gestorOuAdmin`) e o exigirAdminOuGestor do router no
                   backend. Ao mudar quem entra, ampliar as três camadas. */}
-              {/* Painel de Eficiência (Gestão de Projetos): admin ou líder de departamento — mesma guarda
+              {/* Painel de Eficiência (Gestão de Eficiência): admin ou líder de departamento — mesma guarda
                   das solicitações. Em sincronia com o item do menu (`gestorOuAdmin`) e o
                   exigirAdminOuGestor de routes/eficiencia.ts no backend. */}
               <Route element={<RequireGestorOuAdmin />}>
-                <Route path="/projetos/eficiencia" element={<Eficiencia />} />
-                <Route path={PREFIXO_ANTIGO_PLANO} element={<RedirecionarPlanoEvolucao />} />
+                <Route path="/eficiencia" element={<Eficiencia />} />
                 <Route path="/solicitacoes/nova" element={<SolicitacaoViagemForm />} />
                 <Route path="/solicitacoes/aprovacoes" element={<SolicitacoesViagem escopo="aprovacao" />} />
                 <Route path="/solicitacoes/atendimento" element={<SolicitacoesViagem escopo="atendimento" />} />
@@ -350,11 +362,11 @@ export default function App() {
               {/* Comercial › Gestão de Metas: admin ou gestor do departamento 2 (Comercial). Gestor não é Role (vem de
                   DepartamentoGestor), então a guarda é dinâmica. Em sincronia com o item do menu (Sidebar, `gestorComercial`) e o
                   exigirAdminOuGestorComercial de routes/metasComercial.ts. Ao mudar quem entra, ampliar as três camadas. */}
-              {/* Gestão de Projetos › Plano de Evolução PJ: admin ou gestor da Consultoria ERP (8) ou HCM (9). Em sincronia com o item do menu
+              {/* Gestão de Eficiência › Plano de Evolução PJ: admin ou gestor da Consultoria ERP (8) ou HCM (9). Em sincronia com o item do menu
                   (Sidebar, `gestorConsultoria`) e o carregarAcesso de routes/planoEvolucaoComum.ts. Ao mudar quem entra, ampliar as três camadas.
-                  O consultor acompanha o próprio plano em "Meu plano" (/projetos/meu-plano), fora desta guarda. */}
+                  O consultor acompanha o próprio plano em "Meu plano" (/eficiencia/meu-plano), fora desta guarda. */}
               <Route element={<RequireGestorOuAdmin depexe={DEPEXES_PLANO_EVOLUCAO} />}>
-                <Route path="/projetos/plano-evolucao" element={<PlanoEvolucao />} />
+                <Route path="/eficiencia/plano-evolucao" element={<PlanoEvolucao />} />
               </Route>
               <Route element={<RequireGestorOuAdmin depexe={DEPEXE_COMERCIAL} />}>
                 <Route path="/comercial/metas" element={<MetasPainel />} />

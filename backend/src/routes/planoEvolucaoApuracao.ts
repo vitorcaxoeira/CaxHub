@@ -1097,7 +1097,7 @@ planoApuracaoRouter.post("/apuracoes/:id/memoria/pdf", async (req: Authenticated
     const escolher = <T extends string>(valor: unknown, validos: readonly T[], padrao: T): T => validos.find((x) => x === valor) ?? padrao;
     const params = new URLSearchParams({ tema: escolher(b.tema, ["claro", "escuro"] as const, "claro"), orientacao: escolher(b.orientacao, ["retrato", "paisagem"] as const, "retrato") });
     const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
-    const pdf = await gerarPdfDaPagina(`/projetos/eficiencia/plano-evolucao/memoria/${apuracao.id}?${params.toString()}`, token);
+    const pdf = await gerarPdfDaPagina(`/eficiencia/plano-evolucao/memoria/${apuracao.id}?${params.toString()}`, token);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="memoria-de-calculo-${apuracao.id}.pdf"`);
     res.send(pdf);

@@ -20,7 +20,7 @@ const ABAS: TabDef[] = [
 
 const mensagemDe = (e: unknown, padrao: string) => (axios.isAxiosError(e) ? e.response?.data?.error ?? padrao : padrao);
 
-// Plano de Evolução Profissional e Eficiência dos consultores PJ (Gestão de Projetos › Plano de Evolução PJ; até 20/10/2026 era um
+// Plano de Evolução Profissional e Eficiência dos consultores PJ (Gestão de Eficiência › Plano de Evolução PJ; até 20/10/2026 era um
 // botão dentro da Eficiência). Admin e gestores da Consultoria ERP e HCM têm os mesmos poderes (cadastram e ajustam tudo, com R$): quem
 // pode editar vem do servidor (`podeEditar` de GET /ciclos), não do papel. Apuração: lançamentos, memória de cálculo, devolutiva, contestação e encerramento.
 export function PlanoEvolucao() {
@@ -96,7 +96,7 @@ export function PlanoEvolucao() {
 
   return (
     <div>
-      <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Projetos · Plano de Evolução PJ</p>
+      <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Eficiência · Plano de Evolução PJ</p>
       <div className="mb-5">
         <h1 className="font-display text-2xl font-bold text-foreground">Plano de Evolução PJ</h1>
         <p className="mt-1 text-sm text-muted">

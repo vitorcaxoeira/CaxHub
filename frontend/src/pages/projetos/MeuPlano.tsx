@@ -59,7 +59,7 @@ export function MeuPlano() {
 
   return (
     <div>
-      <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Projetos · Meu plano</p>
+      <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Eficiência · Meu plano</p>
       <div className="mb-6">
         <h1 className="font-display text-2xl font-bold text-foreground">Meu plano de evolução</h1>
         <p className="mt-1 text-sm text-muted">O seu andamento no Plano de Evolução Profissional e Eficiência: como o ciclo está indo e quanto o valor hora vai ficar se você cumprir o que depende de você.</p>
@@ -188,7 +188,7 @@ export function MeuPlano() {
                         {h.desfecho ? <> · desfecho: <b className="text-foreground">{h.desfecho.resultado === "procedente" ? "procedente" : "mantida"}</b>{h.desfecho.texto ? ` — ${h.desfecho.texto}` : ""}</> : " · aguardando resposta"}
                       </p>
                     )}
-                    <a href={`/projetos/plano-evolucao/memoria/${h.apuracaoId}`} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[12.5px] font-medium text-primary hover:underline">
+                    <a href={`/eficiencia/plano-evolucao/memoria/${h.apuracaoId}`} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[12.5px] font-medium text-primary hover:underline">
                       Ver a memória de cálculo
                     </a>
                   </li>

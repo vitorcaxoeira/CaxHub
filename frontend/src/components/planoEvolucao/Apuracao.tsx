@@ -657,7 +657,7 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
             {!editavel && det.memoria && (
               <div className="rounded-lg border border-border p-4">
                 <div className="mb-3 flex flex-wrap justify-end gap-2">
-                  <a href={`/projetos/plano-evolucao/memoria/${det.apuracao.id}`} target="_blank" rel="noreferrer" className={botaoSecundario}>
+                  <a href={`/eficiencia/plano-evolucao/memoria/${det.apuracao.id}`} target="_blank" rel="noreferrer" className={botaoSecundario}>
                     Abrir para imprimir
                   </a>
                   <button type="button" onClick={baixarPdf} disabled={ocupado === "pdf"} className={botaoSecundario}>

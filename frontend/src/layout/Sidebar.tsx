@@ -175,10 +175,6 @@ const groups: NavGroup[] = [
     items: [
       { to: "/projetos/atividades", label: "Atividades" },
       { to: "/projetos/apontamentos", label: "Meus Apontamentos" },
-      // Ações do Plano de ação do Painel de Eficiência em que a pessoa é a responsável (consultor do time, não gestor).
-      { to: "/projetos/minhas-acoes", label: "Minhas ações", souConsultor: true },
-      // Plano de Evolução dos consultores PJ: o consultor vê só o próprio andamento (quem não participa recebe uma tela explicando).
-      { to: "/projetos/meu-plano", label: "Meu plano", souConsultor: true },
       // Sem `gestorOuAdmin`: o consultor entra pra acompanhar os pedidos dele, o gestor
       // pra decidir os do time. O recorte de quem vê o quê é do servidor.
       { to: "/projetos/aprovacoes", label: "Aprovações" },
@@ -186,13 +182,6 @@ const groups: NavGroup[] = [
       // Gestão das propostas (horas × RAT, faturável, ações de situação só do admin). Admin, papel comercial e qualquer líder de departamento (que
       // vê só os departamentos dele). Em sincronia com o RequireGestorOuAdmin de App.tsx e o exigirAcessoGestaoPropostas de routes/gestaoPropostas.ts.
       { to: "/projetos/gestao-propostas", label: "Gestão Propostas", gestorOuAdmin: true, ouPapeis: ["comercial"] },
-      { to: "/projetos/eficiencia", label: "Eficiência", gestorOuAdmin: true },
-      // Gestão do Plano de Evolução dos consultores PJ (ciclos, participantes, prévia, apuração). Antes era um botão dentro da Eficiência.
-      { to: "/projetos/plano-evolucao", label: "Plano de Evolução PJ", gestorConsultoria: true },
-      { to: "/projetos/jornadas", label: "Meta diária", gestorOuAdmin: true, souConsultor: true },
-      // Calendário de trabalho (férias e folgas do consultor, que saem da meta) e controle de férias da equipe (só gestor e admin lançam).
-      { to: "/projetos/calendario", label: "Calendário", gestorOuAdmin: true, souConsultor: true },
-      { to: "/projetos/ferias", label: "Férias", gestorOuAdmin: true },
       { to: "/projetos/auditoria", label: "Auditoria", gestorOuAdmin: true },
       // Descontos abatidos da nota dos consultores. Cada item traz o próprio filtro (`descontos`): o consultor vê só os lançamentos e
       // parcelas dele; o gestor de área, os do time; admin e administrativo administram.
@@ -205,6 +194,26 @@ const groups: NavGroup[] = [
           { to: "/projetos/descontos/tipos", label: "Tipos de desconto", descontos: "administrar" },
         ],
       },
+    ],
+    roles: "*",
+  },
+  {
+    // Gestão de Eficiência (08/12/2026): o Painel de Eficiência, o Plano de Evolução PJ e o que alimenta a meta de horas (meta diária, calendário
+    // e férias) saíram de Gestão de Projetos. Cada item traz o próprio filtro; o grupo some de quem não vê nenhum. Em sincronia com App.tsx.
+    label: "Gestão de Eficiência",
+    items: [
+      // `end`: "/eficiencia" é prefixo das outras telas do grupo e não pode ficar ativo junto com elas.
+      { to: "/eficiencia", label: "Eficiência", gestorOuAdmin: true, end: true },
+      // Ações do Plano de ação do Painel de Eficiência em que a pessoa é a responsável (consultor do time, não gestor).
+      { to: "/eficiencia/minhas-acoes", label: "Minhas ações", souConsultor: true },
+      // Plano de Evolução dos consultores PJ: o consultor vê só o próprio andamento (quem não participa recebe uma tela explicando).
+      { to: "/eficiencia/meu-plano", label: "Meu plano", souConsultor: true },
+      // Gestão do Plano de Evolução dos consultores PJ (ciclos, participantes, prévia, apuração).
+      { to: "/eficiencia/plano-evolucao", label: "Plano de Evolução PJ", gestorConsultoria: true },
+      { to: "/eficiencia/meta-diaria", label: "Meta diária", gestorOuAdmin: true, souConsultor: true },
+      // Calendário de trabalho (férias e folgas do consultor, que saem da meta) e controle de férias da equipe (só gestor e admin lançam).
+      { to: "/eficiencia/calendario", label: "Calendário", gestorOuAdmin: true, souConsultor: true },
+      { to: "/eficiencia/ferias", label: "Férias", gestorOuAdmin: true },
     ],
     roles: "*",
   },
@@ -366,15 +375,15 @@ const ICONE_DA_ROTA: Record<string, LucideIcon> = {
   "/comercial/metas/indicadores": ListChecks,
   "/projetos/atividades": SquareKanban,
   "/projetos/apontamentos": Clock,
-  "/projetos/minhas-acoes": ListTodo,
-  "/projetos/meu-plano": Award,
+  "/eficiencia/minhas-acoes": ListTodo,
+  "/eficiencia/meu-plano": Award,
   "/projetos/aprovacoes": CircleCheck,
   "/projetos/alocacao": UsersRound,
-  "/projetos/eficiencia": Gauge,
-  "/projetos/plano-evolucao": TrendingUp,
-  "/projetos/jornadas": CalendarClock,
-  "/projetos/calendario": CalendarDays,
-  "/projetos/ferias": Palmtree,
+  "/eficiencia": Gauge,
+  "/eficiencia/plano-evolucao": TrendingUp,
+  "/eficiencia/meta-diaria": CalendarClock,
+  "/eficiencia/calendario": CalendarDays,
+  "/eficiencia/ferias": Palmtree,
   "/projetos/auditoria": History,
   "/solicitacoes/nova": CirclePlus,
   "/solicitacoes/minhas": Inbox,
@@ -434,6 +443,7 @@ const ICONE_DO_GRUPO: Record<string, LucideIcon> = {
   Comercial: Briefcase,
   "Gestão de Metas": Target,
   "Gestão de Projetos": FolderKanban,
+  "Gestão de Eficiência": Gauge,
   "Gestão de Descontos": BadgePercent,
   "Gestão de Bonificação": Award,
   "Análises Kyria": Timer,

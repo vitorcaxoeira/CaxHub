@@ -176,7 +176,7 @@ export function Jornadas() {
 
   return (
     <div>
-      <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Gestão de Projetos · Meta diária</p>
+      <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Gestão de Eficiência · Meta diária</p>
       <h1 className="mt-1 font-display text-2xl font-bold text-foreground">Meta diária</h1>
       <p className="mt-1 text-sm text-muted">
         Define até que horas uma atividade em andamento pode contar. Card esquecido em execução é parado automaticamente no

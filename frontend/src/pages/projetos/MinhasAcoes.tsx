@@ -70,7 +70,7 @@ export function MinhasAcoes() {
 
   return (
     <div>
-      <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Projetos · Minhas ações</p>
+      <p className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Gestão de Eficiência · Minhas ações</p>
       <div className="mb-6">
         <h1 className="font-display text-2xl font-bold text-foreground">Minhas ações</h1>
         <p className="mt-1 text-sm text-muted">O que o seu gestor combinou com você a partir do painel de eficiência. Atualize o status conforme avançar.</p>
