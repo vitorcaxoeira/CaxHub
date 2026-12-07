@@ -25,6 +25,7 @@ import {
   tomDaSituacaoCiclo,
   tomDoStatusApuracao,
 } from "../../lib/planoEvolucao";
+import { AvaliacoesClientes } from "./AvaliacoesClientes";
 import { MemoriaCalculo } from "./MemoriaCalculo";
 
 const campo =
@@ -299,8 +300,6 @@ interface Forma {
   interrupcaoDias: string;
   competenciasPct: string;
   certificacoesCumpriu: Tri;
-  clientesMedia: string;
-  clientesRespostas: string;
   caseCumpriu: Tri;
   eficienciaIndividualDecisao: Tri;
   manuais: Record<string, Tri>;
@@ -318,8 +317,6 @@ function formaDe(d: ApuracaoDetalheResposta): Forma {
     interrupcaoDias: String(l.interrupcaoDias ?? 0),
     competenciasPct: numTxt(l.competenciasPct),
     certificacoesCumpriu: triDe(l.certificacoesCumpriu),
-    clientesMedia: numTxt(l.clientesMedia),
-    clientesRespostas: numTxt(l.clientesRespostas),
     caseCumpriu: triDe(l.caseCumpriu),
     eficienciaIndividualDecisao: triDe(l.eficienciaIndividualDecisao),
     manuais,
@@ -334,8 +331,6 @@ function corpoDe(f: Forma) {
     interrupcaoDias: Number(f.interrupcaoDias || 0),
     competenciasPct: txtNum(f.competenciasPct),
     certificacoesCumpriu: triPara(f.certificacoesCumpriu),
-    clientesMedia: txtNum(f.clientesMedia),
-    clientesRespostas: txtNum(f.clientesRespostas),
     caseCumpriu: triPara(f.caseCumpriu),
     eficienciaIndividualDecisao: triPara(f.eficienciaIndividualDecisao),
     manuais: Object.entries(f.manuais).map(([chave, t]) => ({ chave, atingiu: triPara(t) })),
@@ -414,6 +409,15 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
       setOcupado(null);
     }
   }
+
+  // Atualiza só o detalhe (avaliações, pendências, média): o que o gestor digitou e ainda não salvou nos outros campos fica como está.
+  const recarregarDetalhe = useCallback(() => {
+    axios
+      .get<ApuracaoDetalheResposta>(url)
+      .then(({ data }) => setDet(data))
+      .catch(() => undefined);
+    onMudou();
+  }, [url, onMudou]);
 
   const salvar = (e?: FormEvent) => {
     e?.preventDefault();
@@ -535,17 +539,7 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
                   </div>
                   <div>
                     <span className={rotuloCampo}>6.2 Avaliação de Clientes</span>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label htmlFor="ap-resp" className="text-[12px] text-muted">Avaliações respondidas</label>
-                        <input id="ap-resp" inputMode="numeric" value={forma.clientesRespostas} onChange={(e) => set("clientesRespostas", e.target.value.replace(/\D/g, ""))} placeholder="0 se nenhum cliente respondeu" className={campo} />
-                      </div>
-                      <div>
-                        <label htmlFor="ap-media" className="text-[12px] text-muted">Média (0 a 10)</label>
-                        <input id="ap-media" inputMode="decimal" value={forma.clientesMedia} onChange={(e) => set("clientesMedia", e.target.value)} placeholder="ex.: 8,5" className={campo} />
-                      </div>
-                    </div>
-                    <p className="mt-1 text-[12px] text-muted">Com menos de 3 respostas o requisito é considerado cumprido: a falta de resposta não é do consultor. Aí a média não é necessária.</p>
+                    <AvaliacoesClientes cicloId={cicloId} participanteId={participanteId} dados={det.apuracao.avaliacoesClientes} editavel={editavel} onAlterou={recarregarDetalhe} />
                     <Obs id="obs-cli" valor={forma.observacoes.clientes} onChange={(t) => setObs("clientes", t)} />
                   </div>
                   <div>
@@ -615,6 +609,12 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
             )}
 
             {/* ---- Depois de apurado ---- */}
+            {!editavel && det.apuracao.avaliacoesClientes.formularios.length > 0 && (
+              <Cartao titulo="Avaliação de Clientes (6.2)" nota="notas e comentários para a devolutiva">
+                <AvaliacoesClientes cicloId={cicloId} participanteId={participanteId} dados={det.apuracao.avaliacoesClientes} editavel={false} onAlterou={recarregarDetalhe} />
+              </Cartao>
+            )}
+
             {!editavel && r && (
               <Cartao titulo="Resultado do ciclo" nota={`apurado em ${det.apuracao.apuradoEm ? dataBr(det.apuracao.apuradoEm) : "—"}`}>
                 <div className="grid grid-cols-2 gap-3">

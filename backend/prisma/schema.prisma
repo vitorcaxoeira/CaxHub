@@ -4574,6 +4574,7 @@ model PlanoCiclo {
 
   indicadores     PlanoCicloIndicador[]
   apuracoes       PlanoApuracao[]
+  avaliacoesClientes PlanoAvaliacaoCliente[]
   resultadoGlobal PlanoCicloResultadoGlobal?
 
   @@unique([ano, semestre])
@@ -4618,6 +4619,7 @@ model PlanoParticipante {
 
   valoresBase PlanoValorBase[]
   apuracoes   PlanoApuracao[]
+  avaliacoesClientes PlanoAvaliacaoCliente[]
 
   @@map("plano_participantes")
 }
@@ -4739,6 +4741,41 @@ model PlanoApuracao {
   @@unique([cicloId, participanteId])
   @@index([status])
   @@map("plano_apuracoes")
+}
+
+// Avaliação de Clientes por formulário (regulamento 6.2.1/6.2.2). O gestor gera um LINK PÚBLICO por atendimento e o envia ele mesmo ao cliente;
+// o cliente responde sem login (única rota pública do CaxHub, routes/planoAvaliacaoPublica.ts). O token nunca é gravado, só o sha256 dele.
+// A média do requisito é a soma de TODAS as notas ÷ (5 × formulários respondidos), nunca média de médias; o comentário não pontua.
+model PlanoAvaliacaoCliente {
+  id             Int               @id @default(autoincrement())
+  cicloId        Int
+  ciclo          PlanoCiclo        @relation(fields: [cicloId], references: [id], onDelete: Restrict)
+  participanteId Int
+  participante   PlanoParticipante @relation(fields: [participanteId], references: [id], onDelete: Restrict)
+  /// Atendimento avaliado (proposta do Senior) e o cliente dela.
+  codemp         Int
+  codpro         Int
+  codcli         Int?
+  /// Rótulo mostrado ao cliente e ao gestor ("Cliente X — proposta 123").
+  clienteNome    String?           @db.VarChar(120)
+  descricao      String?           @db.VarChar(160)
+  tokenHash      String            @unique @db.VarChar(64)
+  expiraEm       DateTime          @db.Timestamptz(6)
+  /// gerado | respondido | cancelado
+  status         String            @default("gerado") @db.VarChar(10)
+  nota1          Int?
+  nota2          Int?
+  nota3          Int?
+  nota4          Int?
+  nota5          Int?
+  comentario     String?           @db.VarChar(1000)
+  respondidoEm   DateTime?         @db.Timestamptz(6)
+  canceladoEm    DateTime?         @db.Timestamptz(6)
+  criadoPor      Int
+  criadoEm       DateTime          @default(now())
+
+  @@index([cicloId, participanteId])
+  @@map("plano_avaliacoes_clientes")
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

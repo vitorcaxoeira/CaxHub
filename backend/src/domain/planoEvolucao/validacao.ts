@@ -227,8 +227,6 @@ export interface EdicaoLancamentos {
   interrupcaoDias?: number;
   competenciasPct?: number | null;
   certificacoesCumpriu?: boolean | null;
-  clientesMedia?: number | null;
-  clientesRespostas?: number | null;
   caseCumpriu?: boolean | null;
   eficienciaIndividualDecisao?: boolean | null;
   manuais?: { chave: string; atingiu: boolean | null }[];
@@ -261,16 +259,9 @@ export function validarLancamentos(corpo: unknown): Validacao<EdicaoLancamentos>
     saida.competenciasPct = n;
   }
 
-  if (c.clientesMedia !== undefined) {
-    const n = numeroOuNulo(c.clientesMedia);
-    if (n === undefined || Number.isNaN(n) || (n !== null && (n < 0 || n > 10))) return erro("A média das avaliações de clientes vai de 0 a 10.");
-    saida.clientesMedia = n === null ? null : Math.round(n * 100) / 100;
-  }
-
-  if (c.clientesRespostas !== undefined) {
-    const n = numeroOuNulo(c.clientesRespostas);
-    if (n === undefined || Number.isNaN(n) || (n !== null && (!Number.isInteger(n) || n < 0 || n > 1000))) return erro("O número de avaliações respondidas é um inteiro entre 0 e 1000.");
-    saida.clientesRespostas = n;
+  // A média e o número de respostas da Avaliação de Clientes vêm dos formulários respondidos (6.2.2): não se digitam mais.
+  if (c.clientesMedia !== undefined || c.clientesRespostas !== undefined) {
+    return erro("A média e o número de respostas da Avaliação de Clientes vêm dos formulários respondidos pelos clientes: gere os links em vez de digitar.");
   }
 
   for (const campo of ["certificacoesCumpriu", "caseCumpriu", "eficienciaIndividualDecisao"] as const) {

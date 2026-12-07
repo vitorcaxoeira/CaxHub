@@ -20,6 +20,8 @@ import { carregarItensDoCiclo } from "../src/domain/planoEvolucao/planoEvolucaoD
 import { indicesDoCiclo } from "../src/domain/planoEvolucao/eficienciaItens";
 import { calcularIndiceGlobal } from "../src/domain/planoEvolucao/eficienciaGlobal";
 import { carregarItensEncerrados } from "../src/domain/encerramentoItem";
+import { planoAvaliacaoPublicaRouter } from "../src/routes/planoAvaliacaoPublica";
+import { gerarToken, hashDoToken } from "../src/domain/planoEvolucao/avaliacaoCliente";
 
 let falhas = 0;
 let total = 0;
@@ -42,6 +44,7 @@ async function main() {
   app.use(attachCorrelationId);
   app.use("/plano-evolucao", planoEvolucaoRouter);
   app.use("/auditoria", auditoriaRouter);
+  app.use("/publico/avaliacao-cliente", planoAvaliacaoPublicaRouter);
   const server = app.listen(0);
   const raiz = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -154,8 +157,6 @@ async function main() {
     const completos = {
       competenciasPct: 90,
       certificacoesCumpriu: true,
-      clientesMedia: 8.5,
-      clientesRespostas: 5,
       caseCumpriu: true,
       manuais: [{ chave: "retrabalho", atingiu: true }, { chave: "qualidade_tecnica", atingiu: true }, { chave: "aderencia_processos", atingiu: true }],
     };
@@ -170,7 +171,7 @@ async function main() {
 
     // ================== antes de apurar ==================
     const det0 = await D(R, pA);
-    confere("detalhe inicial: rascunho, sete pendências e bloqueado pelo índice global", det0.status === 200 && det0.corpo.apuracao.status === "rascunho" && det0.corpo.apuracao.pendentes.length === 7 && det0.corpo.bloqueios.some((b: string) => b.includes("índice global")) && det0.corpo.podeApurar === false, JSON.stringify(det0.corpo.bloqueios));
+    confere("detalhe inicial: rascunho, seis pendências (a Avaliação de Clientes sem formulário não é pendência) e bloqueado pelo índice global", det0.status === 200 && det0.corpo.apuracao.status === "rascunho" && det0.corpo.apuracao.pendentes.length === 6 && det0.corpo.bloqueios.some((b: string) => b.includes("índice global")) && det0.corpo.podeApurar === false, JSON.stringify(det0.corpo.bloqueios));
     // Confere os 3 criados aqui (o banco local pode ter adesões reais de quem está testando a tela; não são do script).
     const doCiclo: number[] = (await P(`/ciclos/${R}/apuracao`, tAdmin)).corpo.participantes.map((x: any) => x.participanteId);
     confere("a lista do ciclo traz os participantes (admin vê tudo)", [pA, pB, pC].every((id) => doCiclo.includes(id)));
@@ -187,8 +188,8 @@ async function main() {
     // ================== lançar (A, pelo admin) ==================
     const invalidos: [string, unknown][] = [
       ["competências 101", { competenciasPct: 101 }],
-      ["média 11", { clientesMedia: 11 }],
-      ["respostas negativas", { clientesRespostas: -1 }],
+      ["média digitada (agora vem dos formulários)", { clientesMedia: 9 }],
+      ["respostas digitadas (agora vêm dos formulários)", { clientesRespostas: 5 }],
       ["certificações texto", { certificacoesCumpriu: "sim" }],
       ["indicador automático lançado à mão", { manuais: [{ chave: "produtividade", atingiu: true }] }],
       ["indicador repetido", { manuais: [{ chave: "retrabalho", atingiu: true }, { chave: "retrabalho", atingiu: false }] }],
@@ -198,9 +199,61 @@ async function main() {
     ];
     for (const [nome, corpo] of invalidos) confere(`lançamento inválido = 400 (${nome})`, (await PUT(`/apuracoes/${R}/${pA}`, tAdmin, corpo)).status === 400);
     const l1 = await PUT(`/apuracoes/${R}/${pA}`, tAdmin, { competenciasPct: 90, observacoes: { competencias: "Avaliação de 10/2026" } });
-    confere("lança só as competências: segue em rascunho e a observação fica", l1.status === 200 && l1.corpo.apuracao.status === "rascunho" && l1.corpo.apuracao.observacoes.competencias === "Avaliação de 10/2026" && l1.corpo.apuracao.pendentes.length === 6);
+    confere("lança só as competências: segue em rascunho e a observação fica", l1.status === 200 && l1.corpo.apuracao.status === "rascunho" && l1.corpo.apuracao.observacoes.competencias === "Avaliação de 10/2026" && l1.corpo.apuracao.pendentes.length === 5);
     const ap0 = await POST(`/apuracoes/${R}/${pA}/apurar`, tAdmin);
-    confere("apurar com pendência = 400 e diz o que falta", ap0.status === 400 && Array.isArray(ap0.corpo.pendentes) && ap0.corpo.pendentes.length === 6 && ap0.corpo.error.includes("Certificações"), JSON.stringify(ap0.corpo).slice(0, 200));
+    confere("apurar com pendência = 400 e diz o que falta", ap0.status === 400 && Array.isArray(ap0.corpo.pendentes) && ap0.corpo.pendentes.length === 5 && ap0.corpo.error.includes("Certificações"), JSON.stringify(ap0.corpo).slice(0, 200));
+    // ================== Avaliação de Clientes por link público ==================
+    const PUB = (c: string, method = "GET", body?: unknown) => chamar(`/publico/avaliacao-cliente${c}`, undefined, { method, body });
+    const novoLink = async (extra: { expiraEm?: Date; status?: string } = {}) => {
+      const token = gerarToken();
+      const row = await prisma.planoAvaliacaoCliente.create({
+        data: { cicloId: R, participanteId: pA, codemp: 1, codpro: 1, clienteNome: "Cliente de Teste", descricao: "Implantação de teste", tokenHash: hashDoToken(token), expiraEm: extra.expiraEm ?? new Date(Date.now() + 86400000), status: extra.status ?? "gerado", criadoPor: 1 },
+      });
+      return { token, id: row.id };
+    };
+    const notas = (n: number) => ({ nota1: n, nota2: n, nota3: n, nota4: n, nota5: n });
+    const L1 = await novoLink();
+    const pub0 = await PUB(`/${L1.token}`);
+    confere("link público abre SEM login e traz só o formulário (consultor, cliente, atendimento, perguntas)", pub0.status === 200 && pub0.corpo.perguntas?.length === 5 && pub0.corpo.cliente === "Cliente de Teste" && typeof pub0.corpo.consultor === "string", JSON.stringify(pub0.corpo).slice(0, 200));
+    const textoPub = JSON.stringify(pub0.corpo);
+    confere("a página pública não vaza valor hora, códigos de consultor nem identificadores do plano", !temChaveDeValor(pub0.corpo) && !/codfor|participante|ciclo|tokenHash|valor/i.test(textoPub), textoPub.slice(0, 200));
+    confere("o token não é gravado: o banco só tem o hash", (await prisma.planoAvaliacaoCliente.count({ where: { tokenHash: L1.token } })) === 0);
+    confere("token com formato inválido ou desconhecido = 404", (await PUB("/abc")).status === 404 && (await PUB(`/${gerarToken()}`)).status === 404);
+    confere("resposta inválida = 400 (nota 11) e o link continua aberto", (await PUB(`/${L1.token}`, "POST", { ...notas(5), nota3: 11 })).status === 400 && (await PUB(`/${L1.token}`)).status === 200);
+    const resp1 = await PUB(`/${L1.token}`, "POST", { ...notas(9), comentario: "Mais agilidade nas respostas" });
+    confere("o cliente responde uma vez (201)", resp1.status === 201, JSON.stringify(resp1));
+    confere("responder de novo ou abrir o link depois = 410", (await PUB(`/${L1.token}`, "POST", notas(10))).status === 410 && (await PUB(`/${L1.token}`)).status === 410);
+    const L2 = await novoLink(), L3 = await novoLink();
+    await PUB(`/${L2.token}`, "POST", notas(9));
+    await PUB(`/${L3.token}`, "POST", { ...notas(9), nota5: 10 });
+    const Lexp = await novoLink({ expiraEm: new Date(Date.now() - 1000) });
+    const Lcanc = await novoLink();
+    confere("link expirado: abrir e responder = 410", (await PUB(`/${Lexp.token}`)).status === 410 && (await PUB(`/${Lexp.token}`, "POST", notas(9))).status === 410);
+    const canc = await POST(`/avaliacoes-clientes/${Lcanc.id}/cancelar`, tAdmin);
+    confere("o gestor cancela um link aberto; depois dele, abrir e responder = 410", canc.status === 200 && (await PUB(`/${Lcanc.token}`)).status === 410 && (await PUB(`/${Lcanc.token}`, "POST", notas(9))).status === 410, JSON.stringify(canc));
+    confere("não se cancela avaliação já respondida (409) nem o link já cancelado (409)", (await POST(`/avaliacoes-clientes/${L1.id}/cancelar`, tAdmin)).status === 409 && (await POST(`/avaliacoes-clientes/${Lcanc.id}/cancelar`, tAdmin)).status === 409);
+    confere("cancelar sem login = 401; avaliação inexistente = 404", (await POST(`/avaliacoes-clientes/${L2.id}/cancelar`, undefined)).status === 401 && (await POST(`/avaliacoes-clientes/999999999/cancelar`, tAdmin)).status === 404);
+    // Gestor: lista, com os comentários, e a geração de link só para atendimento do consultor.
+    const lista = await P(`/apuracoes/${R}/${pA}/avaliacoes-clientes`, tAdmin);
+    confere("o gestor lista os formulários com notas e comentário, e a média de TODAS as notas (3 respostas: 9,0 · 9,0 · 9,2 → 9,06 truncado)", lista.status === 200 && lista.corpo.resumo.respostas === 3 && lista.corpo.resumo.media === 9.06 && lista.corpo.formularios.some((f: any) => f.comentario === "Mais agilidade nas respostas"), JSON.stringify(lista.corpo.resumo));
+    const gerar = await POST(`/apuracoes/${R}/${pA}/avaliacoes-clientes`, tAdmin, { codemp: 1, codpro: 999999999 });
+    confere("gerar link para proposta em que o consultor não está alocado = 400", gerar.status === 400, JSON.stringify(gerar.corpo));
+    const atend = lista.corpo.atendimentos?.[0];
+    if (atend) {
+      const g = await POST(`/apuracoes/${R}/${pA}/avaliacoes-clientes`, tAdmin, { codemp: atend.codemp, codpro: atend.codpro });
+      confere("gerar link de um atendimento do consultor: 201, token e caminho /avaliacao/<token>", g.status === 201 && typeof g.corpo.token === "string" && g.corpo.caminho === `/avaliacao/${g.corpo.token}` && g.corpo.formulario.estado === "gerado", JSON.stringify(g.corpo).slice(0, 200));
+      const dAberto = await D(R, pA);
+      confere("link ainda aberto segura a apuração (pendência Avaliação de Clientes)", dAberto.corpo.apuracao.pendentes.some((x: any) => x.chave === "avaliacaoClientes"), JSON.stringify(dAberto.corpo.apuracao.pendentes));
+      await POST(`/avaliacoes-clientes/${g.corpo.formulario.id}/cancelar`, tAdmin);
+    } else console.warn("AVISO: o consultor de teste não tem proposta alocada; a geração de link feliz não foi exercitada");
+    const dForm = await D(R, pA);
+    confere("o lançamento traz média e respostas calculadas dos formulários (média 9,06 em 3 respostas)", dForm.corpo.apuracao.lancamentos.clientesMedia === 9.06 && dForm.corpo.apuracao.lancamentos.clientesRespostas === 3, JSON.stringify(dForm.corpo.apuracao.lancamentos));
+
+    // Limite de tentativas: só a tentativa que NÃO acha link válido gasta o limite (30 em 10 min por IP); quem acerta o link nunca esbarra nele.
+    let limitou = false;
+    for (let i = 0; i < 35 && !limitou; i++) limitou = (await PUB(`/${gerarToken()}`)).status === 429;
+    confere("quem fica tentando token desconhecido é barrado pelo limite (429)", limitou);
+
     const l2 = await PUT(`/apuracoes/${R}/${pA}`, tAdmin, completos);
     confere("lançamentos completos: sem pendência e pronto para apurar", l2.status === 200 && l2.corpo.apuracao.pendentes.length === 0 && l2.corpo.podeApurar === true, JSON.stringify(l2.corpo.apuracao?.pendentes));
     confere("o lançamento parcial não apagou o que já estava lançado (competências e observação)", l2.corpo.apuracao.lancamentos.competenciasPct === 90 && l2.corpo.apuracao.observacoes.competencias === "Avaliação de 10/2026");
@@ -329,6 +382,7 @@ async function main() {
   } finally {
     const au = await prisma.auditEvento.deleteMany({ where: { entidadeTipo: { in: ["plano_ciclo", "plano_participante", "plano_apuracao"] }, ocorridoEm: { gte: inicio } } });
     const no = await prisma.notificacao.deleteMany({ where: { tipo: { in: ["plano_resultado_disponivel", "plano_ciclo_publicado"] }, criadoEm: { gte: inicio } } });
+    await prisma.planoAvaliacaoCliente.deleteMany({ where: { OR: [{ cicloId: { in: [...ciclosCriados] } }, { participanteId: { in: [...participantesCriados] } }] } });
     const ap = await prisma.planoApuracao.deleteMany({ where: { OR: [{ cicloId: { in: [...ciclosCriados] } }, { participanteId: { in: [...participantesCriados] } }] } });
     const gl = await prisma.planoCicloResultadoGlobal.deleteMany({ where: { cicloId: { in: [...ciclosCriados] } } });
     const pa = await prisma.planoParticipante.deleteMany({ where: { id: { in: [...participantesCriados] } } });

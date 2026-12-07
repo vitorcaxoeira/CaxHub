@@ -1,5 +1,5 @@
 import { Response, Router } from "express";
-import { Prisma, PlanoApuracao, PlanoCicloResultadoGlobal, PlanoParticipante, PlanoValorBase } from "@prisma/client";
+import { Prisma, PlanoApuracao, PlanoAvaliacaoCliente, PlanoCicloResultadoGlobal, PlanoParticipante, PlanoValorBase } from "@prisma/client";
 import { AuthenticatedRequest } from "../auth/middleware";
 import { prisma } from "../db/prisma";
 import { diffCampos } from "../audit/registrarEvento";
@@ -8,7 +8,8 @@ import { codforsDoTime } from "../domain/contextoProjeto";
 import { AcessoEficiencia, ehGestor } from "../domain/eficienciaAcesso";
 import { hojeIso } from "../domain/eficienciaAcoes";
 import { notificarConsultorPorCodfor } from "../domain/notificacoes";
-import { depexeLabel } from "../domain/propostasDominio";
+import { SITPRO_GANHAS, depexeLabel } from "../domain/propostasDominio";
+import { calcularMediaClientes, estadoDoLink, expiraEmDe, gerarToken, hashDoToken } from "../domain/planoEvolucao/avaliacaoCliente";
 import { gerarPdfDaPagina, RelatorioPdfError } from "../lib/relatorioPdf";
 import { somarDias } from "../domain/planoEvolucao/calendario";
 import { carregarItensEncerrados } from "../domain/encerramentoItem";
@@ -87,6 +88,32 @@ function lancamentosDaLinha(a: PlanoApuracao | null): Lancamentos {
   };
 }
 const observacoesDaLinha = (a: PlanoApuracao | null) => (a?.observacoes && typeof a.observacoes === "object" && !Array.isArray(a.observacoes) ? (a.observacoes as Record<string, string | null>) : {});
+
+// Avaliação de Clientes: a média e a quantidade de respostas do lançamento vêm SEMPRE dos formulários respondidos (6.2.2), nunca digitadas.
+// Link ainda aberto (gerado e dentro da validade) segura a apuração: o gestor espera a resposta ou cancela o link.
+function sobreporAvaliacoes(l: Lancamentos, formularios: PlanoAvaliacaoCliente[], agora: Date) {
+  const r = calcularMediaClientes(formularios.filter((f) => f.status === "respondido"));
+  const abertos = formularios.filter((f) => estadoDoLink(f, agora) === "gerado").length;
+  return { lancamentos: { ...l, clientesMedia: r.media, clientesRespostas: r.respostas }, resumo: { respostas: r.respostas, media: r.media, abertos } };
+}
+const comPendenciaDeLinks = (pendentes: string[], abertos: number) => (abertos > 0 && !pendentes.includes("avaliacaoClientes") ? [...pendentes, "avaliacaoClientes"] : pendentes);
+
+function avaliacaoDto(f: PlanoAvaliacaoCliente, agora: Date) {
+  const respondido = f.status === "respondido";
+  return {
+    id: f.id,
+    codemp: f.codemp,
+    codpro: f.codpro,
+    cliente: f.clienteNome,
+    atendimento: f.descricao,
+    estado: estadoDoLink(f, agora),
+    criadoEm: f.criadoEm,
+    expiraEm: f.expiraEm,
+    respondidoEm: f.respondidoEm,
+    ...(respondido ? { notas: [f.nota1, f.nota2, f.nota3, f.nota4, f.nota5], comentario: f.comentario } : {}),
+  };
+}
+
 const snapshotDe = (a: PlanoApuracao | null) => (a?.snapshot ? (a.snapshot as unknown as SnapshotApuracao) : null);
 
 async function podeGerir(a: AcessoEficiencia, codfor: number): Promise<boolean> {
@@ -279,11 +306,14 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
     });
     if (time != null) participantes = participantes.filter((p) => time.has(p.codfor));
 
-    const [nomes, linhas, global] = await Promise.all([
+    const [nomes, linhas, global, avaliacoes] = await Promise.all([
       carregarNomesDeConsultores(participantes.map((p) => p.codfor)),
       prisma.planoApuracao.findMany({ where: { cicloId: ciclo.id, participanteId: { in: participantes.map((p) => p.id) } } }),
       prisma.planoCicloResultadoGlobal.findUnique({ where: { cicloId: ciclo.id } }),
+      prisma.planoAvaliacaoCliente.findMany({ where: { cicloId: ciclo.id, participanteId: { in: participantes.map((p) => p.id) } } }),
     ]);
+    const avaliacoesPor = new Map<number, PlanoAvaliacaoCliente[]>();
+    for (const f of avaliacoes) avaliacoesPor.set(f.participanteId, [...(avaliacoesPor.get(f.participanteId) ?? []), f]);
     const lista = participantes.map((p) => ({ id: p.id, codfor: p.codfor, nome: nomes.get(p.codfor)?.nome ?? `Consultor ${p.codfor}` }));
     const automaticos = await calcularAutomaticos(ciclo, lista);
     const config = configDoCiclo(ciclo);
@@ -295,9 +325,9 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
       const status: StatusApuracao | "nao_iniciada" = linha ? (linha.status as StatusApuracao) : "nao_iniciada";
       let pendentes: string[] = [];
       if (!linha || linha.status === "rascunho") {
-        const l = lancamentosDaLinha(linha);
+        const { lancamentos: l, resumo } = sobreporAvaliacoes(lancamentosDaLinha(linha), avaliacoesPor.get(p.id) ?? [], new Date());
         const inds = resultadosDosIndicadores(config, automaticos.porCodfor.get(p.codfor) ?? [], l.manuais);
-        pendentes = pendenciasDeLancamento(config, l, eficienciaIndividualDaApuracao(inds, ciclo.notaMinimaEficienciaIndividual, l.eficienciaIndividualDecisao));
+        pendentes = comPendenciaDeLinks(pendenciasDeLancamento(config, l, eficienciaIndividualDaApuracao(inds, ciclo.notaMinimaEficienciaIndividual, l.eficienciaIndividualDecisao)), resumo.abertos);
       }
       itens.push({
         participanteId: p.id,
@@ -353,11 +383,14 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
   const hoje = hojeIso();
   const nomes = await carregarNomesDeConsultores([participante.codfor]);
   const nome = nomes.get(participante.codfor)?.nome ?? `Consultor ${participante.codfor}`;
-  const [global, anteriores, auto] = await Promise.all([
+  const [global, anteriores, auto, formularios] = await Promise.all([
     prisma.planoCicloResultadoGlobal.findUnique({ where: { cicloId: ciclo.id } }),
     ciclosDoParticipante(participante.id),
     calcularAutomaticos(ciclo, [{ id: participante.id, codfor: participante.codfor, nome }]),
+    prisma.planoAvaliacaoCliente.findMany({ where: { cicloId: ciclo.id, participanteId: participante.id }, orderBy: { id: "asc" } }),
   ]);
+  const agora = new Date();
+  const sobreposto = sobreporAvaliacoes(lancamentosDaLinha(linha), formularios, agora);
   const inicio = isoDaData(ciclo.inicio);
   const lacunas = lacunasAnteriores(anteriores, inicio, isoDaData(participante.primeiroCicloInicio));
   const config = configDoCiclo(ciclo);
@@ -365,7 +398,7 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
   const snap = snapshotDe(linha);
   const congelado = status !== "rascunho" && snap != null;
 
-  const l = congelado ? snap!.lancamentos : lancamentosDaLinha(linha);
+  const l = congelado ? snap!.lancamentos : sobreposto.lancamentos;
   const indicadores = congelado ? snap!.indicadores : resultadosDosIndicadores(config, auto.porCodfor.get(participante.codfor) ?? [], l.manuais);
   const eficiencia = congelado
     ? { cumpriu: snap!.eficienciaIndividual.cumpriu, nota: snap!.eficienciaIndividual.nota, semBase: snap!.eficienciaIndividual.semBase, decisaoManual: snap!.eficienciaIndividual.decisaoManual }
@@ -373,7 +406,7 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
         const e = eficienciaIndividualDaApuracao(indicadores, ciclo.notaMinimaEficienciaIndividual, l.eficienciaIndividualDecisao);
         return { cumpriu: e.cumpriu, nota: e.veredito.nota, semBase: e.veredito.semBase, decisaoManual: e.decisaoManual };
       })();
-  const pendentes = status === "rascunho" ? pendenciasDeLancamento(config, l, { cumpriu: eficiencia.cumpriu }) : [];
+  const pendentes = status === "rascunho" ? comPendenciaDeLinks(pendenciasDeLancamento(config, l, { cumpriu: eficiencia.cumpriu }), sobreposto.resumo.abertos) : [];
   const bloqueios = status === "rascunho" ? bloqueiosDeApuracao(ciclo, global, lacunas, participante, hoje) : [];
 
   const base = baseDoCiclo(participante.valoresBase, inicio, isoDaData(ciclo.fim));
@@ -390,6 +423,7 @@ async function montarDetalhe(a: AcessoEficiencia, ciclo: CicloComIndicadores, pa
       statusRotulo: linha ? rotuloStatusApuracao(status) : "Não iniciada",
       lancamentos: l,
       observacoes: observacoesDaLinha(linha),
+      avaliacoesClientes: { resumo: sobreposto.resumo, formularios: formularios.map((f) => avaliacaoDto(f, agora)) },
       lancadoEm: linha?.lancadoEm ?? null,
       indicadores,
       eficienciaIndividual: eficiencia,
@@ -432,14 +466,140 @@ planoApuracaoRouter.get("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)", exigi
   }
 });
 
+// ---------------------------------------------------------------- Avaliação de Clientes por link público (6.2.1)
+// O gestor gera um link por atendimento e o envia ele mesmo ao cliente (não há envio de e-mail). O token só aparece NESTA resposta: no banco fica o
+// sha256 dele. Perdeu o link? Cancele e gere outro. A resposta do cliente entra pela rota pública (routes/planoAvaliacaoPublica.ts).
+
+/** Propostas ganhas em que o consultor tem alocação ativa: os atendimentos que o gestor pode mandar avaliar. */
+async function atendimentosDoConsultor(codfor: number) {
+  const alocacoes = await prisma.atividadeConsultor.findMany({
+    where: { codfor, sitreg: "A", removidoEmSenior: null },
+    distinct: ["codemp", "codpro"],
+    select: { codemp: true, codpro: true },
+    orderBy: { codpro: "desc" },
+    take: 300,
+  });
+  if (alocacoes.length === 0) return [];
+  const propostas = await prisma.proposta.findMany({
+    where: { sitpro: { in: [...SITPRO_GANHAS] }, OR: alocacoes.map((x) => ({ codemp: x.codemp, codpro: x.codpro })) },
+    select: { codemp: true, codpro: true, codcli: true, despro: true },
+    orderBy: { codpro: "desc" },
+  });
+  const clientes = await prisma.cliente.findMany({ where: { codcli: { in: [...new Set(propostas.map((x) => x.codcli))] } }, select: { codcli: true, apecli: true, nomcli: true } });
+  const nomeDe = new Map(clientes.map((c) => [c.codcli, (c.apecli || c.nomcli || "").trim() || null]));
+  return propostas.map((x) => ({ codemp: x.codemp, codpro: x.codpro, codcli: x.codcli, cliente: nomeDe.get(x.codcli) ?? null, descricao: x.despro }));
+}
+
+planoApuracaoRouter.get("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)/avaliacoes-clientes", exigirAdminOuGestor, async (req: AuthenticatedRequest, res) => {
+  try {
+    const alvo = await resolverAlvo(req, res);
+    if (!alvo) return;
+    const agora = new Date();
+    const formularios = await prisma.planoAvaliacaoCliente.findMany({ where: { cicloId: alvo.ciclo.id, participanteId: alvo.participante.id }, orderBy: { id: "asc" } });
+    const sobreposto = sobreporAvaliacoes(lancamentosVazios(), formularios, agora);
+    res.json({
+      resumo: sobreposto.resumo,
+      formularios: formularios.map((f) => avaliacaoDto(f, agora)),
+      atendimentos: await atendimentosDoConsultor(alvo.participante.codfor),
+    });
+  } catch (error) {
+    handleError(res, error, "listar-avaliacoes-clientes");
+  }
+});
+
+planoApuracaoRouter.post("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)/avaliacoes-clientes", exigirAdminOuGestor, async (req: AuthenticatedRequest, res) => {
+  try {
+    const alvo = await resolverAlvo(req, res);
+    if (!alvo) return;
+    const { ciclo, participante, linha } = alvo;
+    if (ciclo.status === "rascunho") {
+      res.status(409).json({ error: "Publique o ciclo antes de gerar avaliações." });
+      return;
+    }
+    if (linha && linha.status !== "rascunho") {
+      res.status(409).json({ error: "A apuração já foi fechada: não é possível gerar novos links." });
+      return;
+    }
+    const codemp = Number(req.body?.codemp);
+    const codpro = Number(req.body?.codpro);
+    if (!Number.isInteger(codemp) || !Number.isInteger(codpro)) {
+      res.status(400).json({ error: "Escolha o atendimento (proposta) a avaliar." });
+      return;
+    }
+    const atendimento = (await atendimentosDoConsultor(participante.codfor)).find((x) => x.codemp === codemp && x.codpro === codpro);
+    if (!atendimento) {
+      res.status(400).json({ error: "Este consultor não tem alocação ativa nessa proposta." });
+      return;
+    }
+    const extra = typeof req.body?.descricao === "string" ? req.body.descricao.trim().slice(0, 160) : "";
+    const token = gerarToken();
+    const nomes = await carregarNomesDeConsultores([participante.codfor]);
+    const rotulo = `Avaliação de cliente — ${nomes.get(participante.codfor)?.nome ?? participante.codfor}, proposta ${codpro}`;
+    const criada = await prisma.$transaction(async (tx) => {
+      const f = await tx.planoAvaliacaoCliente.create({
+        data: {
+          cicloId: ciclo.id,
+          participanteId: participante.id,
+          codemp,
+          codpro,
+          codcli: atendimento.codcli,
+          clienteNome: atendimento.cliente?.slice(0, 120) ?? null,
+          descricao: (extra || atendimento.descricao || `Proposta ${codpro}`).slice(0, 160),
+          tokenHash: hashDoToken(token),
+          expiraEm: expiraEmDe(new Date()),
+          criadoPor: req.user!.userId,
+        },
+      });
+      await auditar(tx, req, { tipo: "participante", id: participante.id, rotulo }, EVENTOS_AUDITORIA.PLANO_AVALIACAO_LINK_GERADO, { metadata: { avaliacaoId: f.id, codemp, codpro, codcli: atendimento.codcli, cicloId: ciclo.id } });
+      return f;
+    });
+    res.status(201).json({ formulario: avaliacaoDto(criada, new Date()), token, caminho: `/avaliacao/${token}` });
+  } catch (error) {
+    handleError(res, error, "gerar-avaliacao-cliente");
+  }
+});
+
+planoApuracaoRouter.post("/avaliacoes-clientes/:id(\\d+)/cancelar", exigirAdminOuGestor, async (req: AuthenticatedRequest, res) => {
+  try {
+    const f = await prisma.planoAvaliacaoCliente.findUnique({ where: { id: Number(req.params.id) }, include: { participante: true } });
+    if (!f || !(await podeGerir(acessoDe(res), f.participante.codfor))) {
+      res.status(404).json({ error: "Avaliação não encontrada" });
+      return;
+    }
+    if (f.status !== "gerado") {
+      res.status(409).json({ error: f.status === "respondido" ? "O cliente já respondeu: a avaliação não pode ser cancelada." : "Este link já está cancelado." });
+      return;
+    }
+    const linha = await prisma.planoApuracao.findUnique({ where: { cicloId_participanteId: { cicloId: f.cicloId, participanteId: f.participanteId } } });
+    if (linha && linha.status !== "rascunho") {
+      res.status(409).json({ error: "A apuração já foi fechada." });
+      return;
+    }
+    const nomes = await carregarNomesDeConsultores([f.participante.codfor]);
+    const rotulo = `Avaliação de cliente — ${nomes.get(f.participante.codfor)?.nome ?? f.participante.codfor}, proposta ${f.codpro}`;
+    const agora = new Date();
+    await prisma.$transaction(async (tx) => {
+      // A condição vai no UPDATE: se o cliente respondeu agora há pouco, o cancelamento não passa por cima.
+      const r = await tx.planoAvaliacaoCliente.updateMany({ where: { id: f.id, status: "gerado" }, data: { status: "cancelado", canceladoEm: agora } });
+      if (r.count !== 1) throw Object.assign(new Error("avaliacao-ja-respondida"), { codigo: "JA_RESPONDIDA" });
+      await auditar(tx, req, { tipo: "participante", id: f.participanteId, rotulo }, EVENTOS_AUDITORIA.PLANO_AVALIACAO_LINK_CANCELADO, { metadata: { avaliacaoId: f.id, codpro: f.codpro } });
+    });
+    res.json({ ok: true });
+  } catch (error) {
+    if ((error as { codigo?: string }).codigo === "JA_RESPONDIDA") {
+      res.status(409).json({ error: "O cliente acabou de responder: a avaliação não pode mais ser cancelada." });
+      return;
+    }
+    handleError(res, error, "cancelar-avaliacao-cliente");
+  }
+});
+
 const CAMPOS_LANCAMENTO_AUDITADOS: Record<string, string> = {
   contratoAtivoNoCiclo: "Contrato ativo no ciclo",
   cicloCompleto: "Ciclo completo",
   interrupcaoDias: "Interrupção formal (dias)",
   competenciasPct: "Avaliação de Competências (%)",
   certificacoesCumpriu: "Certificações cumpridas",
-  clientesMedia: "Média da avaliação de clientes",
-  clientesRespostas: "Avaliações de clientes respondidas",
   caseCumpriu: "Case Técnico cumprido",
   eficienciaIndividualDecisao: "Decisão sobre a eficiência individual",
 };
@@ -474,8 +634,6 @@ planoApuracaoRouter.put("/apuracoes/:cicloId(\\d+)/:participanteId(\\d+)", exigi
       ...(e.interrupcaoDias !== undefined ? { interrupcaoDias: e.interrupcaoDias } : {}),
       ...(e.competenciasPct !== undefined ? { competenciasPct: e.competenciasPct } : {}),
       ...(e.certificacoesCumpriu !== undefined ? { certificacoesCumpriu: e.certificacoesCumpriu } : {}),
-      ...(e.clientesMedia !== undefined ? { clientesMedia: e.clientesMedia } : {}),
-      ...(e.clientesRespostas !== undefined ? { clientesRespostas: e.clientesRespostas } : {}),
       ...(e.caseCumpriu !== undefined ? { caseCumpriu: e.caseCumpriu } : {}),
       ...(e.eficienciaIndividualDecisao !== undefined ? { eficienciaIndividualDecisao: e.eficienciaIndividualDecisao } : {}),
       ...(e.manuais ? { manuais: manuaisNovos as unknown as Prisma.InputJsonValue } : {}),

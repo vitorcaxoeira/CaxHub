@@ -288,6 +288,7 @@ export interface ApuracaoDetalheResposta {
     statusRotulo: string;
     lancamentos: LancamentosDto;
     observacoes: Partial<Record<ChaveObservacao, string>>;
+    avaliacoesClientes: AvaliacoesClientesDto;
     lancadoEm: string | null;
     indicadores: IndicadorApuradoDto[];
     eficienciaIndividual: { cumpriu: boolean | null; nota: number | null; semBase: boolean | string[]; decisaoManual: boolean };
@@ -382,3 +383,42 @@ export function matrizDoRegulamento(base = 100): { ciclo: number; reforcador: nu
     return { ciclo: i + 1, reforcador, comGlobal: { pct: comGlobal, valor: valor(comGlobal) }, semGlobal: { pct: semGlobal, valor: valor(semGlobal) } };
   });
 }
+
+// ---------------------------------------------------------------- Avaliação de Clientes por link (6.2.1)
+
+export type EstadoAvaliacao = "gerado" | "respondido" | "cancelado" | "expirado";
+
+export interface AvaliacaoFormularioDto {
+  id: number;
+  codemp: number;
+  codpro: number;
+  cliente: string | null;
+  atendimento: string | null;
+  estado: EstadoAvaliacao;
+  criadoEm: string;
+  expiraEm: string;
+  respondidoEm: string | null;
+  /** Só nos respondidos. O comentário é qualitativo: aparece na devolutiva e não entra na média. */
+  notas?: (number | null)[];
+  comentario?: string | null;
+}
+
+export interface AvaliacoesClientesDto {
+  resumo: { respostas: number; media: number | null; abertos: number };
+  formularios: AvaliacaoFormularioDto[];
+}
+
+export interface AtendimentoAvaliavelDto {
+  codemp: number;
+  codpro: number;
+  codcli: number;
+  cliente: string | null;
+  descricao: string | null;
+}
+
+export const rotuloEstadoAvaliacao: Record<EstadoAvaliacao, string> = {
+  gerado: "Aguardando o cliente",
+  respondido: "Respondido",
+  cancelado: "Cancelado",
+  expirado: "Expirado",
+};

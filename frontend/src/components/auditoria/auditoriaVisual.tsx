@@ -857,6 +857,18 @@ export const CONFIG_EVENTO_AUDITORIA: Record<string, ConfigEvento> = {
     icone: IconeStatus,
     resumo: (e) => `Encerrou a apuração — ${rotuloEntidade(e)}`,
   },
+  PLANO_AVALIACAO_LINK_GERADO: {
+    tone: "primary",
+    rotuloGrupo: "Plano de Evolução",
+    icone: IconeStatus,
+    resumo: (e) => `Gerou um link de Avaliação de Cliente — ${rotuloEntidade(e)}`,
+  },
+  PLANO_AVALIACAO_LINK_CANCELADO: {
+    tone: "warning",
+    rotuloGrupo: "Plano de Evolução",
+    icone: IconeEdicao,
+    resumo: (e) => `Cancelou um link de Avaliação de Cliente — ${rotuloEntidade(e)}`,
+  },
 };
 
 // "3:30 h" a partir dos minutos gravados no metadata do evento (qualquer coisa que não seja número vira "—").

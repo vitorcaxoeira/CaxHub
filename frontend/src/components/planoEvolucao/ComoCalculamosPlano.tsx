@@ -153,7 +153,7 @@ export function ComoCalculamosPlano() {
           <li><b className="text-foreground">Upload de evidências:</b> certificações, case e competências são registrados pelo gestor, com uma linha de evidência. Não há envio de arquivos.</li>
           <li><b className="text-foreground">Cumprimento de cronogramas:</b> automático: % dos itens encerrados no ciclo até a data prevista de fim. Item sem data prevista não entra na conta. Vem desativado; o gestor define peso e meta.</li>
           <li><b className="text-foreground">Encerramento de tarefa:</b> o item do Senior não tem data de encerramento; o CaxHub a deriva do quadro (data em que o último cartão do item entrou na coluna final). Voltar um cartão reabre o item.</li>
-          <li><b className="text-foreground">Avaliação de Clientes por formulário:</b> o CaxHub não envia o formulário. O gestor lança o resultado na apuração.</li>
+          <li><b className="text-foreground">Avaliação de Clientes por formulário:</b> o gestor gera um link por atendimento (válido por 30 dias) e o envia ele mesmo ao cliente; o CaxHub não envia e-mail. O cliente responde sem login, uma vez, às 5 perguntas fixas (0 a 10). A média é a soma de todas as notas ÷ (5 × formulários respondidos), nunca média de médias, truncada em 2 casas; o comentário aberto não entra na conta. Com menos de 3 respondidos, o requisito é cumprido. Link ainda aberto segura a apuração: espere a resposta ou cancele o link.</li>
         </ul>
       </Cartao>
     </div>

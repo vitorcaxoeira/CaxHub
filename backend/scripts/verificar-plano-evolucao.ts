@@ -24,6 +24,7 @@ import {
 } from "../src/domain/planoEvolucao/regras";
 import { ItemNoCiclo, avaliarMeta, indiceDe, indicesDoCiclo } from "../src/domain/planoEvolucao/eficienciaItens";
 import { apontamentoOnline, avaliarOnline, cumpreEficienciaIndividual, ehOnline } from "../src/domain/planoEvolucao/eficienciaIndividual";
+import { PERGUNTAS_AVALIACAO, calcularMediaClientes, estadoDoLink, expiraEmDe, gerarToken, hashDoToken, tokenComFormatoValido, validarResposta } from "../src/domain/planoEvolucao/avaliacaoCliente";
 import { ItemEncerrado, avaliarCronograma, avaliarGlobal, calcularIndiceGlobal, cronogramaDoConsultor } from "../src/domain/planoEvolucao/eficienciaGlobal";
 import { INDICADORES_PADRAO, ParametrosDaPrevia, montarPrevia } from "../src/domain/planoEvolucao/previa";
 import {
@@ -476,6 +477,47 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   const efet = apurarCiclo({ baseCentavos: 10000, consecutivos: 9 }, ent);
   const memE = montarMemoriaDeCalculo({ ...snap, estadoAntes: { baseCentavos: 10000, consecutivos: 9 }, resultado: efet.resultado, estadoDepois: efet.proximo }, true);
   confere("memória da efetivação (10º ciclo): destaca e mostra o novo valor base", memE.secoes[4].linhas.some((l) => l.valor.includes("EFETIVAÇÃO") && (l.detalhe ?? "").replace(/ /g, " ").includes("R$ 109,50")), true);
+}
+
+// 18. Avaliação de Clientes por formulário (6.2.1/6.2.2): 5 perguntas, média de TODAS as notas, link com token.
+{
+  confere("são 5 perguntas fixas, numeradas de 1 a 5", PERGUNTAS_AVALIACAO.map((q) => q.numero), [1, 2, 3, 4, 5]);
+  const f = (...n: number[]) => ({ nota1: n[0], nota2: n[1], nota3: n[2], nota4: n[3], nota5: n[4] });
+  const m = calcularMediaClientes([f(10, 10, 10, 10, 10), f(6, 6, 6, 6, 6), f(8, 8, 8, 8, 8)]);
+  confere("média = soma de todas as notas ÷ (5 × formulários): 120 ÷ 15 = 8,00", [m.respostas, m.somaNotas, m.qtdNotas, m.media], [3, 120, 15, 8]);
+  confere("sem formulário respondido não há média", calcularMediaClientes([]), { respostas: 0, somaNotas: 0, qtdNotas: 0, media: null });
+  confere("7,996 não arredonda para 8,00 (a meta é igual ou superior a 8,0): trunca em 7,99", calcularMediaClientes([...Array.from({ length: 49 }, () => f(8, 8, 8, 8, 8)), f(8, 8, 8, 8, 7)]).media, 7.99);
+  confere("formulário sem as 5 notas não conta como resposta", calcularMediaClientes([f(9, 9, 9, 9, 9), { nota1: 5, nota2: null, nota3: null, nota4: null, nota5: null }]).respostas, 1);
+  confere("a média alimenta a regra do 6.2.2 (menos de 3 = cumprido; 3 ou mais = média >= 8,0)", [avaliacaoClientesCumprida(null, 0), avaliacaoClientesCumprida(5, 2), avaliacaoClientesCumprida(7.99, 3), avaliacaoClientesCumprida(8, 3)], [true, true, false, true]);
+
+  const ok = validarResposta({ nota1: 0, nota2: 10, nota3: 7, nota4: 8, nota5: 9, comentario: "  Mais agilidade nas respostas  " });
+  confere("resposta válida: notas e comentário aparado", ok.ok && [ok.notas, ok.comentario], [[0, 10, 7, 8, 9], "Mais agilidade nas respostas"]);
+  confere("comentário vazio vira nulo (campo opcional)", validarResposta({ nota1: 1, nota2: 1, nota3: 1, nota4: 1, nota5: 1, comentario: "   " }).ok && (validarResposta({ nota1: 1, nota2: 1, nota3: 1, nota4: 1, nota5: 1, comentario: "   " }) as { comentario: string | null }).comentario, null);
+  for (const [nome, corpo] of [
+    ["nota 11", { nota1: 11, nota2: 1, nota3: 1, nota4: 1, nota5: 1 }],
+    ["nota negativa", { nota1: -1, nota2: 1, nota3: 1, nota4: 1, nota5: 1 }],
+    ["nota decimal", { nota1: 7.5, nota2: 1, nota3: 1, nota4: 1, nota5: 1 }],
+    ["nota em texto", { nota1: "9", nota2: 1, nota3: 1, nota4: 1, nota5: 1 }],
+    ["falta a 5ª nota", { nota1: 1, nota2: 1, nota3: 1, nota4: 1 }],
+    ["corpo vazio", null],
+    ["comentário de 1001 caracteres", { nota1: 1, nota2: 1, nota3: 1, nota4: 1, nota5: 1, comentario: "x".repeat(1001) }],
+  ] as [string, unknown][]) confere(`resposta inválida recusada: ${nome}`, validarResposta(corpo).ok, false);
+
+  const t1 = gerarToken();
+  const t2 = gerarToken();
+  confere("token: 43 caracteres base64url, único a cada chamada, formato válido", [t1.length, t1 !== t2, tokenComFormatoValido(t1)], [43, true, true]);
+  confere("token fora do formato é barrado antes do banco", [tokenComFormatoValido("abc"), tokenComFormatoValido(`${t1}x`), tokenComFormatoValido(`${"a".repeat(42)}!`), tokenComFormatoValido(undefined), tokenComFormatoValido({})], [false, false, false, false, false]);
+  confere("o hash do token é sha256 em hexa (64 caracteres), estável e diferente do token", [hashDoToken(t1).length, hashDoToken(t1) === hashDoToken(t1), hashDoToken(t1) !== t1, hashDoToken(t1) !== hashDoToken(t2)], [64, true, true, true]);
+
+  const agora = new Date("2027-05-10T12:00:00Z");
+  const exp = expiraEmDe(agora);
+  confere("o link vale 30 dias", (exp.getTime() - agora.getTime()) / 86400000, 30);
+  confere("estado do link: gerado dentro do prazo, expirado depois, respondido e cancelado são definitivos", [
+    estadoDoLink({ status: "gerado", expiraEm: exp }, agora),
+    estadoDoLink({ status: "gerado", expiraEm: exp }, new Date(exp.getTime() + 1)),
+    estadoDoLink({ status: "respondido", expiraEm: exp }, new Date(exp.getTime() + 1e9)),
+    estadoDoLink({ status: "cancelado", expiraEm: exp }, agora),
+  ], ["gerado", "expirado", "respondido", "cancelado"]);
 }
 
 console.log(`${total - falhas}/${total} asserções ok`);

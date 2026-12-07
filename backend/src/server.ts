@@ -46,6 +46,7 @@ import { scheduleKyriaCustomerHoursSync } from "./kyria/customerHoursSync";
 import { scheduleKyriaTimeEntriesSync } from "./kyria/timeEntriesSync";
 import { scheduleKyriaTicketLabelsSync } from "./kyria/ticketLabelsSync";
 import { alocacaoRouter } from "./routes/alocacao";
+import { planoAvaliacaoPublicaRouter } from "./routes/planoAvaliacaoPublica";
 import { eficienciaRouter } from "./routes/eficiencia";
 import { planoEvolucaoRouter } from "./routes/planoEvolucao";
 import { solicitacoesExcedenteRouter } from "./routes/solicitacoesExcedente";
@@ -210,6 +211,8 @@ app.use("/sync-kyria", syncKyriaRouter);
 app.use("/alocacao", alocacaoRouter);
 app.use("/eficiencia", eficienciaRouter);
 app.use("/plano-evolucao", planoEvolucaoRouter);
+// ÚNICA rota pública do CaxHub (sem login): o cliente responde a Avaliação de Clientes do Plano de Evolução por link com token.
+app.use("/publico/avaliacao-cliente", planoAvaliacaoPublicaRouter);
 app.use("/solicitacoes-excedente", solicitacoesExcedenteRouter);
 app.use("/solicitacoes-apontamento", solicitacoesApontamentoRouter);
 app.use("/solicitacoes-ajuste", solicitacoesAjusteRouter);
