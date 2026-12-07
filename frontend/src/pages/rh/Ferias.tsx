@@ -1,12 +1,44 @@
 import { Aviso, GradeKpis, Kpi, LinkOrigem, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
 import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
 import { TIPOS_FERIAS } from "../../components/rh/origem/ferias";
-import { BarrasH, Colunas, GradeDePaineis } from "../../components/rh/graficos";
+import { BarrasH, Colunas, GradeDePaineis, LinhaDoTempo, type ItemTempo } from "../../components/rh/graficos";
 import { fmtData, fmtDec, fmtInt, fmtMoeda, fmtPessoas } from "../../components/rh/formato";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
 
+interface GozoNoPeriodo {
+  numemp: number;
+  tipcol: number;
+  numcad: number;
+  nome: string | null;
+  centroCusto: string;
+  inicio: string;
+  fim: string;
+  dias: number;
+  abono: number;
+  diasNoPeriodo: number;
+  tipo: string;
+}
+
+/** Uma linha por pessoa, com uma barra por gozo (quem tem dois gozos no período fica com duas barras na mesma linha). */
+function itensDaLinhaDoTempo(gozos: GozoNoPeriodo[]): ItemTempo[] {
+  const porPessoa = new Map<string, ItemTempo>();
+  for (const g of gozos) {
+    const id = `${g.numemp}|${g.tipcol}|${g.numcad}`;
+    const item = porPessoa.get(id) ?? { id, rotulo: g.nome ?? `Matrícula ${g.numcad}`, detalhe: g.centroCusto, faixas: [] };
+    item.faixas.push({
+      inicio: g.inicio,
+      fim: g.fim,
+      titulo: `${g.nome ?? `Matrícula ${g.numcad}`}: ${fmtData(g.inicio)} a ${fmtData(g.fim)} · ${fmtDec(g.dias)} dias${g.abono > 0 ? ` (+ ${fmtDec(g.abono)} de abono)` : ""}${g.tipo === "Coletiva" ? " · coletiva" : ""}`,
+      cor: g.tipo === "Coletiva" ? "warning" : "primary",
+    });
+    porPessoa.set(id, item);
+  }
+  return [...porPessoa.values()];
+}
+
 interface Ferias extends RespostaBase {
   referencia: string;
+  periodo: { de: string; ate: string };
   kpis: {
     colaboradoresComFeriasVencidas: number;
     diasVencidos: number;
@@ -16,11 +48,14 @@ interface Ferias extends RespostaBase {
     saldoTotalDeDias: number;
     colaboradoresComSaldo: number;
     gozandoFerias: number;
+    deFeriasNoPeriodo: number;
+    diasDeFeriasNoPeriodo: number;
     passivoEstimadoDaDobra: number | null;
   };
   faixas: { rotulo: string; colaboradores: number; periodos: number; dias: number }[];
   vencidasPorCentroCusto: { rotulo: string; qtd: number; dias: number | null }[];
   programadas: { rotulo: string; colaboradores: number; dias: number }[];
+  noPeriodo: GozoNoPeriodo[] | null;
   lista: { nome: string | null; periodosVencidos: number; diasVencidos: number; limiteMaisAntigo: string; passivoEstimado: number }[] | null;
 }
 
@@ -28,11 +63,12 @@ export function Ferias() {
   const { dados: d, carregando, erro } = useRh<Ferias>("ferias");
   const k = d?.kpis;
   const { pedido, abrir, porGrupo, fechar } = usePedidoDeOrigem();
+  const hoje = new Date().toISOString().slice(0, 10);
 
   return (
     <PaginaRh
       titulo="Férias"
-      pergunta="Quem está com férias vencidas (risco de pagar em dobro), quem vence em breve e como a programação dos próximos meses está distribuída?"
+      pergunta="Quem está de férias no período, quem está com férias vencidas (risco de pagar em dobro), quem vence em breve e como a programação dos próximos meses está distribuída?"
       resposta={d}
       carregando={carregando}
       erro={erro}
@@ -68,6 +104,42 @@ export function Ferias() {
               ajuda="Dias vencidos × salário diário × 4/3. Estimativa para priorizar; não é provisão contábil."
             />
           </GradeKpis>
+
+          <Painel
+            titulo="Quem está de férias no período"
+            descricao={
+              <>
+                De {fmtData(d.periodo.de)} a {fmtData(d.periodo.ate)}:{" "}
+                <LinkOrigem onClick={abrir({ indicador: "noPeriodo" })}>{fmtPessoas(k.deFeriasNoPeriodo)}</LinkOrigem> de férias, {fmtDec(k.diasDeFeriasNoPeriodo)} dias de gozo dentro do período.
+              </>
+            }
+            ajuda="Programação de férias do Senior (R040FEM) que encosta no período do filtro (De e Até). O Senior não informa o fim do gozo: ele é o início mais os dias de gozo menos 1, e o abono (dias vendidos) não o estende. Barra cortada: o gozo começa antes ou termina depois do período. Quem já saiu da empresa também aparece, se estava de férias no período."
+          >
+            {d.noPeriodo ? (
+              <div className="space-y-4">
+                <LinhaDoTempo de={d.periodo.de} ate={d.periodo.ate} itens={itensDaLinhaDoTempo(d.noPeriodo)} hoje={hoje} vazio="Ninguém de férias no período." />
+                {d.noPeriodo.length > 0 && (
+                  <Tabela
+                    chave="rh.ferias.noPeriodo"
+                    colunas={[
+                      { nome: "nome", tipo: "texto", titulo: "Colaborador", render: (l) => l.nome },
+                      { nome: "centroCusto", tipo: "texto", titulo: "Centro de custo", render: (l) => l.centroCusto },
+                      { nome: "inicio", tipo: "data", titulo: "Início", render: (l) => fmtData(l.inicio), alinhar: "dir" },
+                      { nome: "fim", tipo: "data", titulo: "Fim", render: (l) => fmtData(l.fim), alinhar: "dir" },
+                      { nome: "dias", tipo: "decimal", titulo: "Dias de gozo", render: (l) => fmtDec(l.dias), alinhar: "dir", formatarResumo: (v) => fmtDec(v) },
+                      { nome: "abono", tipo: "decimal", titulo: "Abono", render: (l) => fmtDec(l.abono), alinhar: "dir", formatarResumo: (v) => fmtDec(v) },
+                      { nome: "diasNoPeriodo", tipo: "inteiro", titulo: "Dias no período", render: (l) => fmtInt(l.diasNoPeriodo), alinhar: "dir", formatarResumo: (v) => fmtInt(v) },
+                      { nome: "tipo", tipo: "texto", titulo: "Tipo", render: (l) => l.tipo },
+                    ]}
+                    linhas={d.noPeriodo}
+                    vazio="Ninguém de férias no período."
+                  />
+                )}
+              </div>
+            ) : (
+              <Aviso tom="info">A lista nominal fica com o papel RH.</Aviso>
+            )}
+          </Painel>
 
           <GradeDePaineis>
             <Painel titulo="Situação dos períodos em aberto" descricao="Onde estão os dias de férias ainda não gozados." ajuda="Em aquisição: o período ainda não completou. No prazo: completo, com mais de 120 dias até o limite. A vencer: entre 0 e 120 dias do limite de concessão. Vencidas: o limite passou.">

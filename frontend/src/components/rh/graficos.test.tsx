@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BarrasH, Colunas, Ponte, Rosca } from "./graficos";
+import { BarrasH, Colunas, LinhaDoTempo, Ponte, Rosca } from "./graficos";
 import { grupoAbre } from "./ModalOrigemRh";
 
 // Clique dos gráficos que abre os dados de origem: só o item com ação vira botão; sem `aoClicar`, o gráfico fica como era.
@@ -70,5 +70,38 @@ describe("gráficos clicáveis", () => {
   it("o grupo 'Demais' não abre", () => {
     expect(grupoAbre("Demais (grupos com menos de 3)")).toBe(false);
     expect(grupoAbre("Demais setores")).toBe(true);
+  });
+});
+
+describe("linha do tempo de férias", () => {
+  const de = "2026-07-01";
+  const ate = "2026-07-31";
+  const faixa = (inicio: string, fim: string) => ({ inicio, fim, titulo: `${inicio} a ${fim}` });
+  const barras = (html: string) => (html.match(/data-faixa/g) ?? []).length;
+
+  it("uma linha por pessoa, com uma barra por gozo (cabeçalho do eixo não conta como pessoa)", () => {
+    const itens = [
+      { rotulo: "Ana", faixas: [faixa("2026-07-06", "2026-07-15"), faixa("2026-07-20", "2026-07-24")] },
+      { rotulo: "Beto", faixas: [faixa("2026-07-10", "2026-07-19")] },
+    ];
+    const html = renderToStaticMarkup(<LinhaDoTempo de={de} ate={ate} itens={itens} />);
+    expect((html.match(/<li/g) ?? []).length).toBe(3);
+    expect(barras(html)).toBe(3);
+  });
+
+  it("barra cortada nas pontas perde o arredondamento, e gozo fora do período não desenha barra", () => {
+    const html = renderToStaticMarkup(
+      <LinhaDoTempo de={de} ate={ate} itens={[{ rotulo: "Cida", faixas: [faixa("2026-06-25", "2026-07-04"), faixa("2026-08-03", "2026-08-12")] }]} />,
+    );
+    expect(barras(html)).toBe(1);
+    expect(html).not.toContain("rounded-l-full");
+    expect(html).toContain("rounded-r-full");
+  });
+
+  it("sem pessoas mostra o aviso, e a marca de hoje só aparece dentro do período", () => {
+    expect(renderToStaticMarkup(<LinhaDoTempo de={de} ate={ate} itens={[]} vazio="Ninguém de férias." />)).toContain("Ninguém de férias.");
+    const itens = [{ rotulo: "Ana", faixas: [faixa("2026-07-06", "2026-07-15")] }];
+    expect(renderToStaticMarkup(<LinhaDoTempo de={de} ate={ate} itens={itens} hoje="2026-07-10" />)).toContain('title="Hoje"');
+    expect(renderToStaticMarkup(<LinhaDoTempo de={de} ate={ate} itens={itens} hoje="2026-09-01" />)).not.toContain('title="Hoje"');
   });
 });

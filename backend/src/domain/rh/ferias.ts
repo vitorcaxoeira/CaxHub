@@ -49,6 +49,43 @@ function periodosEmAberto(cond: Prisma.Sql, ate: string): Promise<Periodo[]> {
 /** Estimativa do que a dobra paga a mais: dias vencidos × salário diário × 4/3. */
 const custoDaDobra = (p: { valsal: number | null; saldo: number }) => ((p.valsal ?? 0) / 30) * p.saldo * (1 + 1 / 3);
 
+const DIA_MS = 86_400_000;
+const emMs = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
+
+/** Dias do gozo [inicio, fim] (ambos inclusive, AAAA-MM-DD) que caem dentro do período [de, ate]. Zero quando não se encostam. */
+export function diasDoGozoNoPeriodo(inicio: string, fim: string, de: string, ate: string): number {
+  const a = Math.max(emMs(inicio), emMs(de));
+  const b = Math.min(emMs(fim), emMs(ate));
+  return b < a ? 0 : Math.round((b - a) / DIA_MS) + 1;
+}
+
+/** Um gozo de férias (R040FEM) que encosta no período do filtro. */
+export interface GozoNoPeriodo {
+  numemp: number; tipcol: number; numcad: number; nome: string | null; centroCusto: string;
+  inicio: string; fim: string; dias: number; abono: number; diasNoPeriodo: number; tipo: string;
+}
+
+/** Férias programadas ou gozadas que encostam em [f.de, f.ate]. O Senior não preenche o fim (R040FEM.FimFer vem vazio): o gozo termina em
+ * início + dias de gozo − 1, e o abono (dias vendidos) não estende o gozo. Não filtra situação do colaborador: quem já saiu também esteve de
+ * férias no passado. */
+async function feriasNoPeriodo(f: FiltroRh, individual: boolean): Promise<GozoNoPeriodo[]> {
+  const centro = await rotuladorDeCentro();
+  const linhas = await consulta<{ numemp: number; tipcol: number; numcad: number; nome: string | null; ccu: string | null; inicio: string; fim: string; dias: number; abono: number; tipfer: string | null }>(Prisma.sql`
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, c.codccu AS ccu, fe.inifer::text AS inicio,
+           (fe.inifer + GREATEST(COALESCE(fe.diafer, 0)::int, 1) - 1)::text AS fim,
+           COALESCE(fe.diafer, 0)::float8 AS dias, COALESCE(fe.diaabo, 0)::float8 AS abono, fe.tipfer
+    FROM hcm_programacao_ferias fe
+    JOIN hcm_colaboradores c ON c.numemp = fe.numemp AND c.tipcol = fe.tipcol AND c.numcad = fe.numcad
+    WHERE ${condicoesColaborador(f)} AND fe.removido_em_senior IS NULL AND fe.inifer <= ${f.ate}::date
+      AND fe.inifer + GREATEST(COALESCE(fe.diafer, 0)::int, 1) - 1 >= ${f.de}::date
+    ORDER BY fe.inifer, c.nomfun`);
+  return linhas.map((l) => ({
+    numemp: l.numemp, tipcol: l.tipcol, numcad: l.numcad, nome: nomeVisivel(l.nome, individual), centroCusto: centro(l.ccu),
+    inicio: l.inicio, fim: l.fim, dias: l.dias, abono: l.abono, diasNoPeriodo: diasDoGozoNoPeriodo(l.inicio, l.fim, f.de, f.ate),
+    tipo: l.tipfer === "C" ? "Coletiva" : "Normal",
+  }));
+}
+
 export async function ferias(f: FiltroRh, individual: boolean) {
   const cond = condicoesColaborador(f);
   const ate = f.ate;
@@ -86,13 +123,15 @@ export async function ferias(f: FiltroRh, individual: boolean) {
     SELECT count(DISTINCT (fe.numemp, fe.tipcol, fe.numcad))::int AS qtd
     FROM hcm_programacao_ferias fe
     JOIN hcm_colaboradores c ON c.numemp = fe.numemp AND c.tipcol = fe.tipcol AND c.numcad = fe.numcad
-    WHERE ${cond} AND c.sitafa <> 7 AND fe.removido_em_senior IS NULL AND fe.inifer <= ${ate}::date AND fe.inifer + (fe.diafer + fe.diaabo)::int > ${ate}::date`);
+    WHERE ${cond} AND c.sitafa <> 7 AND fe.removido_em_senior IS NULL AND fe.inifer <= ${ate}::date AND fe.inifer + GREATEST(COALESCE(fe.diafer, 0)::int, 1) > ${ate}::date`);
 
   const [saldoTotal] = await consulta<{ dias: number; colaboradores: number }>(Prisma.sql`
     SELECT COALESCE(sum(p.qtdsld), 0)::float8 AS dias, count(DISTINCT (p.numemp, p.tipcol, p.numcad))::int AS colaboradores
     FROM hcm_periodos_ferias p
     JOIN hcm_colaboradores c ON c.numemp = p.numemp AND c.tipcol = p.tipcol AND c.numcad = p.numcad
     WHERE ${cond} AND c.sitafa <> 7 AND p.removido_em_senior IS NULL AND p.sitper = 0 AND p.qtdsld > 0 AND p.fimper <= ${ate}::date`);
+
+  const noPeriodo = await feriasNoPeriodo(f, individual);
 
   const lista = individual
     ? (() => {
@@ -115,6 +154,7 @@ export async function ferias(f: FiltroRh, individual: boolean) {
 
   return {
     referencia: ate,
+    periodo: { de: f.de, ate: f.ate },
     kpis: {
       colaboradoresComFeriasVencidas: pessoas(vencidas),
       diasVencidos: dias(vencidas),
@@ -124,6 +164,8 @@ export async function ferias(f: FiltroRh, individual: boolean) {
       saldoTotalDeDias: Math.round(num(saldoTotal.dias) * 10) / 10,
       colaboradoresComSaldo: saldoTotal.colaboradores,
       gozandoFerias: gozando.qtd,
+      deFeriasNoPeriodo: pessoasEm(noPeriodo),
+      diasDeFeriasNoPeriodo: Math.round(somaDe(noPeriodo, (l) => l.diasNoPeriodo) * 10) / 10,
       passivoEstimadoDaDobra: individual ? Math.round(passivo) : null,
     },
     faixas,
@@ -134,6 +176,8 @@ export async function ferias(f: FiltroRh, individual: boolean) {
     ),
     programadas: programadas.map((p) => ({ mes: p.mes, rotulo: rotuloMes(p.mes), colaboradores: p.colaboradores, dias: p.dias })),
     lista,
+    // Nominal: só para quem vê o individual (os totais do período ficam nos KPIs).
+    noPeriodo: individual ? noPeriodo : null,
     definicoes: {
       vencida: "Período aquisitivo completo, com saldo de dias, cujo limite de concessão (R040PER.LimCon) já passou: risco de pagar as férias em dobro (CLT art. 137).",
       passivo: "Estimativa para priorizar: dias vencidos × salário diário × 4/3. Não é provisão contábil.",
@@ -146,7 +190,7 @@ export async function ferias(f: FiltroRh, individual: boolean) {
 // Detalhe de origem dos indicadores: GET /rh/ferias/detalhe?indicador=...&grupo=...
 // ---------------------------------------------------------------------------------------------
 
-export const INDICADORES_FERIAS = ["vencidas", "vence60", "vence120", "saldoTotal", "passivo", "faixa", "centroCusto", "programacao", "gozando"] as const;
+export const INDICADORES_FERIAS = ["vencidas", "vence60", "vence120", "saldoTotal", "passivo", "faixa", "centroCusto", "programacao", "gozando", "noPeriodo"] as const;
 
 interface PeriodoDeOrigem {
   numemp: number; tipcol: number; numcad: number; nome: string | null; inicio: string; fim: string; limite: string; saldo: number; situacao: string;
@@ -163,7 +207,7 @@ async function feriasProgramadas(f: FiltroRh, quais: "proximas" | "emCurso"): Pr
   const quando =
     quais === "proximas"
       ? Prisma.sql`fe.inifer BETWEEN ${f.ate}::date AND (${somarMeses(f.ate, 6)}::date)`
-      : Prisma.sql`fe.inifer <= ${f.ate}::date AND fe.inifer + (fe.diafer + fe.diaabo)::int > ${f.ate}::date`;
+      : Prisma.sql`fe.inifer <= ${f.ate}::date AND fe.inifer + GREATEST(COALESCE(fe.diafer, 0)::int, 1) > ${f.ate}::date`;
   const linhas = await consulta<{ numemp: number; tipcol: number; numcad: number; nome: string | null; ccu: string | null; inicio: string; dias: number; abono: number }>(Prisma.sql`
     SELECT c.numemp, c.tipcol, c.numcad, c.nomfun AS nome, c.codccu AS ccu, fe.inifer::text AS inicio,
            COALESCE(fe.diafer, 0)::float8 AS dias, COALESCE(fe.diaabo, 0)::float8 AS abono
@@ -178,6 +222,24 @@ export async function detalheFerias(f: FiltroRh, p: PedidoDeDetalhe, individual:
   const em = `em ${dataBr(f.ate)}`;
   const umaCasa = (v: number) => Math.round(v * 10) / 10;
 
+  if (p.indicador === "noPeriodo") {
+    const linhas = await feriasNoPeriodo(f, individual);
+    const valor = pessoasEm(linhas);
+    return respostaDeOrigem<GozoNoPeriodo>(
+      {
+        tipoLinha: "noPeriodo", formato: "int", titulo: "De férias no período", subtitulo: `de ${dataBr(f.de)} a ${dataBr(f.ate)}`, valor,
+        conta: [
+          { rotulo: "Pessoas", conta: `${valor}` },
+          { rotulo: "Gozos", conta: `${linhas.length}` },
+          { rotulo: "Dias de gozo no período", conta: `${numBr(umaCasa(somaDe(linhas, (l) => l.diasNoPeriodo)))}` },
+        ],
+        nota: "Programação de férias do Senior (R040FEM) que encosta no período. O fim do gozo é o início mais os dias de gozo menos 1: o abono não estende o gozo.",
+        linhas,
+      },
+      individual, "centroCusto", ["diasNoPeriodo"]
+    );
+  }
+
   if (p.indicador === "programacao" || p.indicador === "gozando") {
     const proximas = p.indicador === "programacao";
     const todas = await feriasProgramadas(f, proximas ? "proximas" : "emCurso");
@@ -191,7 +253,7 @@ export async function detalheFerias(f: FiltroRh, p: PedidoDeDetalhe, individual:
           { rotulo: "Pessoas", conta: `${valor}` },
           { rotulo: "Dias de gozo", conta: `${numBr(umaCasa(somaDe(linhas, (l) => l.dias)))}` },
         ],
-        nota: g ? "Programação de férias do Senior, pelo mês de início." : "Início até a data de referência, com o gozo (mais o abono) ainda não terminado.",
+        nota: g ? "Programação de férias do Senior, pelo mês de início." : "Início até a data de referência, com o gozo ainda não terminado (início + dias de gozo; o abono não estende o gozo).",
         linhas,
       },
       individual, "centroCusto", ["dias"]

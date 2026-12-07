@@ -8,6 +8,7 @@ import { mediaMensal, mesFechadoAte, resumoDosMeses, turnoverDoMes } from "./tur
 import { agruparSemNomes, arred, media, mediana, noMes, pct, respostaDeOrigem, suprimir } from "./comum";
 import { INDICADORES_QUADRO } from "./quadro";
 import { iniciativaDaCausa } from "./dominios";
+import { diasDoGozoNoPeriodo } from "./ferias";
 
 const req = (query: Record<string, unknown>) => ({ query }) as unknown as Request;
 
@@ -186,4 +187,16 @@ test("detalhe: o mês corta o período do filtro nas pontas", () => {
   assert.deepEqual(noMes(f, "2026-03"), { de: "2026-03-15", ate: "2026-03-31" });
   assert.deepEqual(noMes(f, "2026-04"), { de: "2026-04-01", ate: "2026-04-30" });
   assert.deepEqual(noMes(f, "2026-11"), { de: "2026-11-01", ate: "2026-11-20" });
+});
+
+test("férias no período: conta só os dias do gozo que caem dentro de De e Até", () => {
+  // Dentro, começa antes, termina depois, cobre o período todo, fora dos dois lados e encostando no limite.
+  assert.equal(diasDoGozoNoPeriodo("2026-07-10", "2026-07-19", "2026-07-01", "2026-07-31"), 10);
+  assert.equal(diasDoGozoNoPeriodo("2026-06-25", "2026-07-04", "2026-07-01", "2026-07-31"), 4);
+  assert.equal(diasDoGozoNoPeriodo("2026-07-28", "2026-08-06", "2026-07-01", "2026-07-31"), 4);
+  assert.equal(diasDoGozoNoPeriodo("2026-06-01", "2026-09-01", "2026-07-01", "2026-07-31"), 31);
+  assert.equal(diasDoGozoNoPeriodo("2026-05-01", "2026-05-30", "2026-07-01", "2026-07-31"), 0);
+  assert.equal(diasDoGozoNoPeriodo("2026-08-01", "2026-08-30", "2026-07-01", "2026-07-31"), 0);
+  assert.equal(diasDoGozoNoPeriodo("2026-07-31", "2026-08-09", "2026-07-01", "2026-07-31"), 1);
+  assert.equal(diasDoGozoNoPeriodo("2026-06-21", "2026-07-01", "2026-07-01", "2026-07-31"), 1);
 });
