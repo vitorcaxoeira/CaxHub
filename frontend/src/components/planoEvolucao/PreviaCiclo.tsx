@@ -49,12 +49,12 @@ export function PreviaCiclo({ previa }: { previa: PreviaResposta }) {
           rotulo="Eficiência global da área"
           valor={pctNum(g.indice)}
           sub={g.meta != null ? `meta ${pctNum(g.meta)}` : "meta ainda não definida"}
-          medidor={g.indice != null ? g.indice / 100 : undefined}
+          medidor={g.indice != null && g.meta != null ? Math.min(1, g.indice / g.meta) : undefined}
           tom={semBaseGlobal ? "off" : tomDaMeta(g.atingiu)}
-          dica="Horas dentro do orçado do item ÷ horas executadas, em todos os itens da área, no ciclo. É coletiva: todos os consultores recebem o mesmo resultado."
+          dica="Σ horas orçadas ÷ Σ horas executadas dos itens da área encerrados no ciclo, sem teto. É coletiva: todos os consultores recebem o mesmo resultado."
         />
-        <Indicador rotulo="Horas da área no ciclo" valor={<>{hn(g.executadoMin)}<small className="ml-0.5 text-[13px] font-medium text-muted">h</small></>} sub={`${hn(g.dentroMin)} h dentro do orçado · ${hn(g.acimaMin)} h acima`} />
-        <Indicador rotulo="Itens com horas" valor={g.itens} sub={`departamentos: ${ciclo.departamentosAreaRotulos.join(" e ")}`} />
+        <Indicador rotulo="Orçado × executado" valor={<>{hn(g.orcadoMin)}<small className="ml-0.5 text-[13px] font-medium text-muted">h</small></>} sub={`${hn(g.executadoMin)} h executadas · ${g.itensSemHora} item(ns) sem hora fora da conta`} />
+        <Indicador rotulo="Itens encerrados no ciclo" valor={g.itens} sub={`departamentos: ${ciclo.departamentosAreaRotulos.join(" e ")}`} />
         <Indicador rotulo="Participantes avaliados" valor={consultores.length} sub="online = só Start/Stop" />
       </div>
 

@@ -71,7 +71,7 @@ export function validarEdicaoCiclo(corpo: unknown): Validacao<EdicaoCiclo> {
 
   const meta = numeroOuNulo(c.metaEficienciaGlobal);
   if (meta !== undefined) {
-    if (Number.isNaN(meta) || (meta !== null && (meta <= 0 || meta > 100))) return erro("A meta do índice global é um percentual entre 0 e 100.");
+    if (Number.isNaN(meta) || (meta !== null && (meta <= 0 || meta > 500))) return erro("A meta do índice global é um percentual maior que 0 e até 500 (o índice Σ orçado ÷ Σ executado pode passar de 100%).");
     saida.metaEficienciaGlobal = meta;
   }
 

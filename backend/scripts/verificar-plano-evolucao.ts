@@ -24,6 +24,7 @@ import {
 } from "../src/domain/planoEvolucao/regras";
 import { ItemNoCiclo, avaliarMeta, indiceDe, indicesDoCiclo } from "../src/domain/planoEvolucao/eficienciaItens";
 import { apontamentoOnline, avaliarOnline, cumpreEficienciaIndividual, ehOnline } from "../src/domain/planoEvolucao/eficienciaIndividual";
+import { ItemEncerrado, avaliarCronograma, avaliarGlobal, calcularIndiceGlobal, cronogramaDoConsultor } from "../src/domain/planoEvolucao/eficienciaGlobal";
 import { INDICADORES_PADRAO, ParametrosDaPrevia, montarPrevia } from "../src/domain/planoEvolucao/previa";
 import {
   CicloAnterior,
@@ -278,7 +279,7 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   confere("só o que veio no corpo entra na edição", validarEdicaoCiclo({ amostraMinimaHoras: 3 }), { ok: true, dados: { amostraMinimaHoras: 3 } });
   confere("meta nula limpa a meta global", validarEdicaoCiclo({ metaEficienciaGlobal: null }), { ok: true, dados: { metaEficienciaGlobal: null } });
   const ruins: [string, unknown][] = [
-    ["meta > 100", { metaEficienciaGlobal: 101 }],
+    ["meta acima de 500", { metaEficienciaGlobal: 501 }],
     ["meta 0", { metaEficienciaGlobal: 0 }],
     ["meta texto", { metaEficienciaGlobal: "abc" }],
     ["departamento inexistente", { departamentosArea: [99] }],
@@ -344,9 +345,12 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
     [3, [{ minutos: h(5), origem: "ao_vivo" as const }]],
   ]);
   const part = (id: number, base: number | null, consecutivos = 0) => ({ id, codfor: id, nome: `Consultor ${id}`, baseCentavos: base, consecutivosAntes: consecutivos });
-  const r = montarPrevia(params, [part(1, 10000), part(2, 10000, 4), part(3, null)], itens, online);
+  // Itens ENCERRADOS no ciclo (item 6.5): 100 h orçadas / 95 h executadas (índice 105,3%, sem teto) + um 3º sem hora que fica fora.
+  const enc = (n: number, orcadoH: number, execH: number, fim: string | null, encerradoEm: string, codfors: number[]): ItemEncerrado => ({ codemp: 1, codpro: 100 + n, seqite: 1, orcadoMin: h(orcadoH), executadoMin: h(execH), encerradoEm, dataPrevistaFim: fim, codfors });
+  const encerrados = [enc(1, 60, 55, "2027-03-31", "2027-03-30", [1]), enc(2, 40, 40, "2027-03-31", "2027-04-05", [1, 2]), enc(3, 10, 0, null, "2027-05-02", [3])];
+  const r = montarPrevia(params, [part(1, 10000), part(2, 10000, 4), part(3, null)], itens, online, encerrados);
 
-  confere("global da área: 55 h dentro de 95 h (57,9%) abaixo da meta de 60%", [r.global.executadoMin, r.global.dentroMin, r.global.atingiu], [h(95), h(55), false]);
+  confere("global da área = Σ orçado ÷ Σ executado dos itens encerrados (100 h ÷ 95 h = 105,3%, SEM teto) e atinge a meta de 60%", [r.global.orcadoMin, r.global.executadoMin, r.global.itens, r.global.itensSemHora, Math.round(r.global.indice! * 10) / 10, r.global.atingiu], [h(100), h(95), 2, 1, 105.3, true]);
   const c1 = r.consultores[0], c2 = r.consultores[1], c3 = r.consultores[2];
   confere("consultor 1: 60 h, 50 h dentro (83,3%), meta 80% atingida", [c1.produtividade.horasMin, c1.produtividade.dentroMin, c1.produtividade.atingiu], [h(60), h(50), true]);
   confere("consultor 1: online 100% (60 de 60 h), meta 50% atingida", [c1.online.indice, c1.online.atingiu], [100, true]);
@@ -360,11 +364,20 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
   confere("requisitos do gestor ficam pendentes", c1.pendentes.slice(0, 4), ["competencias", "certificacoes", "avaliacaoClientes", "caseTecnico"]);
 
   // Meta global atingida muda só o 5º ponto, nunca derruba o ciclo.
-  const ating = montarPrevia({ ...params, metaEficienciaGlobal: 50 }, [part(1, 10000, 2)], itens, online);
+  const ating = montarPrevia({ ...params, metaEficienciaGlobal: 50 }, [part(1, 10000, 2)], itens, online, encerrados);
+  const naoAting = montarPrevia({ ...params, metaEficienciaGlobal: 110 }, [part(1, 10000, 2)], itens, online, encerrados);
+  confere("meta acima do índice (110 > 105,3): global não atingido, o ciclo vira 5% (4% + reforçador 1,0), sem derrubar", [naoAting.global.atingiu, naoAting.consultores[0].projecao!.semGlobal.percentualBp], [false, 500]);
   confere("global atingido: o resultado 'com global' é o mesmo cenário pontuado", [ating.global.atingiu, ating.consultores[0].projecao!.comGlobal.percentualBp, ating.consultores[0].projecao!.semGlobal.percentualBp], [true, 600, 500]);
-  confere("meta global ausente: não conclui, e o ciclo segue projetável", [montarPrevia({ ...params, metaEficienciaGlobal: null }, [part(1, 10000)], itens, online).global.atingiu], [null]);
+  confere("meta global ausente: não conclui, e o ciclo segue projetável", [montarPrevia({ ...params, metaEficienciaGlobal: null }, [part(1, 10000)], itens, online, encerrados).global.atingiu], [null]);
   // Sem nenhum participante o global da ÁREA continua calculado.
-  confere("sem participantes o global da área existe", montarPrevia(params, [], itens, online).global.executadoMin, h(95));
+  confere("sem participantes o global da área existe", montarPrevia(params, [], itens, online, encerrados).global.executadoMin, h(95));
+  confere("sem itens encerrados no ciclo o global fica sem base (nunca 0% falso)", [montarPrevia(params, [], itens, online, []).global.semBase, montarPrevia(params, [], itens, online, []).global.indice], [true, null]);
+
+  // Cumprimento de cronogramas por consultor: consultor 1 tem 2 itens com data (1 no prazo, 1 atrasado); consultor 3 só tem item sem data.
+  confere("cronograma do consultor 1: 1 de 2 no prazo = 50%", [c1.cronograma.itens, c1.cronograma.comData, c1.cronograma.noPrazo, c1.cronograma.indice], [2, 2, 1, 50]);
+  confere("cronograma do consultor 3: item sem data prevista = sem base (não reprova)", [c3.cronograma.itens, c3.cronograma.comData, c3.cronograma.semBase, c3.cronograma.atingiu], [1, 0, true, null]);
+  const comCronograma = montarPrevia({ ...params, indicadores: [...params.indicadores, { chave: "cronograma", tipo: "automatico", peso: 0, meta: 80, ativo: true }] }, [part(1, 10000)], itens, online, encerrados);
+  confere("cronograma ativo com meta 80%: 50% não atinge", comCronograma.consultores[0].cronograma.atingiu, false);
 }
 
 // 16. Apuração (Fase 2): pendências de lançamento, indicadores do ciclo, sequência derivada e memória de cálculo.
@@ -443,7 +456,7 @@ const valores = (r: { valorHoraCentavos: number }[]) => r.map((x) => x.valorHora
     lancamentos: completo(),
     indicadores: todos,
     eficienciaIndividual: { cumpriu: true, nota: 100, pontos: 100, base: 100, semBase: [], decisaoManual: false },
-    global: { indice: 78.5, meta: 75, atingiu: true, semBase: false, executadoMin: h(5000), dentroMin: h(3925), acimaMin: h(1075), itens: 300, calculadoEm: "2027-06-17T12:00:00.000Z" },
+    global: { indice: 105.3, meta: 100, atingiu: true, semBase: false, orcadoMin: h(5265), executadoMin: h(5000), itens: 300, itensSemHora: 4, calculadoEm: "2027-06-17T12:00:00.000Z" },
     entrada: ent,
     resultado: resultado.resultado,
     estadoDepois: resultado.proximo,

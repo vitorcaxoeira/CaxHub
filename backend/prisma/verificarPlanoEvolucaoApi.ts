@@ -14,6 +14,8 @@ import { auditoriaRouter } from "../src/routes/auditoria";
 import { planoEvolucaoRouter } from "../src/routes/planoEvolucao";
 import { carregarItensDoCiclo } from "../src/domain/planoEvolucao/planoEvolucaoDados";
 import { indicesDoCiclo } from "../src/domain/planoEvolucao/eficienciaItens";
+import { calcularIndiceGlobal } from "../src/domain/planoEvolucao/eficienciaGlobal";
+import { carregarItensEncerrados } from "../src/domain/encerramentoItem";
 
 let falhas = 0;
 let total = 0;
@@ -130,7 +132,7 @@ async function main() {
     confere("não publica sem meta, e diz o que falta", pub0.status === 400 && Array.isArray(pub0.corpo.pendencias) && pub0.corpo.pendencias.length >= 2, JSON.stringify(pub0.corpo).slice(0, 200));
 
     const invalidos = [
-      { metaEficienciaGlobal: 150 },
+      { metaEficienciaGlobal: 501 },
       { departamentosArea: [99] },
       { departamentosArea: [] },
       { amostraMinimaHoras: -1 },
@@ -295,13 +297,14 @@ async function main() {
     confere("prévia = 200, sem o campo 'ensaio'", prev.status === 200 && prev.corpo.ensaio === undefined && prev.corpo.mostraValores === true, JSON.stringify(prev.corpo).slice(0, 160));
     if (prev.status === 200) {
       // O global da prévia tem que bater com o motor rodando direto sobre os mesmos itens.
-      const direto = indicesDoCiclo(await carregarItensDoCiclo({ inicio: "2099-01-01", fim: "2099-06-30", departamentosArea: cPrev!.departamentosArea }));
-      confere("global da prévia = motor sobre os mesmos itens", prev.corpo.global.executadoMin === direto.global.executado && prev.corpo.global.dentroMin === direto.global.dentro && prev.corpo.global.acimaMin === direto.global.acima, JSON.stringify(prev.corpo.global));
+      const direto = calcularIndiceGlobal(await carregarItensEncerrados({ inicio: "2099-01-01", fim: "2099-06-30", departamentosArea: cPrev!.departamentosArea }));
+      confere("global da prévia = motor sobre os mesmos itens encerrados", prev.corpo.global.orcadoMin === direto.orcadoMin && prev.corpo.global.executadoMin === direto.executadoMin && prev.corpo.global.itens === direto.itens && prev.corpo.global.itensSemHora === direto.itensSemHora, JSON.stringify(prev.corpo.global));
+      const diretoHoras = indicesDoCiclo(await carregarItensDoCiclo({ inicio: "2099-01-01", fim: "2099-06-30", departamentosArea: cPrev!.departamentosArea }));
       for (const a of adesoes) {
         const c = prev.corpo.consultores.find((x: any) => x.codfor === a.codfor);
         confere(`consultor ${a.codfor} aparece na prévia`, !!c);
         if (!c) continue;
-        const d = direto.porConsultor.get(a.codfor);
+        const d = diretoHoras.porConsultor.get(a.codfor);
         confere(`consultor ${a.codfor}: horas e produtividade batem com o motor`, c.produtividade.horasMin === (d?.executado ?? 0) && c.produtividade.dentroMin === (d?.dentro ?? 0));
         confere(`consultor ${a.codfor}: os requisitos do gestor ficam pendentes e há projeção`, ["competencias", "certificacoes", "avaliacaoClientes", "caseTecnico"].every((k) => c.pendentes.includes(k)) && c.projecao?.comGlobal?.statusRotulo !== undefined, JSON.stringify(c.projecao));
       }

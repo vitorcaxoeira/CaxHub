@@ -62,9 +62,9 @@ export function ComoCalculamosPlano() {
     [
       "Eficiência individual e global",
       <>
-        <Cod>horas dentro do orçado ÷ horas executadas</Cod>. A <b>individual</b> usa só as horas do consultor nos itens da área; a <b>global</b> soma todos os consultores nos itens da área (por padrão, itens de Consultoria
-        ERP e HCM). Tem teto de 100%. Diferença consciente do texto do regulamento (Σ orçado ÷ Σ executado das tarefas encerradas): o item do Senior não tem data de encerramento, então essa conta não existe. A meta é
-        escrita nesta escala.
+        A <b>individual</b> (produtividade) continua hora a hora: <Cod>horas dentro do orçado ÷ horas executadas</Cod> do consultor nos itens da área. A <b>global</b> segue o regulamento (6.5):
+        <Cod>Σ horas orçadas ÷ Σ horas executadas × 100</Cod> dos itens da área (por padrão, Consultoria ERP e HCM) <b>encerrados no ciclo</b>, sem teto de 100%. Um item está encerrado quando todas as
+        alocações ativas dele estão na coluna final do quadro; item encerrado sem nenhuma hora apontada fica fora da conta e é listado na memória. A meta é escrita nesta escala.
       </>,
     ],
     [
@@ -151,8 +151,8 @@ export function ComoCalculamosPlano() {
         <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
           <li><b className="text-foreground">Prazos automáticos:</b> as datas do ciclo (apuração, devolutiva, contestação) são só referência. O CaxHub não bloqueia nem cobra por prazo vencido; quem decide o ritmo é o gestor.</li>
           <li><b className="text-foreground">Upload de evidências:</b> certificações, case e competências são registrados pelo gestor, com uma linha de evidência. Não há envio de arquivos.</li>
-          <li><b className="text-foreground">Cumprimento de cronogramas:</b> desativado. A data prevista de fim está preenchida em menos de 1% das atividades, então não há base para medir.</li>
-          <li><b className="text-foreground">Encerramento de tarefa:</b> o item do Senior não tem data de encerramento. Por isso a eficiência é medida hora a hora no ciclo e não "por tarefa encerrada".</li>
+          <li><b className="text-foreground">Cumprimento de cronogramas:</b> automático: % dos itens encerrados no ciclo até a data prevista de fim. Item sem data prevista não entra na conta. Vem desativado; o gestor define peso e meta.</li>
+          <li><b className="text-foreground">Encerramento de tarefa:</b> o item do Senior não tem data de encerramento; o CaxHub a deriva do quadro (data em que o último cartão do item entrou na coluna final). Voltar um cartão reabre o item.</li>
           <li><b className="text-foreground">Avaliação de Clientes por formulário:</b> o CaxHub não envia o formulário. O gestor lança o resultado na apuração.</li>
         </ul>
       </Cartao>

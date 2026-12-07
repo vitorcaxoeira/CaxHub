@@ -4548,7 +4548,7 @@ model PlanoCiclo {
   status   String   @default("rascunho") @db.VarChar(12)
 
   // Parâmetros do item 12
-  /// Meta do Índice de Eficiência Global, em % (escala dentro ÷ executado, teto 100). Nulo até a gestão definir.
+  /// Meta do Índice de Eficiência Global, em % (Σ orçado ÷ Σ executado × 100, sem teto de 100). Nulo até a gestão definir.
   metaEficienciaGlobal           Decimal? @db.Decimal(5, 2)
   /// depexe do ITEM da proposta que formam "a área" (padrão 8 Consultoria ERP e 9 Consultoria HCM).
   departamentosArea              Int[]    @default([8, 9])
@@ -4646,11 +4646,18 @@ model PlanoCicloResultadoGlobal {
   id           Int        @id @default(autoincrement())
   cicloId      Int        @unique
   ciclo        PlanoCiclo @relation(fields: [cicloId], references: [id], onDelete: Restrict)
+  /// Σ horas orçadas dos itens encerrados no ciclo (com hora executada), em minutos.
+  orcadoMin    Int        @default(0)
+  /// Σ horas executadas nesses itens, em minutos.
   executadoMin Int
-  dentroMin    Int
-  acimaMin     Int
+  /// Só nos índices fechados antes de 07/12/2026 (fórmula antiga "dentro do orçado ÷ executado"); nulo nos demais.
+  dentroMin    Int?
+  acimaMin     Int?
+  /// Itens encerrados no ciclo que entraram na conta.
   itens        Int
-  /// dentro ÷ executado, em %. Nulo sem horas.
+  /// Itens encerrados no ciclo SEM hora executada: ficam fora da conta.
+  itensSemHora Int        @default(0)
+  /// Σ orçado ÷ Σ executado × 100 (item 6.5 do regulamento, sem teto de 100%). Nulo sem horas.
   indice       Decimal?   @db.Decimal(6, 2)
   /// A meta do ciclo NO MOMENTO em que foi fechado (a do ciclo publicado não muda, mas fica registrada).
   meta         Decimal    @db.Decimal(5, 2)

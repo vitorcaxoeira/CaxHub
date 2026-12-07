@@ -3,12 +3,12 @@
 
 /**
  * Indicadores da eficiência operacional (item 6.4). Os automáticos o CaxHub calcula; os manuais o gestor lança na apuração (Fase 2).
- * `cronograma` existe no regulamento mas está DESATIVADO: a data prevista de fim está preenchida em 0,2% das atividades (Fase 0).
+ * `cronograma` (Cumprimento de cronogramas) é automático desde 07/12/2026: % dos itens da área encerrados no ciclo que ficaram prontos até a data prevista de fim do item, agora obrigatória.
  */
 export const INDICADORES = [
   { chave: "produtividade", rotulo: "Produtividade", tipo: "automatico", descricao: "Horas do consultor dentro do orçado do item ÷ horas executadas, nos itens da área, no ciclo." },
   { chave: "apontamento_online", rotulo: "Apontamento online", tipo: "automatico", descricao: "Parte das horas do ciclo apontadas ao vivo, pelo Start/Stop, e não depois do fato." },
-  { chave: "cronograma", rotulo: "Cumprimento de cronogramas", tipo: "manual", descricao: "Entregas no prazo acordado com o cliente. Sem base automática: a data prevista de fim quase não é preenchida." },
+  { chave: "cronograma", rotulo: "Cumprimento de cronogramas", tipo: "automatico", descricao: "Itens da área encerrados no ciclo que ficaram prontos até a data prevista de fim do item, em % dos itens que têm data prevista." },
   { chave: "retrabalho", rotulo: "Retrabalho", tipo: "manual", descricao: "Horas gastas em correção de entrega própria já dada como concluída." },
   { chave: "qualidade_tecnica", rotulo: "Qualidade técnica", tipo: "manual", descricao: "Aderência às boas práticas do produto e ausência de incidentes atribuíveis à execução." },
   { chave: "aderencia_processos", rotulo: "Aderência aos processos internos", tipo: "manual", descricao: "Uso correto de proposta de serviço, ata de levantamento, registro de pendências e follow-up." },

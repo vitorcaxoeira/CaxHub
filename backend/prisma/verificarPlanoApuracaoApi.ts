@@ -18,6 +18,8 @@ import { auditoriaRouter } from "../src/routes/auditoria";
 import { planoEvolucaoRouter } from "../src/routes/planoEvolucao";
 import { carregarItensDoCiclo } from "../src/domain/planoEvolucao/planoEvolucaoDados";
 import { indicesDoCiclo } from "../src/domain/planoEvolucao/eficienciaItens";
+import { calcularIndiceGlobal } from "../src/domain/planoEvolucao/eficienciaGlobal";
+import { carregarItensEncerrados } from "../src/domain/encerramentoItem";
 
 let falhas = 0;
 let total = 0;
@@ -177,8 +179,8 @@ async function main() {
 
     // índice global: fecha uma vez (aqui quem fecha é o gestor da Consultoria, que administra o Plano como o admin)
     const g1 = await POST(`/ciclos/${R}/global`, tGestor);
-    const direto = indicesDoCiclo(await carregarItensDoCiclo({ inicio: "2026-07-01", fim: "2027-01-01", departamentosArea: [8, 9] })).global;
-    confere("fecha o índice global do ciclo (201) igual ao motor sobre os mesmos itens", g1.status === 201 && g1.corpo.executadoMin === direto.executado && g1.corpo.dentroMin === direto.dentro && g1.corpo.atingiu === true, JSON.stringify(g1.corpo));
+    const direto = calcularIndiceGlobal(await carregarItensEncerrados({ inicio: "2026-07-01", fim: "2027-01-01", departamentosArea: [8, 9] }));
+    confere("fecha o índice global do ciclo (201) igual ao motor sobre os mesmos itens encerrados", g1.status === 201 && g1.corpo.orcadoMin === direto.orcadoMin && g1.corpo.executadoMin === direto.executadoMin && g1.corpo.itens === direto.itens && g1.corpo.atingiu === true, JSON.stringify(g1.corpo));
     confere("fechar de novo sem 'refazer' = 409", (await POST(`/ciclos/${R}/global`, tAdmin)).status === 409);
     confere("depois de fechar, o bloqueio do índice some", (await D(R, pA)).corpo.bloqueios.length === 0);
 

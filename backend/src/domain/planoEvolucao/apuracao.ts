@@ -82,7 +82,7 @@ export const lancamentosVazios = (): Lancamentos => ({
 // ---------------------------------------------------------------- indicadores do ciclo
 
 export interface AutomaticoApurado {
-  chave: "produtividade" | "apontamento_online";
+  chave: "produtividade" | "apontamento_online" | "cronograma";
   /** Índice em %. */
   valor: number | null;
   horasMin: number;
@@ -201,10 +201,15 @@ export interface GlobalFechado {
   meta: number;
   atingiu: boolean | null;
   semBase: boolean;
+  /** Σ horas orçadas dos itens encerrados no ciclo (item 6.5). Ausente nos snapshots anteriores a 07/12/2026 (fórmula antiga). */
+  orcadoMin?: number;
   executadoMin: number;
-  dentroMin: number;
-  acimaMin: number;
+  /** Só nos snapshots antigos (fórmula "dentro do orçado ÷ executado"). */
+  dentroMin?: number | null;
+  acimaMin?: number | null;
   itens: number;
+  /** Itens encerrados no ciclo sem hora executada, deixados fora da conta. */
+  itensSemHora?: number;
   calculadoEm: string;
 }
 
@@ -344,7 +349,7 @@ export function montarMemoriaDeCalculo(s: SnapshotApuracao, mostrarValores: bool
     titulo: "Requisito global (coletivo, opcional)",
     nota: "Resultado da área inteira, igual para todos. Não atingir não é descumprimento: só tira o 5º ponto.",
     linhas: [
-      { rotulo: "Eficiência global da área", valor: g.semBase ? "sem base" : pct(g.indice), detalhe: `meta ${pct(g.meta)} · ${horas(g.dentroMin)} dentro do orçado de ${horas(g.executadoMin)} executadas em ${g.itens} itens`, tom: g.atingiu == null ? "off" : g.atingiu ? "ok" : "warn" },
+      { rotulo: "Eficiência global da área", valor: g.semBase ? "sem base" : pct(g.indice), detalhe: g.orcadoMin != null ? `meta ${pct(g.meta)} · Σ orçado ${horas(g.orcadoMin)} ÷ Σ executado ${horas(g.executadoMin)} em ${g.itens} itens encerrados no ciclo${g.itensSemHora ? ` (${g.itensSemHora} encerrado(s) sem hora executada ficaram fora da conta)` : ""}` : `meta ${pct(g.meta)} · ${horas(g.dentroMin ?? 0)} dentro do orçado de ${horas(g.executadoMin)} executadas em ${g.itens} itens`, tom: g.atingiu == null ? "off" : g.atingiu ? "ok" : "warn" },
       {
         rotulo: "Meta global",
         valor: g.atingiu == null ? "sem base (o 5º ponto não é concedido)" : g.atingiu ? "atingida (+1 ponto)" : "não atingida (sem o 5º ponto)",

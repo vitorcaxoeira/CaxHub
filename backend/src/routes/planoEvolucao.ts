@@ -13,6 +13,7 @@ import { DEPEXE_LABELS, depexeLabel } from "../domain/propostasDominio";
 import { calendarioDoCiclo, inicioDoPrimeiroCiclo, periodoDoSemestre } from "../domain/planoEvolucao/calendario";
 import { rotuloStatusApuracao } from "../domain/planoEvolucao/apuracao";
 import { INDICADORES } from "../domain/planoEvolucao/eficienciaIndividual";
+import { carregarItensEncerrados } from "../domain/encerramentoItem";
 import { carregarHorasPorOrigem, carregarItensDoCiclo, carregarNomesDeConsultores, baseVigenteEm, baseParaExibir } from "../domain/planoEvolucao/planoEvolucaoDados";
 import { INDICADORES_PADRAO, ParametrosDaPrevia, ParticipanteDaPrevia, PreviaConsultor, montarPrevia } from "../domain/planoEvolucao/previa";
 import { ProjecaoDoCiclo, ResultadoCiclo, formatarPercentual } from "../domain/planoEvolucao/regras";
@@ -364,10 +365,11 @@ async function montarPreviaDoCiclo(ciclo: CicloComIndicadores, filtro: { visivei
   else if (filtro.visiveis != null) participantes = participantes.filter((p) => filtro.visiveis!.has(p.codfor));
 
   const codfors = participantes.map((p) => p.codfor);
-  const [nomes, itens, horas] = await Promise.all([
+  const [nomes, itens, horas, encerrados] = await Promise.all([
     carregarNomesDeConsultores(codfors),
     carregarItensDoCiclo({ inicio, fim, departamentosArea: ciclo.departamentosArea }),
     carregarHorasPorOrigem(inicio, fim, codfors),
+    carregarItensEncerrados({ inicio, fim, departamentosArea: ciclo.departamentosArea }),
   ]);
 
   const deParticipantes: ParticipanteDaPrevia[] = participantes.map((p) => ({
@@ -379,7 +381,7 @@ async function montarPreviaDoCiclo(ciclo: CicloComIndicadores, filtro: { visivei
     consecutivosAntes: p.ciclosConsecutivosAntes,
   }));
 
-  const previa = montarPrevia(parametrosDaPrevia(ciclo), deParticipantes, itens, horas);
+  const previa = montarPrevia(parametrosDaPrevia(ciclo), deParticipantes, itens, horas, encerrados);
   return { previa, deParticipantes };
 }
 

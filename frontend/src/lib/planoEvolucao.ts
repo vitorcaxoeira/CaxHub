@@ -84,6 +84,7 @@ export interface PreviaConsultorDto {
   nome: string;
   produtividade: PreviaIndicador & { dentroMin: number; acimaMin: number; itens: number };
   online: PreviaIndicador & { onlineMin: number };
+  cronograma: { itens: number; comData: number; noPrazo: number; indice: number | null; meta: number | null; atingiu: boolean | null; semBase: boolean };
   eficienciaIndividual: { cumpriu: boolean | null; pontos: number; base: number; nota: number | null; semBase: string[] };
   pendentes: string[];
   valorHoraBase?: number | null;
@@ -91,10 +92,10 @@ export interface PreviaConsultorDto {
 }
 
 export interface PreviaGlobalDto {
+  orcadoMin: number;
   executadoMin: number;
-  dentroMin: number;
-  acimaMin: number;
   itens: number;
+  itensSemHora: number;
   indice: number | null;
   meta: number | null;
   atingiu: boolean | null;
@@ -256,10 +257,10 @@ export interface ApuracaoListaItem {
 }
 
 export interface GlobalFechadoDto {
+  orcadoMin: number;
   executadoMin: number;
-  dentroMin: number;
-  acimaMin: number;
   itens: number;
+  itensSemHora: number;
   indice: number | null;
   meta: number | null;
   atingiu: boolean | null;
@@ -271,7 +272,7 @@ export interface ApuracaoListaResposta {
   ciclo: CicloDto;
   mostraValores: boolean;
   global: GlobalFechadoDto | null;
-  globalAgora: { executadoMin: number; dentroMin: number; indice: number | null; atingiu: boolean | null; semBase: boolean };
+  globalAgora: { orcadoMin: number; executadoMin: number; itens: number; itensSemHora: number; indice: number | null; atingiu: boolean | null; semBase: boolean };
   podeFecharGlobal: boolean;
   abreEm: string;
   participantes: ApuracaoListaItem[];

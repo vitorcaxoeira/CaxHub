@@ -230,10 +230,10 @@ export function Apuracao({ ciclos, cicloId, onSelecionar, admin }: { ciclos: Cic
                   valor={g.semBase ? "sem base" : pctNum(g.indice)}
                   sub={g.meta != null ? `meta ${pctNum(g.meta)}` : "meta não definida"}
                   tom={g.atingiu == null ? "off" : g.atingiu ? "ok" : "warn"}
-                  dica="Das horas executadas nos itens da área, a parte dentro do orçado do item. É fechado uma vez por ciclo e vale para todos os consultores."
+                  dica="Σ horas orçadas ÷ Σ horas executadas dos itens da área encerrados no ciclo, sem teto. É fechado uma vez por ciclo e vale para todos os consultores."
                 />
-                <Indicador rotulo="Horas executadas" valor={`${hn(g.executadoMin)} h`} sub={`${g.itens} itens`} />
-                <Indicador rotulo="Dentro do orçado" valor={`${hn(g.dentroMin)} h`} sub={`${hn(g.acimaMin)} h acima`} />
+                <Indicador rotulo="Horas orçadas" valor={`${hn(g.orcadoMin)} h`} sub={`${g.itens} itens encerrados`} />
+                <Indicador rotulo="Horas executadas" valor={`${hn(g.executadoMin)} h`} sub={g.itensSemHora > 0 ? `${g.itensSemHora} sem hora (fora da conta)` : "todo o RAT dos itens"} />
                 <Indicador rotulo="Resultado" valor={g.atingiu == null ? "sem base" : g.atingiu ? "atingida" : "não atingida"} sub={g.atingiu == null ? "o 5º ponto não é concedido" : g.atingiu ? "+1 ponto para todos" : "5º ponto não concedido"} tom={g.atingiu == null ? "off" : g.atingiu ? "ok" : "warn"} />
               </div>
             ) : (
@@ -242,7 +242,7 @@ export function Apuracao({ ciclos, cicloId, onSelecionar, admin }: { ciclos: Cic
                   O índice global ainda não foi fechado. {dados.podeFecharGlobal ? "Confira o valor de agora e feche para liberar a apuração dos consultores." : <>A apuração abre no corte de evidências, <b className="text-foreground">{dataBr(dados.abreEm)}</b>.</>}
                 </p>
                 <p className="font-mono text-[12.5px]">
-                  Hoje: {dados.globalAgora.semBase ? "sem base" : pctNum(dados.globalAgora.indice)} · {hn(dados.globalAgora.dentroMin)} h dentro de {hn(dados.globalAgora.executadoMin)} h executadas
+                  Hoje: {dados.globalAgora.semBase ? "sem base" : pctNum(dados.globalAgora.indice)} · {hn(dados.globalAgora.orcadoMin)} h orçadas ÷ {hn(dados.globalAgora.executadoMin)} h executadas ({dados.globalAgora.itens} itens)
                 </p>
               </div>
             )}

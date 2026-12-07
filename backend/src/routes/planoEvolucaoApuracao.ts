@@ -11,6 +11,7 @@ import { notificarConsultorPorCodfor } from "../domain/notificacoes";
 import { depexeLabel } from "../domain/propostasDominio";
 import { gerarPdfDaPagina, RelatorioPdfError } from "../lib/relatorioPdf";
 import { somarDias } from "../domain/planoEvolucao/calendario";
+import { carregarItensEncerrados } from "../domain/encerramentoItem";
 import {
   AutomaticoApurado,
   CicloAnterior,
@@ -116,10 +117,10 @@ async function carregarApuracao(id: number): Promise<ApuracaoComTudo | null> {
 function globalDto(g: PlanoCicloResultadoGlobal | null) {
   if (!g) return null;
   return {
+    orcadoMin: g.orcadoMin,
     executadoMin: g.executadoMin,
-    dentroMin: g.dentroMin,
-    acimaMin: g.acimaMin,
     itens: g.itens,
+    itensSemHora: g.itensSemHora,
     indice: numOuNulo(g.indice),
     meta: Number(g.meta),
     atingiu: g.atingiu,
@@ -132,10 +133,12 @@ const globalParaSnapshot = (g: PlanoCicloResultadoGlobal): GlobalFechado => ({
   meta: Number(g.meta),
   atingiu: g.atingiu,
   semBase: g.semBase,
+  orcadoMin: g.orcadoMin,
   executadoMin: g.executadoMin,
   dentroMin: g.dentroMin,
   acimaMin: g.acimaMin,
   itens: g.itens,
+  itensSemHora: g.itensSemHora,
   calculadoEm: g.calculadoEm.toISOString(),
 });
 
@@ -143,21 +146,24 @@ const globalParaSnapshot = (g: PlanoCicloResultadoGlobal): GlobalFechado => ({
 async function calcularAutomaticos(ciclo: CicloComIndicadores, participantes: { id: number; codfor: number; nome: string }[]) {
   const inicio = isoDaData(ciclo.inicio);
   const fim = isoDaData(ciclo.fim);
-  const [itens, horas] = await Promise.all([
+  const [itens, horas, encerrados] = await Promise.all([
     carregarItensDoCiclo({ inicio, fim, departamentosArea: ciclo.departamentosArea }),
     carregarHorasPorOrigem(inicio, fim, participantes.map((p) => p.codfor)),
+    carregarItensEncerrados({ inicio, fim, departamentosArea: ciclo.departamentosArea }),
   ]);
   const previa = montarPrevia(
     parametrosDaPrevia(ciclo),
     participantes.map((p) => ({ id: p.id, codfor: p.codfor, nome: p.nome, baseCentavos: null, consecutivosAntes: 0 })),
     itens,
-    horas
+    horas,
+    encerrados
   );
   const porCodfor = new Map<number, AutomaticoApurado[]>();
   for (const c of previa.consultores) {
     porCodfor.set(c.codfor, [
       { chave: "produtividade", valor: c.produtividade.indice, horasMin: c.produtividade.horasMin, atingiu: c.produtividade.atingiu, semBase: c.produtividade.semBase },
       { chave: "apontamento_online", valor: c.online.indice, horasMin: c.online.horasMin, atingiu: c.online.atingiu, semBase: c.online.semBase },
+      { chave: "cronograma", valor: c.cronograma.indice, horasMin: 0, atingiu: c.cronograma.atingiu, semBase: c.cronograma.semBase },
     ]);
   }
   return { global: previa.global, porCodfor };
@@ -227,10 +233,12 @@ planoApuracaoRouter.post("/ciclos/:id/global", exigirAdmin, async (req: Authenti
     }
     const { global } = await calcularAutomaticos(ciclo, []);
     const dados = {
+      orcadoMin: global.orcadoMin,
       executadoMin: global.executadoMin,
-      dentroMin: global.dentroMin,
-      acimaMin: global.acimaMin,
+      dentroMin: null,
+      acimaMin: null,
       itens: global.itens,
+      itensSemHora: global.itensSemHora,
       indice: global.indice == null ? null : Math.round(global.indice * 100) / 100,
       meta: ciclo.metaEficienciaGlobal,
       atingiu: global.atingiu,
@@ -241,7 +249,7 @@ planoApuracaoRouter.post("/ciclos/:id/global", exigirAdmin, async (req: Authenti
     const gravado = await prisma.$transaction(async (tx) => {
       const g = await tx.planoCicloResultadoGlobal.upsert({ where: { cicloId: ciclo.id }, create: { cicloId: ciclo.id, ...dados }, update: dados });
       await auditar(tx, req, { tipo: "ciclo", id: ciclo.id, rotulo: `Ciclo ${rotuloCiclo(ciclo)}` }, EVENTOS_AUDITORIA.PLANO_GLOBAL_FECHADO, {
-        metadata: { indice: dados.indice, meta: Number(dados.meta), atingiu: dados.atingiu, executadoMin: dados.executadoMin, dentroMin: dados.dentroMin, refeito: !!existente },
+        metadata: { indice: dados.indice, meta: Number(dados.meta), atingiu: dados.atingiu, orcadoMin: dados.orcadoMin, executadoMin: dados.executadoMin, itens: dados.itens, itensSemHora: dados.itensSemHora, refeito: !!existente },
       });
       return g;
     });
@@ -314,7 +322,7 @@ planoApuracaoRouter.get("/ciclos/:id/apuracao", exigirAdminOuGestor, async (req:
       mostraValores: a.admin,
       global: globalDto(global),
       // O que o índice global seria AGORA (antes de fechar), pra o admin conferir com a Gerência.
-      globalAgora: { executadoMin: automaticos.global.executadoMin, dentroMin: automaticos.global.dentroMin, indice: automaticos.global.indice, atingiu: automaticos.global.atingiu, semBase: automaticos.global.semBase },
+      globalAgora: { orcadoMin: automaticos.global.orcadoMin, executadoMin: automaticos.global.executadoMin, itens: automaticos.global.itens, itensSemHora: automaticos.global.itensSemHora, indice: automaticos.global.indice, atingiu: automaticos.global.atingiu, semBase: automaticos.global.semBase },
       podeFecharGlobal: a.admin && ciclo.status !== "rascunho" && hoje >= isoDaData(ciclo.corteEvidencias) && ciclo.metaEficienciaGlobal != null,
       abreEm: isoDaData(ciclo.corteEvidencias),
       participantes: itens.sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR")),

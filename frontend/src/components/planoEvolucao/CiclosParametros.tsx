@@ -207,7 +207,7 @@ export function CiclosParametros({ dados, podeEditar, selecionadoId, onSeleciona
               <div>
                 <label htmlFor="meta-global" className="mb-1 block text-[13px] font-medium text-foreground">Meta da eficiência global da área (%)</label>
                 <input id="meta-global" inputMode="decimal" value={form.metaEficienciaGlobal} onChange={(e) => setForm({ ...form, metaEficienciaGlobal: e.target.value })} disabled={!editavel} placeholder="ex.: 75" className={campo} />
-                <p className="mt-1 text-[11.5px] text-muted">Horas dentro do orçado do item ÷ horas executadas, na área toda. Tem teto de 100%.</p>
+                <p className="mt-1 text-[11.5px] text-muted">Σ horas orçadas ÷ Σ horas executadas dos itens da área encerrados no ciclo. Sem teto: pode passar de 100%.</p>
               </div>
               <div>
                 <label className="flex cursor-pointer items-center gap-2 text-[13px] font-medium text-foreground">
@@ -260,7 +260,7 @@ export function CiclosParametros({ dados, podeEditar, selecionadoId, onSeleciona
           <Cartao titulo="Indicadores da eficiência operacional" nota={`pesos ativos somam ${somaPesos}${somaPesos === 100 ? "" : " (precisam somar 100)"}`}>
             <TabelaIndicadores ciclo={ciclo} form={form} editavel={editavel} alterar={alterarIndicador} />
             <p className="mt-3 text-[12px] text-muted">
-              Os automáticos o CaxHub calcula (meta em %). Os manuais o gestor lança na apuração. Cumprimento de cronogramas fica desativado: a data prevista de fim está preenchida em menos de 1% das atividades.
+              Os automáticos o CaxHub calcula (meta em %). Os manuais o gestor lança na apuração. Cumprimento de cronogramas é automático (itens encerrados até a data prevista de fim) e vem desativado: o gestor escolhe peso e meta.
             </p>
           </Cartao>
 
