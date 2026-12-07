@@ -7,9 +7,12 @@ import { Spinner } from "../ui/Spinner";
 // acima do item (pastas raiz da proposta) e dentro dele (pastas/atividade do próprio item).
 // `depth` conta a partir de 0 no topo da árvore inteira; a mesma conta que já existia
 // (8 + nível*18) só passou a incluir os níveis da pasta raiz quando eles existirem.
-function LinhaHierarquia({ no, depth }: { no: NoHierarquia; depth: number }) {
+function LinhaHierarquia({ no, depth, quebrar }: { no: NoHierarquia; depth: number; quebrar: boolean }) {
   return (
-    <div className="flex items-center gap-1.5 whitespace-nowrap bg-surface px-2 py-1.5" style={{ paddingLeft: 8 + depth * 18 }}>
+    <div
+      className={`flex items-center gap-1.5 bg-surface px-2 py-1.5 ${quebrar ? "break-words" : "whitespace-nowrap"}`}
+      style={{ paddingLeft: 8 + depth * 18 }}
+    >
       <span className="flex-none text-[12px]">{no.tipo === "pasta" ? "📁" : null}</span>
       {no.tipo === "atividade" && <IconeStatusAtividade status={no.status ?? "nao_iniciada"} />}
       <span className="text-[12.5px] text-foreground">{no.nome}</span>
@@ -34,6 +37,9 @@ interface HierarquiaAtividadeTooltipProps {
   // segunda fonte pro MESMO dado que a linha já tem.
   itemNome: string;
   itemDepexeLabel: string;
+  // Janela estreita (flutuante do Desktop, ~360px): os nomes quebram em mais de uma linha em vez de forçar um
+  // painel mais largo que a janela. Padrão false: Lista, Kanban e Detalhe continuam em linha única.
+  quebrarLinhas?: boolean;
 }
 
 // Reproduz, em modo leitura, só a coluna "Estrutura" da árvore do Cronograma (ver
@@ -45,7 +51,7 @@ interface HierarquiaAtividadeTooltipProps {
 // proposta inteira — liberado pra qualquer atividade que já apareça na Lista pro usuário
 // logado, mesmo sem ele gerenciar o departamento (decisão do usuário; ver comentário da
 // rota em backend/src/routes/atividades.ts).
-export function HierarquiaAtividadeTooltip({ atividadeId, itemNome, itemDepexeLabel }: HierarquiaAtividadeTooltipProps) {
+export function HierarquiaAtividadeTooltip({ atividadeId, itemNome, itemDepexeLabel, quebrarLinhas = false }: HierarquiaAtividadeTooltipProps) {
   const [estado, setEstado] = useState<Estado>({ fase: "carregando" });
 
   useEffect(() => {
@@ -84,9 +90,12 @@ export function HierarquiaAtividadeTooltip({ atividadeId, itemNome, itemDepexeLa
     // viewport estreito.
     <div className="max-w-[90vw] divide-y divide-border/60">
       {estado.cadeiaRaiz.map((no, i) => (
-        <LinhaHierarquia key={no.id} no={no} depth={i} />
+        <LinhaHierarquia key={no.id} no={no} depth={i} quebrar={quebrarLinhas} />
       ))}
-      <div className="flex items-center gap-1.5 whitespace-nowrap bg-surface px-2 py-1.5" style={{ paddingLeft: 8 + nivelItem * 18 }}>
+      <div
+        className={`flex items-center gap-1.5 bg-surface px-2 py-1.5 ${quebrarLinhas ? "break-words" : "whitespace-nowrap"}`}
+        style={{ paddingLeft: 8 + nivelItem * 18 }}
+      >
         <span className="flex-none text-[12px]">📦</span>
         <span className="text-[12.5px] font-medium text-foreground">{itemNome}</span>
         {itemDepexeLabel && (
@@ -94,7 +103,7 @@ export function HierarquiaAtividadeTooltip({ atividadeId, itemNome, itemDepexeLa
         )}
       </div>
       {estado.cadeia.map((no, i) => (
-        <LinhaHierarquia key={no.id} no={no} depth={nivelItem + 1 + i} />
+        <LinhaHierarquia key={no.id} no={no} depth={nivelItem + 1 + i} quebrar={quebrarLinhas} />
       ))}
     </div>
   );

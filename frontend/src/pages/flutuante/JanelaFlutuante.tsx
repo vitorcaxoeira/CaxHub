@@ -9,11 +9,15 @@ import {
   EVENTO_VIGIA_ALERTA,
   avisarSessaoAlterada,
 } from "../../components/projetos/VigiaFimDeJornada";
+import { HierarquiaAtividadeTooltip } from "../../components/cronograma/HierarquiaAtividadeTooltip";
 import { IndicadorProgresso } from "../../components/cronograma/IndicadorProgresso";
-import { IconeLapis, IconePlay, IconeStop } from "../../components/ui/iconesExecucao";
+import { IconeCheck, IconeLapis, IconePlay, IconeStop } from "../../components/ui/iconesExecucao";
+import { Modal } from "../../components/ui/Modal";
 import { Spinner } from "../../components/ui/Spinner";
 import { useToast } from "../../components/ui/Toast";
+import { Tooltip } from "../../components/ui/Tooltip";
 import { useCronometro } from "../../hooks/useCronometro";
+import { useRecarregarAoPublicar } from "../../hooks/useRecarregarAoPublicar";
 import { RAIA_A_FAZER, RAIA_EM_ANDAMENTO, motivoIniciarDesabilitado, podeIniciar } from "../../lib/atividade-acoes";
 import { tomConsumo } from "../../lib/consumoHoras";
 import { formatHorasCompacto } from "../../lib/cronograma";
@@ -69,6 +73,27 @@ function modoSalvo(): ModoJanela | null {
 
 function limitePrevisto(a: AtividadeKanban): number {
   return (a.qtdhorPrevisto ?? 0) + a.horasExcedentes;
+}
+
+// Mesma dica da Lista e do Kanban (item → pasta(s) → atividade): onde a atividade mora no cronograma. Só quando há nó de estrutura.
+// Na janela estreita os nomes quebram de linha em vez de estourar a largura.
+function EstruturaNoHover({ atividade, children }: { atividade: AtividadeKanban; children: React.ReactElement }) {
+  return (
+    <Tooltip
+      placement="bottom"
+      disabled={atividade.estruturaAtividadeId == null}
+      content={
+        <HierarquiaAtividadeTooltip
+          atividadeId={atividade.id}
+          itemNome={atividade.itemDescricao ?? "—"}
+          itemDepexeLabel={atividade.depexeLabel}
+          quebrarLinhas
+        />
+      }
+    >
+      {children}
+    </Tooltip>
+  );
 }
 
 function Consumo({ realizado, previsto }: { realizado: number; previsto: number }) {
@@ -150,17 +175,24 @@ function CartaoEmAndamento({
           {atingiuLimite && " ⏹"}
         </span>
       </div>
-      <p className="mt-2 truncate text-sm font-medium text-foreground" title={atividade.cliente}>
-        Proposta {atividade.codpro} · {atividade.cliente}
-      </p>
-      {contexto && (
-        <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted" title={contexto}>
-          {contexto}
-        </p>
-      )}
-      <div className="mt-2">
-        <Consumo realizado={atividade.horasRealizadas + decorridoMinutos} previsto={limitePrevisto(atividade)} />
-      </div>
+      <EstruturaNoHover atividade={atividade}>
+        <div className="mt-2">
+          <p className="truncate text-sm font-medium text-foreground" title={atividade.cliente}>
+            Proposta {atividade.codpro} · {atividade.cliente}
+          </p>
+          {contexto && (
+            <p
+              className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted"
+              title={atividade.estruturaAtividadeId == null ? contexto : undefined}
+            >
+              {contexto}
+            </p>
+          )}
+          <div className="mt-2">
+            <Consumo realizado={atividade.horasRealizadas + decorridoMinutos} previsto={limitePrevisto(atividade)} />
+          </div>
+        </div>
+      </EstruturaNoHover>
       <div className="mt-3 flex gap-1.5">
         <button
           type="button"
@@ -261,38 +293,54 @@ function LinhaAFazer({
   atividade,
   processando,
   onIniciar,
+  onConcluir,
 }: {
   atividade: AtividadeKanban;
   processando: boolean;
   onIniciar: (a: AtividadeKanban) => void;
+  onConcluir: (a: AtividadeKanban) => void;
 }) {
   const habilita = podeIniciar(atividade);
   const contexto = atividade.estruturaNome ?? atividade.itemDescricao;
   return (
     <div className="flex items-start gap-2 rounded-md border border-border bg-surface p-2.5">
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-medium text-foreground" title={atividade.cliente}>
-          Proposta {atividade.codpro} · {atividade.cliente}
-        </p>
-        {contexto && (
-          <p className="mt-0.5 truncate text-[10.5px] text-muted" title={contexto}>
-            {contexto}
+      <EstruturaNoHover atividade={atividade}>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-medium text-foreground" title={atividade.cliente}>
+            Proposta {atividade.codpro} · {atividade.cliente}
           </p>
-        )}
-        <div className="mt-1.5">
-          <Consumo realizado={atividade.horasRealizadas} previsto={limitePrevisto(atividade)} />
+          {contexto && (
+            <p className="mt-0.5 truncate text-[10.5px] text-muted" title={atividade.estruturaAtividadeId == null ? contexto : undefined}>
+              {contexto}
+            </p>
+          )}
+          <div className="mt-1.5">
+            <Consumo realizado={atividade.horasRealizadas} previsto={limitePrevisto(atividade)} />
+          </div>
         </div>
+      </EstruturaNoHover>
+      <div className="mt-0.5 flex flex-none flex-col gap-1">
+        <button
+          type="button"
+          onClick={() => onIniciar(atividade)}
+          disabled={!habilita || processando}
+          title={motivoIniciarDesabilitado(atividade)}
+          className="flex items-center justify-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {processando ? <Spinner className="h-3 w-3" /> : <IconePlay className="h-3 w-3" />}
+          Iniciar
+        </button>
+        <button
+          type="button"
+          onClick={() => onConcluir(atividade)}
+          disabled={!atividade.podeMover || processando}
+          title={atividade.podeMover ? "Concluir esta atividade" : "Sem permissão para concluir esta atividade."}
+          className="flex items-center justify-center gap-1 rounded border border-success/50 px-2.5 py-1 text-[11px] font-medium text-success transition hover:bg-success/10 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <IconeCheck className="h-3 w-3" />
+          Concluir
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={() => onIniciar(atividade)}
-        disabled={!habilita || processando}
-        title={motivoIniciarDesabilitado(atividade)}
-        className="mt-0.5 flex flex-none items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {processando ? <Spinner className="h-3 w-3" /> : <IconePlay className="h-3 w-3" />}
-        Iniciar
-      </button>
     </div>
   );
 }
@@ -318,6 +366,9 @@ export function JanelaFlutuante() {
   const [pedidoParada, setPedidoParada] = useState<AtividadeKanban | null>(null);
   // Nota de progresso ("O que está sendo feito?"): salva a observação da sessão aberta SEM parar.
   const [pedidoNota, setPedidoNota] = useState<AtividadeKanban | null>(null);
+  // Concluir (cards "A fazer"): pede confirmação, porque o card sai da lista.
+  const [pedidoConclusao, setPedidoConclusao] = useState<AtividadeKanban | null>(null);
+  const colunaFinalIdRef = useRef<number | null>(null);
 
   const setModo = useCallback((novo: ModoJanela) => {
     setModoState(novo);
@@ -330,6 +381,11 @@ export function JanelaFlutuante() {
   }, []);
 
   prefsRef.current = prefs;
+
+  // A janela fica dias aberta: recarrega sozinha quando sai deploy novo, mas só com a tela livre (sem modal nem ação em curso).
+  useRecarregarAoPublicar(
+    pedidoParada == null && pedidoNota == null && pedidoConclusao == null && processando == null && !recusaDeInicio.aberto
+  );
 
   // Quem sou eu (consultor vinculado) + preferências. 403 = usuário sem consultor.
   useEffect(() => {
@@ -534,16 +590,34 @@ export function JanelaFlutuante() {
     }
   }
 
-  function pedirParada(a: AtividadeKanban) {
-    // O modal de observação não cabe na pílula (320×56): expande antes de abrir.
-    if (modo === "pilula") setModo("expandida");
-    setPedidoParada(a);
+  // A lista só se atualiza a cada 60 s, e a nota de progresso pode ter sido salva em outro lugar (navegador, outro PC): relê a
+  // atividade antes de abrir o modal, pra ele abrir com o texto que está gravado na sessão. Se a leitura falhar, abre com o que já tem.
+  async function lerAtualizada(a: AtividadeKanban): Promise<AtividadeKanban> {
+    try {
+      const { data } = await axios.get("/api/atividades/minhas");
+      const atual = (data.rows as AtividadeKanban[]).find((x) => x.id === a.id);
+      return atual && atual.coluna?.nome === RAIA_EM_ANDAMENTO ? atual : a;
+    } catch {
+      return a;
+    }
   }
 
-  function pedirNota(a: AtividadeKanban) {
+  async function pedirParada(a: AtividadeKanban) {
+    // O modal de observação não cabe na pílula (320×56): expande antes de abrir.
+    if (modo === "pilula") setModo("expandida");
+    setProcessando(a.id);
+    const atual = await lerAtualizada(a);
+    setProcessando(null);
+    setPedidoParada(atual);
+  }
+
+  async function pedirNota(a: AtividadeKanban) {
     // Mesmo motivo do pedirParada: o modal não cabe na pílula.
     if (modo === "pilula") setModo("expandida");
-    setPedidoNota(a);
+    setProcessando(a.id);
+    const atual = await lerAtualizada(a);
+    setProcessando(null);
+    setPedidoNota(atual);
   }
 
   // Mesmo endpoint do lápis da tela de Atividades (PATCH /:id/observacao): grava na sessão aberta e o
@@ -553,7 +627,8 @@ export function JanelaFlutuante() {
     setProcessando(a.id);
     try {
       await axios.patch(`/api/atividades/${a.id}/observacao`, { observacao: texto });
-      // Recarrega pra reabrir o lápis já mostrando o que acabou de ser salvo.
+      // Guarda já na linha local: o Parar que vem em seguida abre com este texto mesmo que a releitura demore ou falhe.
+      setLinhas((atuais) => atuais.map((x) => (x.id === a.id ? { ...x, notaEmAndamento: texto } : x)));
       await carregar();
     } catch (err: any) {
       toast.mostrar(err.response?.data?.error ?? "Falha ao salvar a observação", "destructive");
@@ -574,6 +649,37 @@ export function JanelaFlutuante() {
       await carregar();
     } catch (err: any) {
       toast.mostrar(err.response?.data?.error ?? "Falha ao parar atividade", "destructive");
+      await carregar();
+    } finally {
+      setProcessando(null);
+    }
+  }
+
+  // Coluna final do quadro ("Concluído"): a primeira com `ehFinal`, a mesma que o Kanban usa ao arrastar o card pra lá.
+  async function colunaFinalId(): Promise<number | null> {
+    if (colunaFinalIdRef.current != null) return colunaFinalIdRef.current;
+    const { data } = await axios.get<{ colunas: { id: number; ehFinal: boolean }[] }>("/api/atividades/quadro-colunas");
+    colunaFinalIdRef.current = data.colunas.find((c) => c.ehFinal)?.id ?? null;
+    return colunaFinalIdRef.current;
+  }
+
+  // Mesma rota do arrasto no Kanban (PATCH /:id/mover): permissão, histórico, notificação do gestor e SLA já são dela.
+  // Vindo de "A fazer" não há sessão aberta, então nada a descrever.
+  async function concluir(a: AtividadeKanban) {
+    setPedidoConclusao(null);
+    silenciarAteRef.current = Date.now() + SILENCIO_ACAO_LOCAL_MS;
+    setProcessando(a.id);
+    try {
+      const colunaId = await colunaFinalId();
+      if (colunaId == null) {
+        toast.mostrar("O quadro não tem uma coluna de conclusão configurada.", "destructive");
+        return;
+      }
+      await axios.patch(`/api/atividades/${a.id}/mover`, { colunaId });
+      toast.mostrar(`Proposta ${a.codpro} concluída.`, "success");
+      await carregar();
+    } catch (err: any) {
+      toast.mostrar(err.response?.data?.error ?? "Falha ao concluir a atividade", "destructive");
       await carregar();
     } finally {
       setProcessando(null);
@@ -645,7 +751,13 @@ export function JanelaFlutuante() {
                 </div>
                 <div className="space-y-1.5">
                   {aFazer.map((a) => (
-                    <LinhaAFazer key={a.id} atividade={a} processando={processando === a.id} onIniciar={iniciar} />
+                    <LinhaAFazer
+                      key={a.id}
+                      atividade={a}
+                      processando={processando === a.id}
+                      onIniciar={iniciar}
+                      onConcluir={setPedidoConclusao}
+                    />
                   ))}
                   {aFazer.length === 0 && (
                     <p className="py-3 text-center text-xs text-muted">{busca ? "Nada encontrado." : "Nenhuma atividade a fazer."}</p>
@@ -680,6 +792,33 @@ export function JanelaFlutuante() {
           onConfirmar={(texto) => void salvarNota(pedidoNota, texto)}
           onCancelar={() => setPedidoNota(null)}
         />
+      )}
+
+      {pedidoConclusao && (
+        <Modal
+          open
+          onClose={() => setPedidoConclusao(null)}
+          fecharPorFora={false}
+          title="Concluir a atividade?"
+          subtitulo={`Proposta ${pedidoConclusao.codpro} · ${pedidoConclusao.estruturaNome ?? pedidoConclusao.itemDescricao ?? pedidoConclusao.cliente}`}
+        >
+          <p className="text-[12.5px] leading-snug text-muted">Ela sai da sua lista de “A fazer” e vai para Concluído.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              onClick={() => setPedidoConclusao(null)}
+              className="rounded-md border border-border px-3 py-1.5 text-sm text-muted hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Cancelar
+            </button>
+            <button
+              autoFocus
+              onClick={() => void concluir(pedidoConclusao)}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Concluir
+            </button>
+          </div>
+        </Modal>
       )}
 
       {recusaDeInicio.modais}

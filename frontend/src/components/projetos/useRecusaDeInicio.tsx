@@ -108,5 +108,6 @@ export function useRecusaDeInicio(onAjustar: () => void) {
     </>
   );
 
-  return { tratarRecusa, modais };
+  // `aberto`: algum dos dois modais está na tela (a janela flutuante só se recarrega sozinha com tudo fechado).
+  return { tratarRecusa, modais, aberto: pedido != null || bloqueio != null };
 }
