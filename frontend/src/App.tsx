@@ -276,14 +276,12 @@ export default function App() {
                 <Route path="/projetos/descontos/tipos" element={<DescontosTipos />} />
               </Route>
               {/* Gestão de Bonificação: sem guarda de papel nas telas de leitura (o backend recorta: consultor vê o próprio, gestor o time, admin/
-                  administrativo tudo — domain/bonificacaoAcesso.ts). Os processos (regras e enquadramentos) são só de quem administra. */}
+                  administrativo tudo — domain/bonificacaoAcesso.ts). Os processos (regras e enquadramentos) abrem para o gestor de um departamento-alvo só para leitura; editar é de quem administra. */}
               <Route path="/bonificacao" element={<BonificacaoFechamento />} />
               <Route path="/bonificacao/resultados" element={<BonificacaoResultados />} />
               <Route path="/bonificacao/horas-kyria" element={<BonificacaoHorasKyria />} />
               <Route path="/analises-kyria/tempos" element={<AnaliseTempos />} />
-              <Route element={<RequireRole roles={["admin", "administrativo"]} />}>
-                <Route path="/bonificacao/processos" element={<BonificacaoProcessos />} />
-              </Route>
+              <Route path="/bonificacao/processos" element={<BonificacaoProcessos />} />
               <Route path="/projetos/alocacao/:codemp/:codpro" element={<AlocacaoPropostaDetalhe />} />
               <Route path="/projetos/alocacao/:codemp/:codpro/cronograma" element={<CronogramaProposta />} />
               <Route path="/projetos/proposta/:codemp/:codpro" element={<PropostaVisualizacao />} />

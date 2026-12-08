@@ -5514,8 +5514,24 @@ model BonificacaoProcesso {
   indicadores    BonificacaoIndicador[]
   enquadramentos BonificacaoEnquadramento[]
   fechamentos    BonificacaoFechamento[]
+  departamentos  BonificacaoProcessoDepartamento[]
 
   @@map("bonificacao_processos")
+}
+
+// Departamentos-alvo do processo (08/12/2026, pedido do Vitor): config 100% nativa (nunca sincronizada do Senior), N:N processo x departamento (codemp + depexe,
+// domínio USU_LDepExe), no mesmo molde de DepartamentoTimeKyria. O gestor de um departamento-alvo (DepartamentoGestor) apura, lança, fecha e reabre o processo e só
+// enxerga os processos cujo departamento gerencia. Editável só por quem administra (Processos › Editar processo).
+model BonificacaoProcessoDepartamento {
+  processoId Int @map("processo_id")
+  codemp     Int
+  depexe     Int
+
+  processo BonificacaoProcesso @relation(fields: [processoId], references: [id], onDelete: Cascade)
+
+  @@id([processoId, codemp, depexe])
+  @@index([codemp, depexe])
+  @@map("bonificacao_processo_departamentos")
 }
 
 model BonificacaoIndicador {

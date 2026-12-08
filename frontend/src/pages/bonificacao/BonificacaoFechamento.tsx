@@ -63,6 +63,8 @@ interface DetalheFechamento {
   processo: { id: number; nome: string };
   competencia: string;
   administra: boolean;
+  /** Admin, administrativo ou gestor de um departamento-alvo do processo: apura, lança, fecha e reabre. */
+  podeGerir: boolean;
   /** O valor deste fechamento soma à nota fiscal dos consultores (fechado: a flag copiada ao fechar; aberto: a do processo). */
   compoeNota: boolean;
   /** Consultores cujo desconto da competência já fechou depois desta bonificação (a base deles já a inclui). */
@@ -109,6 +111,7 @@ export function BonificacaoFechamento() {
   const aberto = dados?.fechamento?.situacao === "aberto";
   const fechado = dados?.fechamento?.situacao === "fechado";
   const administra = !!acesso?.administra;
+  const podeGerir = !!dados?.podeGerir;
 
   async function apurar() {
     setOcupado(true);
@@ -162,22 +165,24 @@ export function BonificacaoFechamento() {
           <h1 className="font-display text-2xl font-bold text-foreground">Fechamento mensal</h1>
           <p className="mt-1 text-sm text-muted">Pontuação e valor de cada consultor por indicador, na competência escolhida.</p>
         </div>
-        {administra && (
+        {(administra || podeGerir) && (
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={capturarFila} disabled={ocupado} className={classeBotaoSecundario} title="O Kyria só guarda o status atual: a foto da fila das sextas é tirada automaticamente às 18h. Use se precisar tirar fora do horário.">
-              Tirar foto da fila agora
-            </button>
-            {!fechado && (
+            {administra && (
+              <button type="button" onClick={capturarFila} disabled={ocupado} className={classeBotaoSecundario} title="O Kyria só guarda o status atual: a foto da fila das sextas é tirada automaticamente às 18h. Use se precisar tirar fora do horário.">
+                Tirar foto da fila agora
+              </button>
+            )}
+            {podeGerir && !fechado && (
               <button type="button" onClick={apurar} disabled={ocupado || !processoId} className={classeBotaoSecundario}>
                 {ocupado ? "Aguarde…" : dados?.fechamento ? "Recalcular" : "Apurar"}
               </button>
             )}
-            {aberto && (
+            {podeGerir && aberto && (
               <button type="button" onClick={fechar} disabled={ocupado} className={classeBotaoPrimario}>
                 Fechar competência
               </button>
             )}
-            {fechado && (
+            {podeGerir && fechado && (
               <button type="button" onClick={() => setReabrindo(true)} disabled={ocupado} className={classeBotaoSecundario}>
                 Reabrir
               </button>
@@ -209,9 +214,9 @@ export function BonificacaoFechamento() {
         <Skeleton className="h-40 w-full" />
       ) : dados && dados.linhas.length === 0 ? (
         <div className="rounded-lg border border-border bg-surface px-5 py-10 text-center text-sm text-muted">
-          {administra ? (
+          {podeGerir ? (
             dados.fechamento ? (
-              "Nenhum consultor enquadrado neste mês. Enquadre consultores em Processos."
+              administra ? "Nenhum consultor enquadrado neste mês. Enquadre consultores em Processos." : "Nenhum consultor enquadrado neste mês. O enquadramento é feito por quem administra a bonificação."
             ) : (
               <>
                 Competência ainda não apurada
@@ -299,7 +304,7 @@ export function BonificacaoFechamento() {
         <ModalResultado
           linha={celula.linha}
           indicador={celula.indicador}
-          editavel={administra && aberto}
+          editavel={podeGerir && aberto}
           onFechar={() => setCelula(null)}
           onSalvo={() => {
             setCelula(null);

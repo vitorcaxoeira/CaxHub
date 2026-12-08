@@ -1,13 +1,15 @@
 import axios from "axios";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { classeBotaoPrimario, classeBotaoSecundario, classeCampo, classeRotulo } from "../../components/gestao5s/campos";
 import { Modal } from "../../components/ui/Modal";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
+import { EnquadrarConsultoresModal } from "./EnquadrarConsultoresModal";
+import { ImportarIndicadoresModal } from "./ImportarIndicadoresModal";
 import { RegraModal, type RegraDto } from "./RegraModal";
-import { classeFiltro, descreverFaixas, fmtCompetencia, fmtData, fmtMoeda, mensagemDe, Selo, useProcessos } from "./comum";
+import { classeFiltro, descreverFaixas, fmtCompetencia, fmtData, fmtMoeda, mensagemDe, Selo, useAcessoBonificacao, useProcessos, type DepartamentoAlvo } from "./comum";
 
-// Gestão de Bonificação › Processos (só admin e administrativo): o cadastro do programa — dados e vigência, indicadores com suas regras por
+// Gestão de Bonificação › Processos: admin e administrativo editam; o gestor de um departamento-alvo só consulta os processos que gerencia. O cadastro do programa — dados e vigência, indicadores com suas regras por
 // vigência (faixas → pontos × valor base) e os consultores enquadrados (com os times Kyria que lideram/atendem, usados na apuração).
 
 interface IndicadorDto {
@@ -33,6 +35,8 @@ interface EnquadramentoDto {
   vigenciaFim: string | null;
   observacao: string | null;
   times: { id: string; nome: string }[];
+  /** Quem administra altera todos; o gestor só os consultores do time que gerencia. */
+  podeAlterar?: boolean;
 }
 interface ProcessoDetalhe {
   id: number;
@@ -44,7 +48,14 @@ interface ProcessoDetalhe {
   vigenciaFim: string | null;
   indicadores: IndicadorDto[];
   enquadramentos: EnquadramentoDto[];
+  departamentos: DepartamentoAlvo[];
+  /** Quem gere o processo (administra ou gestor de departamento-alvo) pode enquadrar consultores. */
+  podeEnquadrar?: boolean;
 }
+interface OpcaoDepartamento extends DepartamentoAlvo {
+  gestor: string | null;
+}
+const chaveDepartamento = (d: { codemp: number; depexe: number }) => `${d.codemp}-${d.depexe}`;
 interface TimeKyria {
   id: string;
   name: string;
@@ -65,15 +76,22 @@ const hojeIso = () => new Date().toISOString().slice(0, 10);
 export function BonificacaoProcessos() {
   const { mostrar } = useToast();
   const [recarga, setRecarga] = useState(0);
-  const processos = useProcessos(recarga);
+  const acesso = useAcessoBonificacao();
+  const todos = useProcessos(recarga);
+  // Só edita quem administra; o gestor de departamento-alvo consulta (e só os processos que gerencia).
+  const podeEditar = !!acesso?.administra;
+  const processos = useMemo(() => todos.filter((p) => p.gere), [todos]);
   const [selecionado, setSelecionado] = useState<number | null>(null);
   const [detalhe, setDetalhe] = useState<ProcessoDetalhe | null>(null);
+  const podeEnquadrar = !!detalhe?.podeEnquadrar || (podeEditar && !!detalhe);
   const [erro, setErro] = useState<string | null>(null);
   const [aba, setAba] = useState<Aba>("indicadores");
   const [editandoProcesso, setEditandoProcesso] = useState<"novo" | "editar" | null>(null);
   const [indicadorModal, setIndicadorModal] = useState<IndicadorDto | "novo" | null>(null);
   const [regraModal, setRegraModal] = useState<{ indicador: IndicadorDto; regra: RegraDto | null } | null>(null);
-  const [enqModal, setEnqModal] = useState<EnquadramentoDto | "novo" | null>(null);
+  const [enqModal, setEnqModal] = useState<EnquadramentoDto | null>(null);
+  const [enquadrando, setEnquadrando] = useState(false);
+  const [importando, setImportando] = useState(false);
 
   useEffect(() => {
     if (selecionado == null && processos.length) setSelecionado(processos[0].id);
@@ -96,6 +114,22 @@ export function BonificacaoProcessos() {
     carregar();
   };
 
+  // Baixa os indicadores do processo (com regras por vigência e faixas) num JSON, o mesmo que "Importar indicadores" lê.
+  async function exportar() {
+    if (!detalhe) return;
+    try {
+      const { data } = await axios.get(`/api/bonificacao/processos/${detalhe.id}/exportar`);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `bonificacao-${detalhe.nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "processo"}-indicadores.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      mostrar(mensagemDe(e, "Não foi possível exportar os indicadores"), "destructive");
+    }
+  }
+
   async function acao(fn: () => Promise<unknown>, ok: string) {
     try {
       await fn();
@@ -112,11 +146,15 @@ export function BonificacaoProcessos() {
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold text-foreground">Processos de bonificação</h1>
-          <p className="mt-1 text-sm text-muted">Cada processo tem seus indicadores, regras por vigência e os consultores enquadrados.</p>
+          <p className="mt-1 text-sm text-muted">
+            Cada processo tem seus indicadores, regras por vigência e os consultores enquadrados.{!podeEditar && " Consulta: quem administra a bonificação edita."}
+          </p>
         </div>
-        <button type="button" onClick={() => setEditandoProcesso("novo")} className={classeBotaoPrimario}>
-          Novo processo
-        </button>
+        {podeEditar && (
+          <button type="button" onClick={() => setEditandoProcesso("novo")} className={classeBotaoPrimario}>
+            Novo processo
+          </button>
+        )}
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -135,12 +173,24 @@ export function BonificacaoProcessos() {
               Vigência {fmtData(detalhe.vigenciaInicio)} {detalhe.vigenciaFim ? `a ${fmtData(detalhe.vigenciaFim)}` : "em diante"}
             </span>
             {detalhe.compoeNota && <Selo texto="Compõe a nota" tone="success" />}
-            <button type="button" onClick={() => setEditandoProcesso("editar")} className={classeBotaoSecundario}>
-              Editar processo
-            </button>
+            {podeEditar && (
+              <button type="button" onClick={() => setEditandoProcesso("editar")} className={classeBotaoSecundario}>
+                Editar processo
+              </button>
+            )}
           </>
         )}
       </div>
+      {detalhe && (
+        <p className="mb-2 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">
+          Departamentos-alvo:
+          {detalhe.departamentos.length ? (
+            detalhe.departamentos.map((d) => <Selo key={chaveDepartamento(d)} texto={d.rotulo} tone="neutral" />)
+          ) : (
+            <span className="text-warning">nenhum (só quem administra cuida deste processo)</span>
+          )}
+        </p>
+      )}
       {detalhe?.descricao && <p className="mb-3 text-[12.5px] text-muted">{detalhe.descricao}</p>}
       {erro && <p className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
 
@@ -170,6 +220,19 @@ export function BonificacaoProcessos() {
 
           {aba === "indicadores" && (
             <div className="space-y-3">
+              {podeEditar && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => setIndicadorModal("novo")} className={classeBotaoSecundario}>
+                    + Novo indicador
+                  </button>
+                  <button type="button" onClick={exportar} disabled={detalhe.indicadores.length === 0} className={classeBotaoSecundario} title="Baixa os indicadores deste processo, com regras e faixas, em JSON">
+                    Exportar indicadores
+                  </button>
+                  <button type="button" onClick={() => setImportando(true)} className={classeBotaoSecundario} title="Traz indicadores, regras e faixas de um arquivo exportado (deste ou de outro processo)">
+                    Importar indicadores
+                  </button>
+                </div>
+              )}
               {detalhe.indicadores.map((i) => (
                 <section key={i.id} className="rounded-lg border border-border bg-surface">
                   <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-4 py-3">
@@ -182,18 +245,20 @@ export function BonificacaoProcessos() {
                       </p>
                       {i.descricao && <p className="mt-0.5 text-[12.5px] text-muted">{i.descricao}</p>}
                     </div>
-                    <div className="flex items-center gap-3 text-xs">
-                      <button type="button" onClick={() => setIndicadorModal(i)} className="text-primary hover:underline">
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => window.confirm(`Excluir o indicador "${i.nome}"?`) && acao(() => axios.delete(`/api/bonificacao/indicadores/${i.id}`), "Indicador excluído.")}
-                        className="text-destructive hover:underline"
-                      >
-                        Excluir
-                      </button>
-                    </div>
+                    {podeEditar && (
+                      <div className="flex items-center gap-3 text-xs">
+                        <button type="button" onClick={() => setIndicadorModal(i)} className="text-primary hover:underline">
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.confirm(`Excluir o indicador "${i.nome}"?`) && acao(() => axios.delete(`/api/bonificacao/indicadores/${i.id}`), "Indicador excluído.")}
+                          className="text-destructive hover:underline"
+                        >
+                          Excluir
+                        </button>
+                      </div>
+                    )}
                   </header>
                   <div className="px-4 py-3">
                     {i.regras.length === 0 ? (
@@ -210,35 +275,36 @@ export function BonificacaoProcessos() {
                               </p>
                               <p className="text-[12.5px] text-muted">{descreverFaixas(r.faixas, i.sentido, i.unidade)}</p>
                             </div>
-                            <div className="flex items-center gap-3 text-xs">
-                              <button type="button" onClick={() => setRegraModal({ indicador: i, regra: r })} className="text-primary hover:underline">
-                                Editar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => window.confirm("Excluir esta regra?") && acao(() => axios.delete(`/api/bonificacao/regras/${r.id}`), "Regra excluída.")}
-                                className="text-destructive hover:underline"
-                              >
-                                Excluir
-                              </button>
-                            </div>
+                            {podeEditar && (
+                              <div className="flex items-center gap-3 text-xs">
+                                <button type="button" onClick={() => setRegraModal({ indicador: i, regra: r })} className="text-primary hover:underline">
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => window.confirm("Excluir esta regra?") && acao(() => axios.delete(`/api/bonificacao/regras/${r.id}`), "Regra excluída.")}
+                                  className="text-destructive hover:underline"
+                                >
+                                  Excluir
+                                </button>
+                              </div>
+                            )}
                           </li>
                         ))}
                       </ul>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setRegraModal({ indicador: i, regra: null })}
-                      className="mt-3 text-xs text-primary hover:underline"
-                    >
-                      + Nova regra (nova vigência)
-                    </button>
+                    {podeEditar && (
+                      <button
+                        type="button"
+                        onClick={() => setRegraModal({ indicador: i, regra: null })}
+                        className="mt-3 text-xs text-primary hover:underline"
+                      >
+                        + Nova regra (nova vigência)
+                      </button>
+                    )}
                   </div>
                 </section>
               ))}
-              <button type="button" onClick={() => setIndicadorModal("novo")} className={classeBotaoSecundario}>
-                + Novo indicador
-              </button>
             </div>
           )}
 
@@ -252,14 +318,14 @@ export function BonificacaoProcessos() {
                       <th className="px-3 py-2.5">Vigência</th>
                       <th className="px-3 py-2.5">Times Kyria</th>
                       <th className="px-3 py-2.5">Observação</th>
-                      <th className="px-4 py-2.5 text-right">Ações</th>
+                      {podeEnquadrar && <th className="px-4 py-2.5 text-right">Ações</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {detalhe.enquadramentos.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-muted">
-                          Nenhum consultor enquadrado. Enquadre para que ele entre no fechamento mensal.
+                        <td colSpan={podeEnquadrar ? 5 : 4} className="px-4 py-8 text-center text-muted">
+                          Nenhum consultor enquadrado.{podeEnquadrar && " Enquadre para que ele entre no fechamento mensal."}
                         </td>
                       </tr>
                     )}
@@ -271,26 +337,36 @@ export function BonificacaoProcessos() {
                         </td>
                         <td className="px-3 py-2.5 text-[12.5px] text-foreground">{e.times.length ? e.times.map((t) => t.nome).join(", ") : <span className="text-muted">—</span>}</td>
                         <td className="px-3 py-2.5 text-[12.5px] text-muted">{e.observacao ?? "—"}</td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-right text-xs">
-                          <button type="button" onClick={() => setEnqModal(e)} className="mr-3 text-primary hover:underline">
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => window.confirm(`Remover ${e.consultor} do processo?`) && acao(() => axios.delete(`/api/bonificacao/enquadramentos/${e.id}`), "Enquadramento removido.")}
-                            className="text-destructive hover:underline"
-                          >
-                            Excluir
-                          </button>
-                        </td>
+                        {podeEnquadrar && (
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right text-xs">
+                            {e.podeAlterar === false ? (
+                              <span className="text-muted" title="Só o gestor do time do consultor altera o enquadramento">—</span>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => setEnqModal(e)} className="mr-3 text-primary hover:underline">
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => window.confirm(`Remover ${e.consultor} do processo?`) && acao(() => axios.delete(`/api/bonificacao/enquadramentos/${e.id}`), "Enquadramento removido.")}
+                                  className="text-destructive hover:underline"
+                                >
+                                  Excluir
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <button type="button" onClick={() => setEnqModal("novo")} className={`${classeBotaoSecundario} mt-3`}>
-                + Enquadrar consultor
-              </button>
+              {podeEnquadrar && (
+                <button type="button" onClick={() => setEnquadrando(true)} className={`${classeBotaoSecundario} mt-3`}>
+                  + Enquadrar consultores
+                </button>
+              )}
               <p className="mt-2 text-[12px] text-muted">
                 Os times Kyria definem o que cada indicador do Kyria mede (fila, abertos x fechados, chamados antigos). Quem tem o mesmo time recebe o mesmo resultado nesses indicadores. Excluir só é possível sem resultados; depois, encerre a vigência.
               </p>
@@ -311,6 +387,19 @@ export function BonificacaoProcessos() {
           }}
         />
       )}
+      {importando && detalhe && (
+        <ImportarIndicadoresModal
+          processoId={detalhe.id}
+          processoNome={detalhe.nome}
+          onFechar={() => setImportando(false)}
+          onImportado={(mensagem) => {
+            setImportando(false);
+            mostrar(mensagem, "success");
+            atualizar();
+          }}
+        />
+      )}
+
       {indicadorModal && detalhe && (
         <ModalIndicador
           processoId={detalhe.id}
@@ -338,12 +427,24 @@ export function BonificacaoProcessos() {
       )}
       {enqModal && detalhe && (
         <ModalEnquadramento
-          processoId={detalhe.id}
-          enquadramento={enqModal === "novo" ? null : enqModal}
+          enquadramento={enqModal}
           onFechar={() => setEnqModal(null)}
           onSalvo={() => {
             setEnqModal(null);
             mostrar("Enquadramento salvo.", "success");
+            atualizar();
+          }}
+        />
+      )}
+      {enquadrando && detalhe && (
+        <EnquadrarConsultoresModal
+          processoId={detalhe.id}
+          processoNome={detalhe.nome}
+          vigenciaInicioPadrao={detalhe.vigenciaInicio}
+          onFechar={() => setEnquadrando(false)}
+          onSalvo={(criados) => {
+            setEnquadrando(false);
+            mostrar(`${criados} consultor${criados === 1 ? "" : "es"} enquadrado${criados === 1 ? "" : "s"}.`, "success");
             atualizar();
           }}
         />
@@ -389,11 +490,22 @@ function ModalProcesso({ processo, onFechar, onSalvo }: { processo: ProcessoDeta
   const [compoeNota, setCompoeNota] = useState(processo?.compoeNota ?? false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // Departamentos-alvo: o gestor de cada um apura, lança, fecha e reabre o processo. Só se envia a lista quando as opções carregaram (senão não se mexe nela).
+  const [opcoes, setOpcoes] = useState<OpcaoDepartamento[] | null>(null);
+  const [alvos, setAlvos] = useState<Set<string>>(() => new Set((processo?.departamentos ?? []).map(chaveDepartamento)));
+  useEffect(() => {
+    axios
+      .get<{ departamentos: OpcaoDepartamento[] }>("/api/bonificacao/departamentos")
+      .then(({ data }) => setOpcoes(data.departamentos))
+      .catch((e) => setErro(mensagemDe(e, "Não foi possível carregar os departamentos")));
+  }, []);
+  const variasEmpresas = new Set((opcoes ?? []).map((o) => o.codemp)).size > 1;
 
   async function salvar() {
     setSalvando(true);
     setErro(null);
-    const corpo = { nome, descricao: descricao || null, vigenciaInicio: inicio, vigenciaFim: fim || null, ativo, compoeNota };
+    const departamentos = opcoes ? { departamentos: opcoes.filter((o) => alvos.has(chaveDepartamento(o))).map(({ codemp, depexe }) => ({ codemp, depexe })) } : {};
+    const corpo = { nome, descricao: descricao || null, vigenciaInicio: inicio, vigenciaFim: fim || null, ativo, compoeNota, ...departamentos };
     try {
       if (processo) {
         await axios.put(`/api/bonificacao/processos/${processo.id}`, corpo);
@@ -440,6 +552,42 @@ function ModalProcesso({ processo, onFechar, onSalvo }: { processo: ProcessoDeta
         <label className="flex items-center gap-2 text-foreground">
           <input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} /> Processo ativo (inativo não apura)
         </label>
+        <div className="rounded-md border border-border p-3">
+          <p className="font-medium text-foreground">Departamentos-alvo</p>
+          <p className="mt-1 text-[12px] text-muted">
+            O gestor de cada departamento marcado apura, lança, fecha e reabre este processo (com todos os consultores enquadrados) e só enxerga os processos dos departamentos que gerencia. Sem nenhum
+            marcado, só quem administra a bonificação cuida do processo.
+          </p>
+          {opcoes == null ? (
+            <p className="mt-2 text-[12px] text-muted">Carregando departamentos…</p>
+          ) : opcoes.length === 0 ? (
+            <p className="mt-2 text-[12px] text-muted">Nenhum departamento com gestor cadastrado.</p>
+          ) : (
+            <div className="mt-2 grid gap-1 sm:grid-cols-2">
+              {opcoes.map((o) => (
+                <label key={chaveDepartamento(o)} className="flex items-center gap-2 text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={alvos.has(chaveDepartamento(o))}
+                    onChange={(e) =>
+                      setAlvos((atual) => {
+                        const proximo = new Set(atual);
+                        if (e.target.checked) proximo.add(chaveDepartamento(o));
+                        else proximo.delete(chaveDepartamento(o));
+                        return proximo;
+                      })
+                    }
+                  />
+                  <span>
+                    {o.rotulo}
+                    {variasEmpresas && <span className="text-muted"> (emp. {o.codemp})</span>}
+                    {o.gestor && <span className="text-muted"> · {o.gestor}</span>}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="rounded-md border border-border p-3">
           <label className="flex items-center gap-2 font-medium text-foreground">
             <input type="checkbox" checked={compoeNota} onChange={(e) => setCompoeNota(e.target.checked)} /> Compõe o valor da nota fiscal
@@ -550,19 +698,17 @@ function ModalIndicador({ processoId, indicador, onFechar, onSalvo }: { processo
   );
 }
 
-function ModalEnquadramento({ processoId, enquadramento, onFechar, onSalvo }: { processoId: number; enquadramento: EnquadramentoDto | null; onFechar: () => void; onSalvo: () => void }) {
-  const [consultores, setConsultores] = useState<{ codfor: number; nome: string }[]>([]);
+// Só edita (vigência, times e observação de quem já está enquadrado); enquadrar gente nova é o EnquadrarConsultoresModal, em lote pelo departamento.
+function ModalEnquadramento({ enquadramento, onFechar, onSalvo }: { enquadramento: EnquadramentoDto; onFechar: () => void; onSalvo: () => void }) {
   const [times, setTimes] = useState<TimeKyria[]>([]);
-  const [codfor, setCodfor] = useState(enquadramento ? String(enquadramento.codfor) : "");
-  const [inicio, setInicio] = useState(enquadramento?.vigenciaInicio.slice(0, 10) ?? `${new Date().getFullYear()}-01-01`);
-  const [fim, setFim] = useState(enquadramento?.vigenciaFim?.slice(0, 10) ?? "");
-  const [obs, setObs] = useState(enquadramento?.observacao ?? "");
-  const [timesSel, setTimesSel] = useState<Set<string>>(new Set(enquadramento?.times.map((t) => t.id) ?? []));
+  const [inicio, setInicio] = useState(enquadramento.vigenciaInicio.slice(0, 10));
+  const [fim, setFim] = useState(enquadramento.vigenciaFim?.slice(0, 10) ?? "");
+  const [obs, setObs] = useState(enquadramento.observacao ?? "");
+  const [timesSel, setTimesSel] = useState<Set<string>>(new Set(enquadramento.times.map((t) => t.id)));
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
-    axios.get<{ consultores: { codfor: number; nome: string }[] }>("/api/bonificacao/consultores").then(({ data }) => setConsultores(data.consultores)).catch(() => undefined);
     axios.get<{ times: TimeKyria[] }>("/api/bonificacao/times-kyria").then(({ data }) => setTimes(data.times)).catch(() => undefined);
   }, []);
 
@@ -577,10 +723,9 @@ function ModalEnquadramento({ processoId, enquadramento, onFechar, onSalvo }: { 
   async function salvar() {
     setSalvando(true);
     setErro(null);
-    const corpo = { codfor: Number(codfor), vigenciaInicio: inicio, vigenciaFim: fim || null, observacao: obs || null, timesIds: [...timesSel] };
+    const corpo = { vigenciaInicio: inicio, vigenciaFim: fim || null, observacao: obs || null, timesIds: [...timesSel] };
     try {
-      if (enquadramento) await axios.put(`/api/bonificacao/enquadramentos/${enquadramento.id}`, corpo);
-      else await axios.post(`/api/bonificacao/processos/${processoId}/enquadramentos`, corpo);
+      await axios.put(`/api/bonificacao/enquadramentos/${enquadramento.id}`, corpo);
       onSalvo();
     } catch (e) {
       setErro(mensagemDe(e, "Não foi possível salvar o enquadramento"));
@@ -589,23 +734,8 @@ function ModalEnquadramento({ processoId, enquadramento, onFechar, onSalvo }: { 
   }
 
   return (
-    <Modal open onClose={onFechar} title={enquadramento ? `Editar enquadramento · ${enquadramento.consultor}` : "Enquadrar consultor"} fecharPorFora={false}>
+    <Modal open onClose={onFechar} title={`Editar enquadramento · ${enquadramento.consultor}`} fecharPorFora={false}>
       <div className="space-y-3 text-sm">
-        {!enquadramento && (
-          <div>
-            <label className={classeRotulo} htmlFor="enq-cons">
-              Consultor
-            </label>
-            <select id="enq-cons" className={classeCampo} value={codfor} onChange={(e) => setCodfor(e.target.value)}>
-              <option value="">Selecione…</option>
-              {consultores.map((c) => (
-                <option key={c.codfor} value={c.codfor}>
-                  {c.nome}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={classeRotulo} htmlFor="enq-ini">
@@ -638,7 +768,7 @@ function ModalEnquadramento({ processoId, enquadramento, onFechar, onSalvo }: { 
           </label>
           <input id="enq-obs" className={classeCampo} maxLength={500} value={obs} onChange={(e) => setObs(e.target.value)} />
         </div>
-        <Rodape erro={erro} salvando={salvando} onFechar={onFechar} onSalvar={salvar} desabilitado={!codfor || !inicio} />
+        <Rodape erro={erro} salvando={salvando} onFechar={onFechar} onSalvar={salvar} desabilitado={!inicio} />
       </div>
     </Modal>
   );
