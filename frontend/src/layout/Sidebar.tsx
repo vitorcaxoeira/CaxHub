@@ -108,7 +108,7 @@ interface NavLeaf {
   // "ver" = quem tem o que ver (administra, gestor de área ou consultor); "gestao" = administra ou gestor; "administrar" = admin/administrativo.
   descontos?: "ver" | "gestao" | "administrar";
   // Gestão de Bonificação: mesmo modelo de Descontos (GET /bonificacao/meu-acesso): "ver" = administra, gestor de área ou consultor;
-  // "gestao" = administra ou gestor; "administrar" = admin/administrativo.
+  // "gestao" = administra ou gestor de um departamento-alvo de algum processo; "administrar" = admin/administrativo.
   bonificacao?: "ver" | "gestao" | "administrar";
   // Restringe ESTE item a papéis específicos dentro de um grupo aberto a todos (ex.: Atendimento
   // de viagens). Mantido em sincronia com o RequireRole em App.tsx e o backend.
@@ -225,7 +225,7 @@ const groups: NavGroup[] = [
       { to: "/bonificacao", label: "Fechamento mensal", bonificacao: "ver", end: true },
       { to: "/bonificacao/resultados", label: "Resultados", bonificacao: "ver" },
       { to: "/bonificacao/horas-kyria", label: "Horas Kyria x Trabalhadas", bonificacao: "ver" },
-      { to: "/bonificacao/processos", label: "Processos", bonificacao: "administrar" },
+      { to: "/bonificacao/processos", label: "Processos", bonificacao: "gestao" },
     ],
     roles: "*",
   },

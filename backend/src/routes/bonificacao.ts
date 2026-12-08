@@ -4,7 +4,8 @@ import { AuthenticatedRequest, requireAuth } from "../auth/middleware";
 import { prisma } from "../db/prisma";
 import { diffCampos } from "../audit/registrarEvento";
 import { ENTIDADES_AUDITORIA } from "../audit/taxonomia";
-import { nomeConsultor } from "../domain/contextoProjeto";
+import { gestorNomePorDepartamento, nomeConsultor } from "../domain/contextoProjeto";
+import { depexeLabel } from "../domain/propostasDominio";
 import {
   FONTE_ROTULO,
   SENTIDO_ROTULO,
@@ -25,7 +26,23 @@ import {
   type FonteIndicador,
   type SentidoIndicador,
 } from "../domain/bonificacao";
-import { escopoDoUsuario, escopoSql, podeAdministrarBonificacao, podeVerConsultor, type EscopoBonificacao } from "../domain/bonificacaoAcesso";
+import {
+  codforsEnquadraveis,
+  consultoresVisiveis,
+  departamentosEnquadraveis,
+  escopoBonificacaoDoUsuario,
+  escopoLinhasSql,
+  gereAlgumProcesso,
+  geridoSql,
+  podeAdministrarBonificacao,
+  podeGerirProcesso,
+  podeVerConsultor,
+  podeVerConsultorNaCompetencia,
+  podeVerResultado,
+  temAcessoBonificacao,
+  type EscopoBonificacao,
+} from "../domain/bonificacaoAcesso";
+import { planejarImportacao, planoTemMudanca, type IndicadorArquivo, type IndicadorExistente, type ModoImportacao, type RegraDados } from "../domain/bonificacaoImportacao";
 import { bancoDoMesSql, filtroKyriaNoMesSql, filtroPontoTrabalhadoSql } from "../domain/bonificacaoHoras";
 import { colaboradorIgnoradoSql } from "../domain/hcmCategoriasIgnoradas";
 import { eTipoComprovante, linhasDoBanco, linhasDoKyria, linhasDoPonto, resumoDoBanco } from "../domain/bonificacaoComprovante";
@@ -40,7 +57,8 @@ import { FONTES_BONIFICACAO_FECHAMENTOS, FONTES_BONIFICACAO_RESULTADOS } from ".
 
 // Gestão de Bonificação (menu próprio, 25/11/2026): processos de bonificação com indicadores, regras por vigência (faixas -> pontos x valor base),
 // consultores enquadrados e fechamento mensal. Regras de cálculo em domain/bonificacao.ts; apuração (Kyria/HCM) em domain/bonificacaoApuracao.ts;
-// acesso em domain/bonificacaoAcesso.ts (admin e administrativo administram; gestor vê o time; consultor vê o próprio, só o que está fechado).
+// acesso em domain/bonificacaoAcesso.ts: admin e administrativo administram tudo; o gestor de um DEPARTAMENTO-ALVO do processo (08/12/2026) vê o processo e apura, lança,
+// fecha e reabre o fechamento dele (todos os enquadrados, competência aberta inclusive) e só enxerga os processos que gerencia; o consultor vê o próprio, só o que está fechado.
 // Tudo local: nada daqui vai ao Senior.
 export const bonificacaoRouter = Router();
 bonificacaoRouter.use(requireAuth);
@@ -61,7 +79,7 @@ function escopoDe(req: Request): Promise<EscopoBonificacao | null> {
   let p = escopos.get(req);
   if (!p) {
     const r = req as AuthenticatedRequest;
-    p = escopoDoUsuario(r.user!.userId, r.user!.role as string);
+    p = escopoBonificacaoDoUsuario(r.user!.userId, r.user!.role as string);
     escopos.set(req, p);
   }
   return p;
@@ -78,7 +96,26 @@ function exigirAdministra(req: Request, res: Response, next: NextFunction) {
   }
   next();
 }
-const temAcesso = (e: EscopoBonificacao) => e.administra || e.ehGestor || e.proprio != null;
+const temAcesso = temAcessoBonificacao;
+/**
+ * Enquadrar, ajustar e excluir enquadramento (08/12/2026, decisão do Vitor): quem administra, qualquer consultor; o gestor de um departamento-alvo do processo, só os consultores do time
+ * que ele gerencia, e só nos processos que gere. Devolve false (e já respondeu 403) quando não pode.
+ */
+async function liberarEnquadramento(escopo: EscopoBonificacao, processoId: number, codfors: number[], res: Response): Promise<boolean> {
+  if (!liberarGestaoDoProcesso(escopo, processoId, res)) return false;
+  const permitidos = await codforsEnquadraveis(escopo);
+  if (permitidos && codfors.some((c) => !permitidos.has(c))) {
+    res.status(403).json({ error: "Sem permissão: você só enquadra consultores do time que gerencia" });
+    return false;
+  }
+  return true;
+}
+/** Libera quem gere o processo (admin/administrativo ou gestor de um departamento-alvo dele); os demais levam 403. */
+function liberarGestaoDoProcesso(escopo: EscopoBonificacao, processoId: number, res: Response): boolean {
+  if (podeGerirProcesso(escopo, processoId)) return true;
+  res.status(403).json({ error: "Sem permissão: apenas administrador, administrativo ou o gestor de um departamento-alvo do processo" });
+  return false;
+}
 /** Escopo de quem tem alguma coisa para ver; os outros levam 403. */
 async function escopoComAcesso(req: Request, res: Response): Promise<EscopoBonificacao | null> {
   const e = await escopoOuErro(req, res);
@@ -156,7 +193,7 @@ bonificacaoRouter.get("/meu-acesso", async (req, res) => {
     if (!escopo) return;
     res.json({
       administra: escopo.administra,
-      gestao: escopo.administra || escopo.ehGestor,
+      gestao: gereAlgumProcesso(escopo),
       visualiza: temAcesso(escopo),
       proprioCodfor: escopo.proprio?.codfor ?? null,
     });
@@ -170,15 +207,22 @@ bonificacaoRouter.get("/consultores", async (req, res) => {
   try {
     const escopo = await escopoComAcesso(req, res);
     if (!escopo) return;
-    res.json({ consultores: await escopo.consultores(), administra: escopo.administra, ehGestor: escopo.ehGestor, proprioCodfor: escopo.proprio?.codfor ?? null });
+    res.json({ consultores: await consultoresVisiveis(escopo), administra: escopo.administra, ehGestor: gereAlgumProcesso(escopo), proprioCodfor: escopo.proprio?.codfor ?? null });
   } catch (error) {
     handleError(res, error, "consultores");
   }
 });
 
 // Times do Kyria (para o enquadramento: quais times o líder lidera / o atendente atende).
-bonificacaoRouter.get("/times-kyria", exigirAdministra, async (_req, res) => {
+// Também para o gestor de departamento-alvo: o modal de enquadrar mostra os times do Kyria.
+bonificacaoRouter.get("/times-kyria", async (req, res) => {
   try {
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo) return;
+    if (!gereAlgumProcesso(escopo)) {
+      res.status(403).json({ error: "Sem permissão para ver os times do Kyria" });
+      return;
+    }
     const times = await prisma.kyriaTeam.findMany({ where: { status: "active" }, orderBy: { name: "asc" }, select: { id: true, key: true, name: true } });
     res.json({ times });
   } catch (error) {
@@ -194,6 +238,7 @@ const CAMPOS_PROCESSO: Record<string, string> = {
   vigenciaInicio: "Início da vigência",
   vigenciaFim: "Fim da vigência",
   compoeNota: "Compõe o valor da nota fiscal",
+  departamentos: "Departamentos-alvo",
 };
 
 const processoParaResposta = (p: { id: number; nome: string; descricao: string | null; ativo: boolean; compoeNota: boolean; vigenciaInicio: Date; vigenciaFim: Date | null }) => ({
@@ -218,27 +263,80 @@ function lerProcesso(body: Record<string, unknown>): { ok: true; dados: { nome: 
   return { ok: true, dados: { nome, descricao: lerTexto(body.descricao, 500), ativo: body.ativo !== false, compoeNota: body.compoeNota === true || body.compoeNota === "true", vigenciaInicio, vigenciaFim } };
 }
 
+// Departamentos-alvo (08/12/2026): quem gerencia um deles (DepartamentoGestor) apura, lança, fecha e reabre o processo e só enxerga os processos que gerencia.
+interface DepartamentoAlvo {
+  codemp: number;
+  depexe: number;
+}
+const rotuloDepartamento = (d: DepartamentoAlvo) => ({ codemp: d.codemp, depexe: d.depexe, rotulo: depexeLabel(d.depexe) });
+const textoDepartamentos = (ds: DepartamentoAlvo[]) => (ds.length ? [...ds].sort((a, b) => a.depexe - b.depexe || a.codemp - b.codemp).map((d) => depexeLabel(d.depexe)).join(", ") : null);
+
+/** `departamentos` do corpo (lista de { codemp, depexe }): ausente = não mexer (lista nula); cada par precisa existir em DepartamentoGestor (departamento ativo no Senior). */
+async function lerDepartamentos(body: Record<string, unknown>): Promise<{ ok: true; lista: DepartamentoAlvo[] | null } | { ok: false; erro: string }> {
+  if (body.departamentos === undefined) return { ok: true, lista: null };
+  if (!Array.isArray(body.departamentos)) return { ok: false, erro: "Departamentos-alvo inválidos" };
+  const unicos = new Map<string, DepartamentoAlvo>();
+  for (const d of body.departamentos as unknown[]) {
+    const codemp = lerInteiro((d as { codemp?: unknown } | null)?.codemp);
+    const depexe = lerInteiro((d as { depexe?: unknown } | null)?.depexe);
+    if (codemp == null || depexe == null) return { ok: false, erro: "Departamento-alvo inválido" };
+    unicos.set(`${codemp}-${depexe}`, { codemp, depexe });
+  }
+  const lista = [...unicos.values()];
+  if (lista.length > 0) {
+    const existentes = await prisma.departamentoGestor.findMany({ where: { removidoEmSenior: null, OR: lista.map((d) => ({ codemp: d.codemp, depexe: d.depexe })) }, select: { codemp: true, depexe: true } });
+    if (existentes.length !== lista.length) return { ok: false, erro: "Há departamento-alvo que não existe (ou foi removido do Senior)" };
+  }
+  return { ok: true, lista };
+}
+
+// Opções do seletor de departamentos-alvo (Editar processo): os departamentos com gestor cadastrado no Senior, com o nome do gestor.
+bonificacaoRouter.get("/departamentos", exigirAdministra, async (_req, res) => {
+  try {
+    const gestores = await prisma.departamentoGestor.findMany({ where: { removidoEmSenior: null }, select: { codemp: true, depexe: true }, orderBy: [{ depexe: "asc" }, { codemp: "asc" }] });
+    const nomes = await gestorNomePorDepartamento(gestores);
+    res.json({ departamentos: gestores.map((g) => ({ ...rotuloDepartamento(g), gestor: nomes.get(`${g.codemp}-${g.depexe}`) ?? null })) });
+  } catch (error) {
+    handleError(res, error, "departamentos");
+  }
+});
+
+// Quem administra vê todos; o gestor, os processos dos departamentos que gerencia; o consultor, os processos em que está enquadrado.
 bonificacaoRouter.get("/processos", async (req, res) => {
   try {
     const escopo = await escopoComAcesso(req, res);
     if (!escopo) return;
+    const visiveis =
+      escopo.processosGeridos == null
+        ? {}
+        : { OR: [{ id: { in: [...escopo.processosGeridos] } }, ...(escopo.proprio ? [{ enquadramentos: { some: { codfor: escopo.proprio.codfor } } }] : [])] };
     const processos = await prisma.bonificacaoProcesso.findMany({
+      where: visiveis,
       orderBy: [{ ativo: "desc" }, { nome: "asc" }],
-      include: { _count: { select: { indicadores: true, enquadramentos: true } } },
+      include: { _count: { select: { indicadores: true, enquadramentos: true } }, departamentos: { orderBy: [{ depexe: "asc" }, { codemp: "asc" }] } },
     });
-    res.json({ processos: processos.map((p) => ({ ...processoParaResposta(p), indicadores: p._count.indicadores, enquadramentos: p._count.enquadramentos })) });
+    res.json({
+      processos: processos.map((p) => ({
+        ...processoParaResposta(p),
+        indicadores: p._count.indicadores,
+        enquadramentos: p._count.enquadramentos,
+        departamentos: p.departamentos.map(rotuloDepartamento),
+        gere: podeGerirProcesso(escopo, p.id),
+      })),
+    });
   } catch (error) {
     handleError(res, error, "processos");
   }
 });
 
-/** Detalhe completo (indicadores, regras, faixas, enquadramentos e times): configuração, só para quem administra. */
+/** Detalhe completo (indicadores, regras, faixas, enquadramentos e times): configuração; quem administra edita, o gestor de um departamento-alvo só consulta. */
 async function detalheDoProcesso(id: number) {
   const p = await prisma.bonificacaoProcesso.findUnique({
     where: { id },
     include: {
       indicadores: { orderBy: [{ ordem: "asc" }, { id: "asc" }], include: { regras: { orderBy: { vigenciaInicio: "asc" }, include: { faixas: { orderBy: { ordem: "asc" } } } } } },
       enquadramentos: { orderBy: [{ codfor: "asc" }, { vigenciaInicio: "asc" }], include: { times: { include: { time: { select: { id: true, name: true } } } } } },
+      departamentos: { orderBy: [{ depexe: "asc" }, { codemp: "asc" }] },
     },
   });
   if (!p) return null;
@@ -247,6 +345,7 @@ async function detalheDoProcesso(id: number) {
   const nomes = new Map(consultores.map((c) => [c.codfor, nomeConsultor(c)]));
   return {
     ...processoParaResposta(p),
+    departamentos: p.departamentos.map(rotuloDepartamento),
     indicadores: p.indicadores.map((i) => ({
       id: i.id,
       chave: i.chave,
@@ -283,15 +382,20 @@ async function detalheDoProcesso(id: number) {
   };
 }
 
-bonificacaoRouter.get("/processos/:id", exigirAdministra, async (req, res) => {
+bonificacaoRouter.get("/processos/:id", async (req, res) => {
   try {
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo) return;
     const id = idDaRota(req.params.id);
+    if (id != null && !liberarGestaoDoProcesso(escopo, id, res)) return;
     const detalhe = id == null ? null : await detalheDoProcesso(id);
     if (!detalhe) {
       res.status(404).json({ error: "Processo não encontrado" });
       return;
     }
-    res.json({ processo: detalhe });
+    // Quem chegou aqui gere o processo, então pode enquadrar; ajustar/excluir um enquadramento, só dos consultores do time que gerencia (admin: todos).
+    const enquadraveis = await codforsEnquadraveis(escopo);
+    res.json({ processo: { ...detalhe, podeEditar: escopo.administra, podeEnquadrar: true, enquadramentos: detalhe.enquadramentos.map((e) => ({ ...e, podeAlterar: enquadraveis == null || enquadraveis.has(e.codfor) })) } });
   } catch (error) {
     handleError(res, error, "processo");
   }
@@ -308,8 +412,14 @@ bonificacaoRouter.post("/processos", exigirAdministra, async (req: Authenticated
       res.status(409).json({ error: "Já existe um processo com este nome" });
       return;
     }
+    const deps = await lerDepartamentos((req.body ?? {}) as Record<string, unknown>);
+    if (!deps.ok) {
+      res.status(400).json({ error: deps.erro });
+      return;
+    }
     const criado = await prisma.$transaction(async (tx) => {
       const p = await tx.bonificacaoProcesso.create({ data: { ...lido.dados, criadoPorId: req.user!.userId } });
+      if (deps.lista?.length) await tx.bonificacaoProcessoDepartamento.createMany({ data: deps.lista.map((d) => ({ processoId: p.id, codemp: d.codemp, depexe: d.depexe })) });
       await auditarBonificacao(tx, {
         usuarioId: req.user!.userId,
         origem: "tela",
@@ -318,7 +428,7 @@ bonificacaoRouter.post("/processos", exigirAdministra, async (req: Authenticated
         entidadeId: String(p.id),
         rotulo: `Processo de bonificação ${p.nome}`,
         evento: "BONIFICACAO_PROCESSO_CRIADO",
-        alteracoes: diffCampos(CAMPOS_PROCESSO, null, p as unknown as Record<string, unknown>).alteracoes,
+        alteracoes: diffCampos(CAMPOS_PROCESSO, null, { ...p, departamentos: textoDepartamentos(deps.lista ?? []) } as unknown as Record<string, unknown>).alteracoes,
       });
       return p;
     });
@@ -345,9 +455,23 @@ bonificacaoRouter.put("/processos/:id", exigirAdministra, async (req: Authentica
       res.status(409).json({ error: "Já existe um processo com este nome" });
       return;
     }
+    const deps = await lerDepartamentos((req.body ?? {}) as Record<string, unknown>);
+    if (!deps.ok) {
+      res.status(400).json({ error: deps.erro });
+      return;
+    }
+    const antesDeps = await prisma.bonificacaoProcessoDepartamento.findMany({ where: { processoId: atual.id }, select: { codemp: true, depexe: true } });
     const salvo = await prisma.$transaction(async (tx) => {
       const p = await tx.bonificacaoProcesso.update({ where: { id: atual.id }, data: lido.dados });
-      const diff = diffCampos(CAMPOS_PROCESSO, atual as unknown as Record<string, unknown>, p as unknown as Record<string, unknown>);
+      if (deps.lista) {
+        await tx.bonificacaoProcessoDepartamento.deleteMany({ where: { processoId: p.id } });
+        if (deps.lista.length) await tx.bonificacaoProcessoDepartamento.createMany({ data: deps.lista.map((d) => ({ processoId: p.id, codemp: d.codemp, depexe: d.depexe })) });
+      }
+      const diff = diffCampos(
+        CAMPOS_PROCESSO,
+        { ...atual, departamentos: textoDepartamentos(antesDeps) } as unknown as Record<string, unknown>,
+        { ...p, departamentos: textoDepartamentos(deps.lista ?? antesDeps) } as unknown as Record<string, unknown>
+      );
       if (diff.algumaMudanca) {
         await auditarBonificacao(tx, {
           usuarioId: req.user!.userId,
@@ -640,6 +764,186 @@ bonificacaoRouter.delete("/regras/:id", exigirAdministra, async (req: Authentica
   }
 });
 
+// ---------------------------------------------------------------- exportar / importar os indicadores do processo (08/12/2026)
+// Arquivo JSON versionado (mesmo padrão da Rentabilidade): os indicadores do processo com suas regras por vigência e faixas. O planejamento (o que cria, atualiza,
+// exclui ou ignora) é de domain/bonificacaoImportacao.ts; aqui só se lê o arquivo, simula (a tela mostra o resumo antes de confirmar) e aplica numa transação.
+const CHAVE_VALIDA = /^[a-z0-9_]{1,60}$/;
+
+function lerIndicadoresDoArquivo(brutos: unknown): { ok: true; lista: IndicadorArquivo[] } | { ok: false; erro: string } {
+  if (!Array.isArray(brutos) || brutos.length === 0 || brutos.length > 100) return { ok: false, erro: "O arquivo precisa ter de 1 a 100 indicadores" };
+  const lista: IndicadorArquivo[] = [];
+  for (const [n, bruto] of (brutos as unknown[]).entries()) {
+    const b = (bruto && typeof bruto === "object" ? bruto : {}) as Record<string, unknown>;
+    const nome = lerTexto(b.nome, 120);
+    const chave = typeof b.chave === "string" && b.chave.trim() ? b.chave.trim() : nome ? slug(nome) : "";
+    const erro = (msg: string) => ({ ok: false as const, erro: `Indicador ${chave || `#${n + 1}`}: ${msg}` });
+    if (!nome) return erro("informe o nome");
+    if (!CHAVE_VALIDA.test(chave)) return erro("chave inválida (use letras minúsculas, números e _, até 60 caracteres)");
+    if (lista.some((i) => i.chave === chave)) return erro("a chave aparece duas vezes no arquivo");
+    const { fonte, unidade, sentido } = b;
+    if (!eFonteIndicador(fonte)) return erro("fonte inválida");
+    if (!eUnidadeIndicador(unidade)) return erro("unidade inválida");
+    if (!eSentidoIndicador(sentido)) return erro("sentido inválido");
+    const brutasRegras = b.regras === undefined ? [] : b.regras;
+    if (!Array.isArray(brutasRegras) || brutasRegras.length > 50) return erro("regras inválidas (no máximo 50)");
+    const regras: DadosRegra[] = [];
+    for (const [i, r] of (brutasRegras as unknown[]).entries()) {
+      const lido = lerRegra((r && typeof r === "object" ? r : {}) as Record<string, unknown>, { fonte, sentido });
+      if (!lido.ok) return erro(`regra ${i + 1}: ${lido.erro}`);
+      if (vigenciaSobreposta(regras.map((x, k) => ({ id: k, inicio: x.vigenciaInicio, fim: x.vigenciaFim })), { inicio: lido.dados.vigenciaInicio, fim: lido.dados.vigenciaFim })) {
+        return erro(`regra ${i + 1}: a vigência cruza com outra regra do mesmo indicador no arquivo`);
+      }
+      regras.push(lido.dados);
+    }
+    lista.push({ chave, nome, descricao: lerTexto(b.descricao, 500), fonte, unidade, sentido, ordem: lerInteiro(b.ordem) ?? n + 1, ativo: b.ativo !== false, regras });
+  }
+  return { ok: true, lista };
+}
+
+/** Indicadores do processo com regras, faixas, quantos resultados cada um tem e quais regras já foram usadas em fechamento fechado. */
+async function indicadoresDoProcesso(processoId: number): Promise<IndicadorExistente[]> {
+  const indicadores = await prisma.bonificacaoIndicador.findMany({
+    where: { processoId },
+    orderBy: [{ ordem: "asc" }, { id: "asc" }],
+    include: { regras: { orderBy: { vigenciaInicio: "asc" }, include: { faixas: { orderBy: { ordem: "asc" } } } }, _count: { select: { resultados: true } } },
+  });
+  const regraIds = indicadores.flatMap((i) => i.regras.map((r) => r.id));
+  const usadas = regraIds.length ? await prisma.bonificacaoResultado.findMany({ where: { regraId: { in: regraIds }, fechamento: { situacao: "fechado" } }, select: { regraId: true }, distinct: ["regraId"] }) : [];
+  const usadasEmFechado = new Set(usadas.map((u) => u.regraId));
+  return indicadores.map((i) => ({
+    id: i.id,
+    chave: i.chave,
+    nome: i.nome,
+    descricao: i.descricao,
+    fonte: i.fonte,
+    unidade: i.unidade,
+    sentido: i.sentido,
+    ordem: i.ordem,
+    ativo: i.ativo,
+    resultados: i._count.resultados,
+    regras: i.regras.map((r) => ({
+      id: r.id,
+      vigenciaInicio: r.vigenciaInicio,
+      vigenciaFim: r.vigenciaFim,
+      valorBase: dec(r.valorBase),
+      idadeMeses: r.idadeMeses,
+      observacao: r.observacao,
+      faixas: faixasDoBanco(r.faixas),
+      usadaEmFechado: usadasEmFechado.has(r.id),
+    })),
+  }));
+}
+
+bonificacaoRouter.get("/processos/:id/exportar", exigirAdministra, async (req, res) => {
+  try {
+    const id = idDaRota(req.params.id);
+    const processo = id == null ? null : await prisma.bonificacaoProcesso.findUnique({ where: { id }, select: { id: true, nome: true } });
+    if (!processo) {
+      res.status(404).json({ error: "Processo não encontrado" });
+      return;
+    }
+    const indicadores = await indicadoresDoProcesso(processo.id);
+    res.json({
+      versao: 1,
+      processo: processo.nome,
+      exportadoEm: new Date().toISOString(),
+      indicadores: indicadores.map((i) => ({
+        chave: i.chave,
+        nome: i.nome,
+        descricao: i.descricao,
+        fonte: i.fonte,
+        unidade: i.unidade,
+        sentido: i.sentido,
+        ordem: i.ordem,
+        ativo: i.ativo,
+        regras: i.regras.map((r) => ({
+          vigenciaInicio: isoDia(r.vigenciaInicio),
+          vigenciaFim: r.vigenciaFim ? isoDia(r.vigenciaFim) : null,
+          valorBase: r.valorBase,
+          idadeMeses: r.idadeMeses,
+          observacao: r.observacao,
+          faixas: r.faixas,
+        })),
+      })),
+    });
+  } catch (error) {
+    handleError(res, error, "processo-exportar");
+  }
+});
+
+/** `modo`: "mesclar" (cria e atualiza, nunca apaga) ou "substituir" (também tira o que não está no arquivo, preservando o histórico). `simular: true` só devolve o plano. */
+bonificacaoRouter.post("/processos/:id/importar", exigirAdministra, async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = idDaRota(req.params.id);
+    const processo = id == null ? null : await prisma.bonificacaoProcesso.findUnique({ where: { id }, select: { id: true, nome: true } });
+    if (!processo) {
+      res.status(404).json({ error: "Processo não encontrado" });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (body.modo !== "mesclar" && body.modo !== "substituir") {
+      res.status(400).json({ error: "Informe o modo (mesclar ou substituir)" });
+      return;
+    }
+    const modo: ModoImportacao = body.modo;
+    const lido = lerIndicadoresDoArquivo(body.indicadores);
+    if (!lido.ok) {
+      res.status(400).json({ error: lido.erro });
+      return;
+    }
+    const plano = planejarImportacao(await indicadoresDoProcesso(processo.id), lido.lista, modo);
+    const simulado = body.simular === true;
+    if (simulado || !planoTemMudanca(plano)) {
+      res.json({ ok: true, aplicado: false, simulado, resumo: plano.resumo, avisos: plano.avisos });
+      return;
+    }
+    const dadosRegra = (r: RegraDados) => ({
+      vigenciaInicio: r.vigenciaInicio,
+      vigenciaFim: r.vigenciaFim,
+      valorBase: r.valorBase,
+      idadeMeses: r.idadeMeses,
+      observacao: r.observacao,
+      faixas: { create: r.faixas.map((f, i) => ({ ordem: i + 1, limite: f.limite, pontos: f.pontos })) },
+    });
+    await prisma.$transaction(async (tx) => {
+      for (const op of plano.operacoes) {
+        switch (op.tipo) {
+          case "criarIndicador": {
+            const { regras, ...dados } = op.indicador;
+            await tx.bonificacaoIndicador.create({ data: { ...dados, processoId: processo.id, regras: { create: regras.map(dadosRegra) } } });
+            break;
+          }
+          case "atualizarIndicador": {
+            const { chave: _chave, ...dados } = op.dados;
+            await tx.bonificacaoIndicador.update({ where: { id: op.id }, data: dados });
+            break;
+          }
+          case "excluirIndicador":
+            await tx.bonificacaoIndicador.delete({ where: { id: op.id } });
+            break;
+          case "inativarIndicador":
+            await tx.bonificacaoIndicador.update({ where: { id: op.id }, data: { ativo: false } });
+            break;
+          case "criarRegra":
+            await tx.bonificacaoRegra.create({ data: { ...dadosRegra(op.regra), indicadorId: op.indicadorId } });
+            break;
+          case "atualizarRegra":
+            await tx.bonificacaoFaixa.deleteMany({ where: { regraId: op.id } });
+            await tx.bonificacaoRegra.update({ where: { id: op.id }, data: dadosRegra(op.regra) });
+            break;
+          case "excluirRegra":
+            await tx.bonificacaoRegra.delete({ where: { id: op.id } });
+            break;
+        }
+      }
+      await auditarProcesso(tx, req, processo.id, processo.nome, "BONIFICACAO_INDICADOR_ALTERADO", { acao: "importado", modo, resumo: plano.resumo, avisos: plano.avisos });
+    });
+    res.json({ ok: true, aplicado: true, simulado: false, resumo: plano.resumo, avisos: plano.avisos });
+  } catch (error) {
+    handleError(res, error, "processo-importar");
+  }
+});
+
 // ---------------------------------------------------------------- enquadramentos (consultores dentro do processo)
 interface DadosEnquadramento {
   codfor: number;
@@ -676,7 +980,7 @@ async function validarEnquadramento(processoId: number, d: DadosEnquadramento, i
   return { codemp: consultor.codemp };
 }
 
-bonificacaoRouter.post("/processos/:id/enquadramentos", exigirAdministra, async (req: AuthenticatedRequest, res) => {
+bonificacaoRouter.post("/processos/:id/enquadramentos", async (req: AuthenticatedRequest, res) => {
   try {
     const id = idDaRota(req.params.id);
     const processo = id == null ? null : await prisma.bonificacaoProcesso.findUnique({ where: { id }, select: { id: true, nome: true } });
@@ -689,6 +993,8 @@ bonificacaoRouter.post("/processos/:id/enquadramentos", exigirAdministra, async 
       res.status(400).json({ error: lido.erro });
       return;
     }
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo || !(await liberarEnquadramento(escopo, processo.id, [lido.dados.codfor], res))) return;
     const v = await validarEnquadramento(processo.id, lido.dados, null);
     if ("erro" in v) {
       res.status(v.status).json({ error: v.erro });
@@ -717,7 +1023,157 @@ bonificacaoRouter.post("/processos/:id/enquadramentos", exigirAdministra, async 
   }
 });
 
-bonificacaoRouter.put("/enquadramentos/:id", exigirAdministra, async (req: AuthenticatedRequest, res) => {
+// Enquadrar consultores em LOTE pelo departamento (08/12/2026, método do modal "Alocar consultores" do cronograma): o admin escolhe o departamento (começa nos alvos do
+// processo, mas aceita qualquer um com time), marca os consultores do time e grava todos de uma vez, com vigência e times do Kyria comuns ao lote.
+bonificacaoRouter.get("/processos/:id/departamentos-enquadraveis", async (req, res) => {
+  try {
+    const id = idDaRota(req.params.id);
+    const processo = id == null ? null : await prisma.bonificacaoProcesso.findUnique({ where: { id }, select: { id: true } });
+    if (!processo) {
+      res.status(404).json({ error: "Processo não encontrado" });
+      return;
+    }
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo || !liberarGestaoDoProcesso(escopo, processo.id, res)) return;
+    const permitidos = departamentosEnquadraveis(escopo);
+    const [comTime, alvos, deKyria] = await Promise.all([
+      prisma.departamentoTime.findMany({ where: { sitreg: "A" }, select: { codemp: true, depexe: true }, distinct: ["codemp", "depexe"] }),
+      prisma.bonificacaoProcessoDepartamento.findMany({ where: { processoId: processo.id }, select: { codemp: true, depexe: true } }),
+      prisma.departamentoTimeKyria.findMany({ select: { codemp: true, depexe: true, kyriaTeamId: true } }),
+    ]);
+    const chave = (d: { codemp: number; depexe: number }) => `${d.codemp}-${d.depexe}`;
+    const doProcesso = new Set(alvos.map(chave));
+    const timesPorDepartamento = new Map<string, string[]>();
+    for (const t of deKyria) timesPorDepartamento.set(chave(t), [...(timesPorDepartamento.get(chave(t)) ?? []), t.kyriaTeamId]);
+    // Os alvos entram mesmo sem time cadastrado (a tela avisa que a lista está vazia, em vez de o departamento do processo sumir).
+    const unicos = new Map([...comTime, ...alvos].map((d) => [chave(d), { codemp: d.codemp, depexe: d.depexe }]));
+    const departamentos = [...unicos.values()]
+      .filter((d) => permitidos == null || permitidos.some((p) => p.codemp === d.codemp && p.depexe === d.depexe))
+      .map((d) => ({ ...rotuloDepartamento(d), doProcesso: doProcesso.has(chave(d)), timesKyria: timesPorDepartamento.get(chave(d)) ?? [] }))
+      .sort((a, b) => Number(b.doProcesso) - Number(a.doProcesso) || a.rotulo.localeCompare(b.rotulo, "pt-BR") || a.codemp - b.codemp);
+    res.json({ departamentos });
+  } catch (error) {
+    handleError(res, error, "departamentos-enquadraveis");
+  }
+});
+
+// O time ativo do departamento (mesma fonte de `consultores-elegiveis` da alocação: DepartamentoTime -> Consultor habilitado, com a foto) e, para cada um, o enquadramento
+// deste processo que ainda vale (hoje ou no futuro), para a tela marcar "já enquadrado".
+bonificacaoRouter.get("/processos/:id/consultores-do-departamento", async (req, res) => {
+  try {
+    const id = idDaRota(req.params.id);
+    const codemp = qInteiro(req.query.codemp);
+    const depexe = qInteiro(req.query.depexe);
+    if (id == null || codemp == null || depexe == null) {
+      res.status(400).json({ error: "Informe codemp e depexe" });
+      return;
+    }
+    const processo = await prisma.bonificacaoProcesso.findUnique({ where: { id }, select: { id: true } });
+    if (!processo) {
+      res.status(404).json({ error: "Processo não encontrado" });
+      return;
+    }
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo || !liberarGestaoDoProcesso(escopo, processo.id, res)) return;
+    const permitidos = departamentosEnquadraveis(escopo);
+    if (permitidos && !permitidos.some((p) => p.codemp === codemp && p.depexe === depexe)) {
+      res.status(403).json({ error: "Sem permissão: você só enquadra consultores do time que gerencia" });
+      return;
+    }
+    const integrantes = await prisma.departamentoTime.findMany({ where: { codemp, depexe, sitreg: "A" }, select: { codusu: true } });
+    const codusus = integrantes.map((i) => Number(i.codusu));
+    const consultores = codusus.length
+      ? await prisma.consultor.findMany({ where: { codemp, codusu: { in: codusus }, codfor: { not: null }, sitfor: "A" }, include: { usuariosCaxHub: { select: { fotoUrl: true } } } })
+      : [];
+    const codfors = consultores.map((c) => c.codfor as number);
+    const hoje = hojeBrasil();
+    const vigentes = codfors.length
+      ? await prisma.bonificacaoEnquadramento.findMany({
+          where: { processoId: processo.id, codfor: { in: codfors }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: hoje } }] },
+          orderBy: { vigenciaInicio: "desc" },
+          select: { codfor: true, vigenciaInicio: true, vigenciaFim: true },
+        })
+      : [];
+    const vigentePorCodfor = new Map<number, { inicio: string; fim: string | null }>();
+    for (const v of vigentes) if (!vigentePorCodfor.has(v.codfor)) vigentePorCodfor.set(v.codfor, { inicio: isoDia(v.vigenciaInicio), fim: v.vigenciaFim ? isoDia(v.vigenciaFim) : null });
+    res.json({
+      consultores: consultores
+        .map((c) => ({ codfor: c.codfor as number, nome: nomeConsultor(c), fotoUrl: c.usuariosCaxHub[0]?.fotoUrl ?? null, enquadramentoVigente: vigentePorCodfor.get(c.codfor as number) ?? null }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    });
+  } catch (error) {
+    handleError(res, error, "consultores-do-departamento");
+  }
+});
+
+/** Tudo ou nada: se algum consultor não puder ser enquadrado (já enquadrado no período, time inexistente...), nada é gravado e a resposta lista o motivo de cada um. */
+bonificacaoRouter.post("/processos/:id/enquadramentos/lote", async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = idDaRota(req.params.id);
+    const processo = id == null ? null : await prisma.bonificacaoProcesso.findUnique({ where: { id }, select: { id: true, nome: true } });
+    if (!processo) {
+      res.status(404).json({ error: "Processo não encontrado" });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const codfors = Array.isArray(body.codfors) ? [...new Set((body.codfors as unknown[]).map((c) => lerInteiro(c)))] : [];
+    if (codfors.length === 0 || codfors.length > 100 || codfors.some((c) => c == null)) {
+      res.status(400).json({ error: "Selecione de 1 a 100 consultores" });
+      return;
+    }
+    const lista = codfors as number[];
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo || !(await liberarEnquadramento(escopo, processo.id, lista, res))) return;
+    const nomes = new Map((await prisma.consultor.findMany({ where: { codfor: { in: lista } }, select: { codfor: true, nomcom: true, nomfor: true } })).map((c) => [c.codfor, nomeConsultor(c)]));
+    const validos: { dados: DadosEnquadramento; codemp: number }[] = [];
+    const erros: { codfor: number; nome: string; erro: string; status: number }[] = [];
+    for (const codfor of lista) {
+      const nome = nomes.get(codfor) ?? `Fornecedor ${codfor}`;
+      const lido = lerEnquadramento({ ...body, codfor });
+      if (!lido.ok) {
+        res.status(400).json({ error: lido.erro });
+        return;
+      }
+      const v = await validarEnquadramento(processo.id, lido.dados, null);
+      if ("erro" in v) erros.push({ codfor, nome, erro: v.erro, status: v.status });
+      else validos.push({ dados: lido.dados, codemp: v.codemp });
+    }
+    if (erros.length > 0) {
+      const status = erros.some((e) => e.status === 409) ? 409 : erros[0].status;
+      res.status(status).json({ error: `${erros.length} consultor(es) não puderam ser enquadrados; nada foi gravado`, erros: erros.map(({ codfor, nome, erro }) => ({ codfor, nome, erro })) });
+      return;
+    }
+    await prisma.$transaction(async (tx) => {
+      for (const { dados: d, codemp } of validos) {
+        const e = await tx.bonificacaoEnquadramento.create({
+          data: {
+            processoId: processo.id,
+            codemp,
+            codfor: d.codfor,
+            vigenciaInicio: d.vigenciaInicio,
+            vigenciaFim: d.vigenciaFim,
+            observacao: d.observacao,
+            criadoPorId: req.user!.userId,
+            times: { create: d.timesIds.map((kyriaTeamId) => ({ kyriaTeamId })) },
+          },
+        });
+        await auditarProcesso(tx, req, processo.id, processo.nome, "BONIFICACAO_ENQUADRAMENTO_CRIADO", {
+          enquadramentoId: e.id,
+          codfor: d.codfor,
+          vigenciaInicio: isoDia(d.vigenciaInicio),
+          vigenciaFim: d.vigenciaFim ? isoDia(d.vigenciaFim) : null,
+          times: d.timesIds,
+          lote: true,
+        });
+      }
+    });
+    res.status(201).json({ criados: validos.length });
+  } catch (error) {
+    handleError(res, error, "enquadramento-lote");
+  }
+});
+
+bonificacaoRouter.put("/enquadramentos/:id", async (req: AuthenticatedRequest, res) => {
   try {
     const id = idDaRota(req.params.id);
     const atual = id == null ? null : await prisma.bonificacaoEnquadramento.findUnique({ where: { id }, include: { processo: { select: { id: true, nome: true } }, times: true } });
@@ -725,6 +1181,8 @@ bonificacaoRouter.put("/enquadramentos/:id", exigirAdministra, async (req: Authe
       res.status(404).json({ error: "Enquadramento não encontrado" });
       return;
     }
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo || !(await liberarEnquadramento(escopo, atual.processoId, [atual.codfor], res))) return;
     const lido = lerEnquadramento({ ...((req.body ?? {}) as Record<string, unknown>), codfor: atual.codfor });
     if (!lido.ok) {
       res.status(400).json({ error: lido.erro });
@@ -755,7 +1213,7 @@ bonificacaoRouter.put("/enquadramentos/:id", exigirAdministra, async (req: Authe
   }
 });
 
-bonificacaoRouter.delete("/enquadramentos/:id", exigirAdministra, async (req: AuthenticatedRequest, res) => {
+bonificacaoRouter.delete("/enquadramentos/:id", async (req: AuthenticatedRequest, res) => {
   try {
     const id = idDaRota(req.params.id);
     const atual = id == null ? null : await prisma.bonificacaoEnquadramento.findUnique({ where: { id }, include: { processo: { select: { id: true, nome: true } } } });
@@ -763,6 +1221,8 @@ bonificacaoRouter.delete("/enquadramentos/:id", exigirAdministra, async (req: Au
       res.status(404).json({ error: "Enquadramento não encontrado" });
       return;
     }
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo || !(await liberarEnquadramento(escopo, atual.processoId, [atual.codfor], res))) return;
     const usado = await prisma.bonificacaoResultado.count({ where: { codfor: atual.codfor, fechamento: { processoId: atual.processoId } } });
     if (usado > 0) {
       res.status(409).json({ error: "Este consultor já tem resultados neste processo: encerre a vigência em vez de excluir" });
@@ -784,9 +1244,6 @@ function lerCompetenciaDaRota(v: string): Date | null {
 }
 const competenciaCorrente = () => competenciaDe(hojeBrasil());
 
-/** O que a pessoa pode ver do fechamento: quem administra, tudo; os demais, só o fechado e só os consultores do seu escopo. */
-const visivel = (escopo: EscopoBonificacao, situacao: string) => escopo.administra || situacao === "fechado";
-
 /**
  * Consultores deste fechamento cujo desconto da competência já fechou DEPOIS da bonificação: a base do desconto (o Valor Nota) já incluía a bonificação,
  * e reabrir não o refaz (decisão do Vitor, 25/11/2026: reabrir é permitido, com este aviso).
@@ -798,8 +1255,10 @@ async function descontosFechadosComEstaBonificacao(f: { id: number; competencia:
   return prisma.descontoFechamento.count({ where: { competencia: f.competencia, codfor: { in: codfors }, fechadoEm: { gte: f.fechadoEm } } });
 }
 
-bonificacaoRouter.post("/fechamentos/apurar", exigirAdministra, async (req: AuthenticatedRequest, res) => {
+bonificacaoRouter.post("/fechamentos/apurar", async (req: AuthenticatedRequest, res) => {
   try {
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     const processoId = lerInteiro(body.processoId);
     const competencia = lerCompetencia(body.competencia);
@@ -807,6 +1266,7 @@ bonificacaoRouter.post("/fechamentos/apurar", exigirAdministra, async (req: Auth
       res.status(400).json({ error: "Informe o processo e a competência (AAAA-MM)" });
       return;
     }
+    if (!liberarGestaoDoProcesso(escopo, processoId, res)) return;
     if (competencia.getTime() > competenciaCorrente().getTime()) {
       res.status(400).json({ error: "Não é possível apurar uma competência futura" });
       return;
@@ -839,10 +1299,16 @@ bonificacaoRouter.get("/fechamentos/:processoId/:competencia", async (req, res) 
       res.status(404).json({ error: "Processo não encontrado" });
       return;
     }
+    // Quem gere o processo (admin, administrativo ou gestor de departamento-alvo) vê tudo, a competência aberta inclusive; o consultor, só o próprio e só o fechado.
+    const gere = podeGerirProcesso(escopo, processoId);
+    if (!gere && !processo.enquadramentos.some((e) => e.codfor === escopo.proprio?.codfor)) {
+      res.status(403).json({ error: "Sem acesso a este processo" });
+      return;
+    }
     const fechamento = await prisma.bonificacaoFechamento.findUnique({ where: { processoId_competencia: { processoId, competencia } } });
-    const podeVer = fechamento != null && visivel(escopo, fechamento.situacao);
+    const podeVer = fechamento != null && (gere || fechamento.situacao === "fechado");
     const resultados = podeVer ? await prisma.bonificacaoResultado.findMany({ where: { fechamentoId: fechamento.id }, orderBy: [{ codfor: "asc" }, { indicadorId: "asc" }] }) : [];
-    const visiveis = resultados.filter((r) => podeVerConsultor(escopo, r.codfor));
+    const visiveis = resultados.filter((r) => podeVerResultado(escopo, processoId, r.codfor, fechamento?.situacao ?? "aberto"));
     const codfors = [...new Set(visiveis.map((r) => r.codfor))];
     const consultores = codfors.length ? await prisma.consultor.findMany({ where: { codfor: { in: codfors } }, select: { codfor: true, nomcom: true, nomfor: true } }) : [];
     const nomes = new Map(consultores.map((c) => [c.codfor, nomeConsultor(c)]));
@@ -889,12 +1355,13 @@ bonificacaoRouter.get("/fechamentos/:processoId/:competencia", async (req, res) 
       processo: { id: processo.id, nome: processo.nome },
       competencia: isoCompetencia(competencia),
       administra: escopo.administra,
+      podeGerir: gere,
       fechamento: fechamento && podeVer ? { id: fechamento.id, situacao: fechamento.situacao, situacaoRotulo: SITUACAO_FECHAMENTO_ROTULO[fechamento.situacao as "aberto" | "fechado"] ?? fechamento.situacao, apuradoEm: fechamento.apuradoEm, fechadoEm: fechamento.fechadoEm } : null,
       // O que vale para a nota: fechado = a flag que foi copiada ao fechar; aberto = a do processo (é o que será copiada). `descontosJaFechados` só para quem
-      // administra: quantos consultores já tiveram o desconto da competência fechado DEPOIS desta bonificação (a base deles já a inclui).
+      // quem gere o processo: quantos consultores já tiveram o desconto da competência fechado DEPOIS desta bonificação (a base deles já a inclui).
       compoeNota,
-      descontosJaFechados: escopo.administra && fechamento && fechamento.situacao === "fechado" && fechamento.compoeNota ? await descontosFechadosComEstaBonificacao(fechamento) : 0,
-      enquadrados: escopo.administra ? processo.enquadramentos.filter((e) => ativoNoMes({ inicio: e.vigenciaInicio, fim: e.vigenciaFim }, competencia)).length : null,
+      descontosJaFechados: gere && fechamento && fechamento.situacao === "fechado" && fechamento.compoeNota ? await descontosFechadosComEstaBonificacao(fechamento) : 0,
+      enquadrados: gere ? processo.enquadramentos.filter((e) => ativoNoMes({ inicio: e.vigenciaInicio, fim: e.vigenciaFim }, competencia)).length : null,
       indicadores: processo.indicadores.map((i) => {
         const regra = regraVigente(i.regras, competencia);
         return {
@@ -922,14 +1389,17 @@ bonificacaoRouter.get("/fechamentos/:processoId/:competencia", async (req, res) 
   }
 });
 
-bonificacaoRouter.post("/fechamentos/:id/fechar", exigirAdministra, async (req: AuthenticatedRequest, res) => {
+bonificacaoRouter.post("/fechamentos/:id/fechar", async (req: AuthenticatedRequest, res) => {
   try {
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo) return;
     const id = idDaRota(req.params.id);
     const f = id == null ? null : await prisma.bonificacaoFechamento.findUnique({ where: { id }, include: { processo: { select: { nome: true, compoeNota: true } }, resultados: { select: { valor: true } } } });
     if (!f) {
       res.status(404).json({ error: "Fechamento não encontrado" });
       return;
     }
+    if (!liberarGestaoDoProcesso(escopo, f.processoId, res)) return;
     if (f.situacao === "fechado") {
       res.status(409).json({ error: "Esta competência já está fechada" });
       return;
@@ -966,14 +1436,17 @@ bonificacaoRouter.post("/fechamentos/:id/fechar", exigirAdministra, async (req: 
   }
 });
 
-bonificacaoRouter.post("/fechamentos/:id/reabrir", exigirAdministra, async (req: AuthenticatedRequest, res) => {
+bonificacaoRouter.post("/fechamentos/:id/reabrir", async (req: AuthenticatedRequest, res) => {
   try {
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo) return;
     const id = idDaRota(req.params.id);
     const f = id == null ? null : await prisma.bonificacaoFechamento.findUnique({ where: { id }, include: { processo: { select: { nome: true } } } });
     if (!f) {
       res.status(404).json({ error: "Fechamento não encontrado" });
       return;
     }
+    if (!liberarGestaoDoProcesso(escopo, f.processoId, res)) return;
     if (f.situacao !== "fechado") {
       res.status(409).json({ error: "Esta competência não está fechada" });
       return;
@@ -1004,13 +1477,17 @@ bonificacaoRouter.post("/fechamentos/:id/reabrir", exigirAdministra, async (req:
   }
 });
 
-bonificacaoRouter.put("/resultados/:id", exigirAdministra, async (req: AuthenticatedRequest, res) => {
+bonificacaoRouter.put("/resultados/:id", async (req: AuthenticatedRequest, res) => {
   try {
+    const escopo = await escopoComAcesso(req, res);
+    if (!escopo) return;
     const id = idDaRota(req.params.id);
-    if (id == null) {
+    const existente = id == null ? null : await prisma.bonificacaoResultado.findUnique({ where: { id }, select: { fechamento: { select: { processoId: true } } } });
+    if (id == null || !existente) {
       res.status(404).json({ error: "Resultado não encontrado" });
       return;
     }
+    if (!liberarGestaoDoProcesso(escopo, existente.fechamento.processoId, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     const vazio = body.valorInformado == null || (typeof body.valorInformado === "string" && body.valorInformado.trim() === "");
     const informado = vazio ? null : lerValor(body.valorInformado);
@@ -1117,9 +1594,9 @@ registrarListaConsultavel(
         JOIN bonificacao_processos p ON p.id = f.processo_id
         LEFT JOIN LATERAL (
           SELECT count(DISTINCT r.codfor)::int AS consultores, COALESCE(sum(r.valor), 0) AS total, (count(*) FILTER (WHERE r.valor IS NULL))::int AS pendentes
-          FROM bonificacao_resultados r WHERE r.fechamento_id = f.id AND ${escopoSql(escopo, Prisma.sql`r.codfor`)}
+          FROM bonificacao_resultados r WHERE r.fechamento_id = f.id AND ${escopoLinhasSql(escopo, Prisma.sql`f.processo_id`, Prisma.sql`r.codfor`)}
         ) a ON TRUE
-        WHERE ${escopo.administra ? Prisma.sql`TRUE` : Prisma.sql`f.situacao = 'fechado' AND a.consultores > 0`}
+        WHERE (${geridoSql(escopo, Prisma.sql`p.id`)} OR (f.situacao = 'fechado' AND a.consultores > 0))
           AND (${processoId}::int IS NULL OR f.processo_id = ${processoId}::int)
           AND (${situacao}::text IS NULL OR f.situacao = ${situacao}::text)
           AND (${compDe}::date IS NULL OR f.competencia >= ${compDe}::date)
@@ -1169,8 +1646,8 @@ registrarListaConsultavel(
         JOIN bonificacao_processos p ON p.id = f.processo_id
         JOIN bonificacao_indicadores i ON i.id = r.indicador_id
         ${JOIN_CONSULTOR("r")}
-        WHERE ${escopoSql(escopo, Prisma.sql`r.codfor`)}
-          AND ${escopo.administra ? Prisma.sql`TRUE` : Prisma.sql`f.situacao = 'fechado'`}
+        WHERE ${escopoLinhasSql(escopo, Prisma.sql`f.processo_id`, Prisma.sql`r.codfor`)}
+          AND (${geridoSql(escopo, Prisma.sql`f.processo_id`)} OR f.situacao = 'fechado')
           AND (${processoId}::int IS NULL OR f.processo_id = ${processoId}::int)
           AND (${codfor}::int IS NULL OR r.codfor = ${codfor}::int)
           AND (${situacao}::text IS NULL OR f.situacao = ${situacao}::text)
@@ -1201,7 +1678,7 @@ registrarListaConsultavel(
 // ---------------------------------------------------------------- relatório: Horas Disponíveis x Trabalhadas (Kyria)
 // Lista do kit (filtro e ordem por coluna, resumo, CSV): uma linha por atendente enquadrado, com as horas trabalhadas do ponto (HCM), os créditos do
 // banco de horas no mês, as extras (créditos do banco), o total do mês, as horas apontadas no Kyria, o tempo ocioso, o % e o PDI do fechamento. O detalhe por time do chamado vem em `porTime` (aberto ao clicar na linha). É calculado na hora
-// (não depende de apurar o fechamento); o PDI só aparece quando o fechamento já foi lançado (quem administra vê o aberto; os demais, o fechado).
+// (não depende de apurar o fechamento); o PDI só aparece quando o fechamento já foi lançado (quem gere o processo vê o aberto; os demais, o fechado).
 // Mesma regra de domain/bonificacaoApuracao.ts (apurarPctPonto), em domain/bonificacaoHoras.ts: % = minutos do Kyria do mês de Brasília ÷ total do
 // mês (ponto ConAbs 2 + créditos do banco de horas, sem removidos).
 registrarListaConsultavel(
@@ -1245,7 +1722,7 @@ registrarListaConsultavel(
             AND e.vigencia_inicio < ${fim}::date AND (e.vigencia_fim IS NULL OR e.vigencia_fim >= ${ini}::date)
             AND (${processoId}::int IS NULL OR p.id = ${processoId}::int)
             AND (${codfor}::int IS NULL OR e.codfor = ${codfor}::int)
-            AND ${escopoSql(escopo, Prisma.sql`e.codfor`)}
+            AND ${escopoLinhasSql(escopo, Prisma.sql`p.id`, Prisma.sql`e.codfor`)}
         ) x
         LEFT JOIN LATERAL (SELECT c.codusu, c.nomcom, c.nomfor FROM consultores c WHERE c.codemp = x.codemp AND c.codfor = x.codfor LIMIT 1) co ON TRUE
         LEFT JOIN consultor_vinculos v ON v.codemp = x.codemp AND v.codusu = co.codusu
@@ -1264,7 +1741,7 @@ registrarListaConsultavel(
           FROM bonificacao_resultados r
           JOIN bonificacao_fechamentos f ON f.id = r.fechamento_id AND f.processo_id = x.processo_id AND f.competencia = ${ini}::date
           JOIN bonificacao_indicadores i ON i.id = r.indicador_id AND i.chave = 'pdi'
-          WHERE r.codfor = x.codfor AND ${escopo.administra ? Prisma.sql`TRUE` : Prisma.sql`f.situacao = 'fechado'`}
+          WHERE r.codfor = x.codfor AND (${geridoSql(escopo, Prisma.sql`x.processo_id`)} OR f.situacao = 'fechado')
           LIMIT 1
         ) pdi ON TRUE`,
       colunas: [
@@ -1329,7 +1806,7 @@ bonificacaoRouter.get("/relatorios/horas-kyria/comprovante", async (req, res) =>
       res.status(400).json({ error: "Informe tipo (ponto, banco ou kyria), competencia, codemp e codfor" });
       return;
     }
-    if (!podeVerConsultor(escopo, codfor)) {
+    if (!(await podeVerConsultorNaCompetencia(escopo, codfor, competencia))) {
       res.status(403).json({ error: "Sem permissão para ver este consultor" });
       return;
     }

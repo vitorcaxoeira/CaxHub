@@ -37,6 +37,16 @@ export interface ProcessoResumo {
   vigenciaFim: string | null;
   indicadores: number;
   enquadramentos: number;
+  /** Departamentos-alvo: o gestor de cada um cuida do processo. */
+  departamentos: DepartamentoAlvo[];
+  /** A pessoa gere o processo (administra ou é gestora de um departamento-alvo). */
+  gere: boolean;
+}
+
+export interface DepartamentoAlvo {
+  codemp: number;
+  depexe: number;
+  rotulo: string;
 }
 
 /** Processos cadastrados (para os seletores do topo das telas). */

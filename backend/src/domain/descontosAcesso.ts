@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
-import { codforsDoTime, consultoresFiltraveis, resolverContextoConsultor, type ConsultorFiltravel } from "./contextoProjeto";
+import { codforsDoTime, consultoresFiltraveis, resolverContextoConsultor, type ConsultorFiltravel, type ContextoConsultor } from "./contextoProjeto";
 
 // Quem pode o quê na Gestão de Descontos (05/11/2026, decisão do Vitor):
 //   - admin e administrativo ADMINISTRAM: tipos, lançamentos, cancelar, estornar, quitar, fechamento; veem todos os consultores;
@@ -24,6 +24,8 @@ export interface EscopoDescontos {
   proprio: { codemp: number; codfor: number } | null;
   /** Gerencia algum departamento (vê o time). */
   ehGestor: boolean;
+  /** Contexto de departamentos da pessoa (consultor, departamentos que gerencia): a Bonificação o usa para casar com os departamentos-alvo do processo. */
+  contexto: ContextoConsultor;
   /** Lista que a pessoa pode escolher no filtro/seletor (nome por codfor). */
   consultores: () => Promise<ConsultorFiltravel[]>;
 }
@@ -51,6 +53,7 @@ export async function escopoDoUsuario(userId: number, role: string): Promise<Esc
     codfors,
     proprio,
     ehGestor: contexto.departamentosGerenciados.length > 0,
+    contexto,
     // Quem administra escolhe qualquer consultor habilitado (consultoresFiltraveis só dá "todos" para o papel admin: o administrativo usa o mesmo).
     consultores: () => consultoresFiltraveis(administra ? "admin" : role, contexto),
   };
