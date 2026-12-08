@@ -6,8 +6,9 @@ import fs from "fs";
 import path from "path";
 import { requireAuth, AuthenticatedRequest } from "../auth/middleware";
 import { prisma } from "../db/prisma";
-import { registrarListaEmMemoria } from "./listaEmMemoria";
-import type { ColunaMemoria } from "../consultas/listaEmMemoria";
+import { casoSql, col, registrarListaConsultavel } from "./listaConsultavel";
+import { extrasDaConsulta } from "../consultas/camposRelacionados";
+import { FONTES_SOLICITACOES_VIAGEM } from "../domain/fontesDeCampos";
 import { ErroEntradaConsulta } from "../consultas/consultaColunas";
 import { VIAGEM_DIR } from "../config/uploads";
 import { resolverContextoConsultor } from "../domain/contextoProjeto";
@@ -24,6 +25,7 @@ import {
   Finalidade,
   ItemEntrada,
   STATUS_VIAGEM,
+  STATUS_VISIVEL_AO_VIAJANTE,
   ViajanteEntrada,
   TipoSolicitacao,
   ViagemPermissao,
@@ -32,6 +34,7 @@ import {
   ehSolicitante,
   ehTerminal,
   mascararCpf,
+  listarAprovadoresPendentes,
   podeAprovarViagem,
   podeAtenderViagem,
   podeTransicionar,
@@ -57,10 +60,11 @@ export const solicitacoesViagemRouter = Router();
 // dá pra expressar com requireRole). Em sincronia com o menu e o RequireGestorOuAdmin do frontend.
 //
 // Exceção SÓ LEITURA: quem viaja numa solicitação reservada/finalizada (ver ehViajanteVisivel) entra
-// pra consultar a própria viagem — lista "minhas", detalhe, download de anexo e o apoio de clientes
+// pra consultar a própria viagem — lista "minhas" (e seus GETs auxiliares), detalhe, download de anexo e o apoio de clientes
 // do filtro. Qualquer outro método ou rota continua 403. Em sincronia com o menu (`souViajante`) e
 // o RequireGestorOuAdmin (`permitirViajante`) no frontend.
-const LEITURA_VIAJANTE = [/^\/$/, /^\/\d+$/, /^\/\d+\/anexos\/\d+\/download$/, /^\/apoio\/clientes$/];
+// Os GETs auxiliares da lista (KPIs, rodapé, funil e catálogo de campos) usam o mesmo recorte da lista "minhas".
+const LEITURA_VIAJANTE = [/^\/$/, /^\/(kpis|resumo|valores|campos)$/, /^\/\d+$/, /^\/\d+\/anexos\/\d+\/download$/, /^\/apoio\/clientes$/];
 // Requisições liberadas só pela exceção do viajante: contextoDoUsuario rebaixa o papel delas, pra que
 // nem um papel de atendimento (administrativo) dê a ele mais do que a visão de viajante.
 const soViajante = new WeakSet<object>();
@@ -204,8 +208,11 @@ function somaReservado(v: ViagemDetalhe): number {
 
 // Tudo que o detalhe precisa, já com as permissões calculadas pra este usuário — o frontend
 // decide só o que MOSTRAR; quem recusa de verdade continua sendo cada handler.
-function serializar(v: ViagemDetalhe, ctx: Ctx) {
+async function serializar(v: ViagemDetalhe, ctx: Ctx) {
   const perm: ViagemPermissao = v;
+  // Quem pode decidir, só enquanto a solicitação espera aprovação (nos demais status não há decisão pendente).
+  const aprovadoresPendentes =
+    v.status === "aguardando_aprovacao" ? await listarAprovadoresPendentes({ codemp: v.aprovacaoCodemp, depexe: v.aprovacaoDepexe }, v.solicitanteId) : [];
   const atende = podeAtenderViagem(ctx);
   const cpfCompleto = podeVerCpfCompleto(ctx, perm);
   const terminal = ehTerminal(v.status);
@@ -223,6 +230,7 @@ function serializar(v: ViagemDetalhe, ctx: Ctx) {
     solicitante: v.solicitante,
     atendimento: v.atendimento,
     aprovador: v.aprovador,
+    aprovadoresPendentes,
     cliente: v.cliente,
     codcli: v.codcli,
     codemp: v.codemp,
@@ -575,127 +583,146 @@ solicitacoesViagemRouter.get("/apoio/usuarios", async (req: AuthenticatedRequest
 
 const lista = (v: unknown): string[] => (typeof v === "string" && v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
 
-// Lista com filtro e ordem por coluna, resumo no rodapé e colunas calculadas (registrarListaEmMemoria, 03/11/2026): o escopo (recorte de
-// permissão) e os filtros do topo continuam aqui; o funil, a ordem e os totais são aplicados sobre as linhas do escopo.
-const COLUNAS_LISTA: ColunaMemoria[] = [
-  { nome: "id", tipo: "inteiro", obrigatoria: true },
-  { nome: "situacao", tipo: "texto", obrigatoria: true },
-  { nome: "solicitanteNome", tipo: "texto", obrigatoria: true },
-  { nome: "atendimentoNome", tipo: "texto" },
-  {
-    nome: "finalidade",
-    tipo: "texto",
-    obrigatoria: true,
-    dominio: FINALIDADES.map((f) => ({ valor: f, rotulo: FINALIDADE_ROTULO[f] })),
-  },
-  { nome: "clienteNome", tipo: "texto" },
-  { nome: "propostaRotulo", tipo: "texto" },
-  { nome: "dataInicio", tipo: "data", utc: true },
-  { nome: "dataFim", tipo: "data", utc: true },
-  { nome: "cidadesDestino", tipo: "texto" },
-  { nome: "qtdPessoas", tipo: "inteiro" },
-  { nome: "valorAprovado", tipo: "decimal" },
-  { nome: "motivo", tipo: "texto", semValores: true },
-  { nome: "criadoEm", tipo: "data", obrigatoria: true },
-];
+// `%`, `_` e `\` do texto digitado valem como letra comum no ILIKE.
+const escaparLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-registrarListaEmMemoria(
+const SITUACAO_SQL = Prisma.sql`(CASE WHEN s.tipo = 'outros'
+  THEN ${casoSql(Prisma.sql`s.status`, STATUS_VIAGEM, (st) => rotuloStatusViagem(st, "outros"), Prisma.sql`s.status`)}
+  ELSE ${casoSql(Prisma.sql`s.status`, STATUS_VIAGEM, (st) => rotuloStatusViagem(st, "viagem"), Prisma.sql`s.status`)} END)`;
+
+// Tudo que a lista e os KPIs têm em comum: o escopo (recorte de permissão, já em SQL) e os filtros do topo, SEM o de status (os KPIs contam
+// todos os status do recorte; senão o card do status escolhido zeraria os demais). Os aliases são os de FONTES_SOLICITACOES_VIAGEM.
+async function recorteDaLista(req: AuthenticatedRequest): Promise<{ onde: Prisma.Sql; status: string[] }> {
+  const ctx = await contextoDoUsuario(req);
+  if (!ctx) throw new ErroEntradaConsulta("Usuário não encontrado", 404);
+
+  const escopo = String(req.query.escopo ?? "minhas");
+  let doEscopo: Prisma.Sql;
+  if (escopo === "atendimento") {
+    if (!ehAtendimento(ctx.role)) throw new ErroEntradaConsulta("Sem permissão para o atendimento", 403);
+    doEscopo = Prisma.sql`TRUE`;
+  } else if (escopo === "aprovacao") {
+    if (ctx.role === "admin") doEscopo = Prisma.sql`TRUE`;
+    else if (ctx.contexto.departamentosGerenciados.length > 0)
+      // Também as que o próprio gestor abriu: ele decide o próprio pedido (podeAprovarViagem).
+      doEscopo = Prisma.sql`(s."aprovacaoDepexe" IN (${Prisma.join(ctx.contexto.departamentosGerenciados)}) OR s."solicitanteId" = ${ctx.userId})`;
+    else throw new ErroEntradaConsulta("Sem permissão para aprovações", 403);
+  } else {
+    // O que a pessoa pediu + as viagens em que ela viaja e que já estão reservadas/finalizadas (whereViajanteVisivel, em SQL).
+    doEscopo = Prisma.sql`(s."solicitanteId" = ${ctx.userId} OR (
+      EXISTS (SELECT 1 FROM solicitacoes_viagem_viajantes vv WHERE vv."solicitacaoId" = s.id AND vv."userId" = ${ctx.userId})
+      AND ((s.tipo <> 'outros' AND s.status IN (${Prisma.join([...STATUS_VISIVEL_AO_VIAJANTE])})) OR (s.tipo = 'outros' AND s.status <> 'cancelada'))))`;
+  }
+
+  const finalidades = lista(req.query.finalidade).filter((s) => (FINALIDADES as readonly string[]).includes(s));
+  const codcli = num(req.query.codcli);
+  const q = String(req.query.q ?? "").trim();
+  const de = typeof req.query.de === "string" && ehDataIso(req.query.de) ? req.query.de : null;
+  const ate = typeof req.query.ate === "string" && ehDataIso(req.query.ate) ? req.query.ate : null;
+
+  const condicoes: Prisma.Sql[] = [doEscopo];
+  if (finalidades.length) condicoes.push(Prisma.sql`s.finalidade IN (${Prisma.join(finalidades)})`);
+  if (codcli) condicoes.push(Prisma.sql`s.codcli = ${codcli}`);
+  // Pedido "Outros" ainda pendente nunca sai da tela por causa do prazo: o filtro de término só esconde o que já acabou.
+  if (de) condicoes.push(Prisma.sql`(s."dataFim" >= ${de}::date OR (s.tipo = 'outros' AND s.status NOT IN ('finalizada', 'cancelada')))`);
+  if (ate) condicoes.push(Prisma.sql`s."dataInicio" <= ${ate}::date`);
+  if (q) {
+    const like = `%${escaparLike(q)}%`;
+    const ou: Prisma.Sql[] = [
+      Prisma.sql`s.motivo ILIKE ${like}`,
+      Prisma.sql`s."cidadesDestino" ILIKE ${like}`,
+      Prisma.sql`us.nome ILIKE ${like}`,
+      Prisma.sql`c.nomcli ILIKE ${like}`,
+      Prisma.sql`EXISTS (SELECT 1 FROM solicitacoes_viagem_itens i WHERE i."solicitacaoId" = s.id AND i.descricao ILIKE ${like})`,
+    ];
+    if (/^#?\d+$/.test(q)) ou.push(Prisma.sql`s.id = ${Number(q.replace("#", ""))}`);
+    condicoes.push(Prisma.sql`(${Prisma.join(ou, " OR ")})`);
+  }
+  return { onde: Prisma.join(condicoes, " AND "), status: lista(req.query.status).filter((s) => (STATUS_VIAGEM as readonly string[]).includes(s)) };
+}
+
+// As mesmas junções da lista, para quem precisa das colunas dos usuários e do cliente (busca do topo, campos relacionados).
+const JUNCOES_LISTA = Prisma.sql`FROM solicitacoes_viagem s
+  LEFT JOIN "User" us ON us.id = s."solicitanteId"
+  LEFT JOIN "User" ua ON ua.id = s."responsavelAtendimentoId"
+  LEFT JOIN "User" up ON up.id = s."aprovadoPorId"
+  LEFT JOIN clientes c ON c.codcli = s.codcli`;
+
+// Lista com filtro e ordem por coluna, resumo no rodapé, colunas calculadas e "Mais campos (tabela e relacionadas)" (registrarListaConsultavel):
+// o escopo (recorte de permissão) e os filtros do topo continuam aqui, agora em SQL.
+registrarListaConsultavel(
   solicitacoesViagemRouter,
   "/",
   async (reqBruto) => {
     const req = reqBruto as AuthenticatedRequest;
-    const ctx = await contextoDoUsuario(req);
-    if (!ctx) throw new ErroEntradaConsulta("Usuário não encontrado", 404);
-
-    const escopo = String(req.query.escopo ?? "minhas");
-    // O escopo já é o recorte de permissão: nada de filtrar em memória depois.
-    let base: Prisma.SolicitacaoViagemWhereInput;
-    if (escopo === "atendimento") {
-      if (!ehAtendimento(ctx.role)) throw new ErroEntradaConsulta("Sem permissão para o atendimento", 403);
-      base = {};
-    } else if (escopo === "aprovacao") {
-      if (ctx.role === "admin") base = {};
-      else if (ctx.contexto.departamentosGerenciados.length > 0)
-        base = { aprovacaoDepexe: { in: ctx.contexto.departamentosGerenciados }, NOT: { solicitanteId: ctx.userId } };
-      else throw new ErroEntradaConsulta("Sem permissão para aprovações", 403);
-    } else {
-      // O que a pessoa pediu + as viagens em que ela viaja e que já estão reservadas/finalizadas.
-      base = { OR: [{ solicitanteId: ctx.userId }, whereViajanteVisivel(ctx.userId)] };
-    }
-
-    const status = lista(req.query.status).filter((s) => (STATUS_VIAGEM as readonly string[]).includes(s));
-    const finalidades = lista(req.query.finalidade).filter((s) => (FINALIDADES as readonly string[]).includes(s));
-    const codcli = num(req.query.codcli);
-    const q = String(req.query.q ?? "").trim();
-    const de = typeof req.query.de === "string" && ehDataIso(req.query.de) ? req.query.de : null;
-    const ate = typeof req.query.ate === "string" && ehDataIso(req.query.ate) ? req.query.ate : null;
-
-    const filtros: Prisma.SolicitacaoViagemWhereInput[] = [];
-    if (finalidades.length) filtros.push({ finalidade: { in: finalidades } });
-    if (codcli) filtros.push({ codcli });
-    // Pedido "Outros" ainda pendente nunca sai da tela por causa do prazo: o filtro de término só esconde o que já acabou.
-    if (de) filtros.push({ OR: [{ dataFim: { gte: dia(de)! } }, { tipo: "outros", status: { notIn: ["finalizada", "cancelada"] } }] });
-    if (ate) filtros.push({ dataInicio: { lte: dia(ate)! } });
-    if (q) {
-      const or: Prisma.SolicitacaoViagemWhereInput[] = [
-        { motivo: { contains: q, mode: "insensitive" } },
-        { cidadesDestino: { contains: q, mode: "insensitive" } },
-        { solicitante: { nome: { contains: q, mode: "insensitive" } } },
-        { cliente: { nomcli: { contains: q, mode: "insensitive" } } },
-        { itens: { some: { descricao: { contains: q, mode: "insensitive" } } } },
-      ];
-      if (/^#?\d+$/.test(q)) or.push({ id: Number(q.replace("#", "")) });
-      filtros.push({ OR: or });
-    }
-    const where: Prisma.SolicitacaoViagemWhereInput = { AND: [base, ...filtros] };
-    const whereComStatus: Prisma.SolicitacaoViagemWhereInput = status.length ? { AND: [where, { status: { in: status } }] } : where;
-
-    const [linhas, porStatus] = await Promise.all([
-      prisma.solicitacaoViagem.findMany({
-        where: whereComStatus,
-        orderBy: { id: "desc" },
-        include: {
-          solicitante: { select: { nome: true } },
-          atendimento: { select: { nome: true } },
-          cliente: { select: { nomcli: true, apecli: true } },
-          itens: { select: { descricao: true, quantidade: true }, orderBy: [{ ordem: "asc" }, { id: "asc" }], take: 3 },
-        },
-      }),
-      // KPIs sem o filtro de status (senão o card do status escolhido zeraria os demais).
-      prisma.solicitacaoViagem.groupBy({ by: ["status"], where, _count: { _all: true } }),
-    ]);
-
+    const { onde, status } = await recorteDaLista(req);
+    const extras = extrasDaConsulta(FONTES_SOLICITACOES_VIAGEM, req.query as Record<string, unknown>);
     return {
-      colunas: COLUNAS_LISTA,
+      fontes: FONTES_SOLICITACOES_VIAGEM,
+      interna: Prisma.sql`
+        SELECT s.id, s.tipo, s.status, ${SITUACAO_SQL} AS situacao, s.finalidade, s.motivo,
+               COALESCE(us.nome, 'Usuário removido') AS "solicitanteNome",
+               ua.nome AS "atendimentoNome",
+               COALESCE(NULLIF(c.apecli, ''), c.nomcli) AS "clienteNome",
+               CASE WHEN s.codpro IS NOT NULL THEN 'Proposta ' || s.codpro END AS "propostaRotulo",
+               s."dataInicio", s."dataFim", s."cidadesDestino", s."qtdPessoas",
+               s."precisaHospedagem", s."precisaAereo", s."precisaCarro",
+               s."valorAprovado"::float8 AS "valorAprovado", s."criadoEm"${extras.selecao}
+        ${JUNCOES_LISTA}
+        WHERE ${onde}${status.length ? Prisma.sql` AND s.status IN (${Prisma.join(status)})` : Prisma.empty}`,
+      colunas: [
+        col.inteiro("id", { obrigatoria: true }),
+        col.texto("situacao", { obrigatoria: true }),
+        col.texto("solicitanteNome", { obrigatoria: true }),
+        col.texto("atendimentoNome"),
+        col.texto("finalidade", { obrigatoria: true, dominio: FINALIDADES.map((f) => ({ valor: f, rotulo: FINALIDADE_ROTULO[f] })) }),
+        col.texto("clienteNome"),
+        col.texto("propostaRotulo"),
+        col.data("dataInicio"),
+        col.data("dataFim"),
+        col.texto("cidadesDestino"),
+        col.inteiro("qtdPessoas"),
+        col.decimal("valorAprovado"),
+        col.texto("motivo", { semValores: true }),
+        col.data("criadoEm", { obrigatoria: true }),
+        ...extras.colunas,
+      ],
       totais: ["valorAprovado"],
+      ordemPadrao: Prisma.sql`x."id" DESC`,
       pageSizePadrao: 25,
-      extras: { kpis: Object.fromEntries(porStatus.map((s) => [s.status, s._count._all])) },
-      linhas: linhas.map((v) => ({
-        id: v.id,
-        tipo: v.tipo,
-        resumoItens: v.tipo === "outros" ? v.itens.map((i) => ({ descricao: i.descricao, quantidade: i.quantidade })) : [],
-        status: v.status,
-        situacao: rotuloStatusViagem(v.status, v.tipo),
-        finalidade: v.finalidade,
-        motivo: v.motivo,
-        solicitanteNome: v.solicitante?.nome ?? "Usuário removido",
-        atendimentoNome: v.atendimento?.nome ?? null,
-        clienteNome: v.cliente ? v.cliente.apecli || v.cliente.nomcli : null,
-        propostaRotulo: rotuloProposta(v),
-        dataInicio: isoDia(v.dataInicio),
-        dataFim: isoDia(v.dataFim),
-        cidadesDestino: v.cidadesDestino,
-        qtdPessoas: v.qtdPessoas,
-        precisaHospedagem: v.precisaHospedagem,
-        precisaAereo: v.precisaAereo,
-        precisaCarro: v.precisaCarro,
-        valorAprovado: dec(v.valorAprovado),
-        criadoEm: v.criadoEm,
-      })),
+      // Pedido "Outros": o que e quantos (até 3 itens), para a coluna "Destino / itens". Só vale na tela; filtro e ordem usam `cidadesDestino`.
+      decorar: async (linhas) => {
+        const ids = linhas.filter((l) => l.tipo === "outros").map((l) => Number(l.id));
+        const itens = ids.length
+          ? await prisma.solicitacaoViagemItem.findMany({
+              where: { solicitacaoId: { in: ids } },
+              select: { solicitacaoId: true, descricao: true, quantidade: true },
+              orderBy: [{ ordem: "asc" }, { id: "asc" }],
+            })
+          : [];
+        return linhas.map((l) => ({
+          ...l,
+          resumoItens: l.tipo === "outros" ? itens.filter((i) => i.solicitacaoId === Number(l.id)).slice(0, 3).map((i) => ({ descricao: i.descricao, quantidade: i.quantidade })) : [],
+        }));
+      },
     };
   },
   "solicitacoes-viagem",
 );
+
+// Contagem por status do recorte da tela (os cards de status do topo). Mesmo escopo e mesmos filtros da lista, menos o de status.
+solicitacoesViagemRouter.get("/kpis", async (req: AuthenticatedRequest, res) => {
+  try {
+    const { onde } = await recorteDaLista(req);
+    const linhas = await prisma.$queryRaw<{ status: string; n: number }[]>(
+      Prisma.sql`SELECT s.status, COUNT(*)::int AS n ${JUNCOES_LISTA} WHERE ${onde} GROUP BY s.status`,
+    );
+    res.json({ kpis: Object.fromEntries(linhas.map((l) => [l.status, l.n])) });
+  } catch (error) {
+    if (error instanceof ErroEntradaConsulta) return void res.status(error.status).json({ error: error.message });
+    handleError(res, error, "kpis");
+  }
+});
 
 // ---------- detalhe ----------
 
@@ -727,7 +754,7 @@ solicitacoesViagemRouter.get("/:id", async (req: AuthenticatedRequest, res) => {
   try {
     const r = await abrir(req, res);
     if (!r) return;
-    res.json({ solicitacao: serializar(r.v, r.ctx) });
+    res.json({ solicitacao: await serializar(r.v, r.ctx) });
   } catch (error) {
     handleError(res, error, "detalhe");
   }
@@ -803,7 +830,7 @@ solicitacoesViagemRouter.put("/:id", async (req: AuthenticatedRequest, res) => {
     const r = await abrir(req, res);
     if (!r) return;
     const { v, ctx } = r;
-    if (!serializar(v, ctx).pode.editar) return void res.status(403).json({ error: "Esta solicitação não pode ser editada por você neste status" });
+    if (!(await serializar(v, ctx)).pode.editar) return void res.status(403).json({ error: "Esta solicitação não pode ser editada por você neste status" });
 
     // Depois da aprovação a estrutura fica travada (quem, o quê e onde já foi autorizado): o
     // atendimento só ajusta datas, horários e observação dos itens existentes (remarcação).
@@ -841,7 +868,7 @@ solicitacoesViagemRouter.put("/:id", async (req: AuthenticatedRequest, res) => {
         }
         if (Object.keys(alteracoes).length > 0) await auditar(tx, req, v, EVENTOS_AUDITORIA.VIAGEM_ALTERADA, { alteracoes });
       });
-      return void res.json({ solicitacao: serializar((await carregar(v.id))!, ctx) });
+      return void res.json({ solicitacao: await serializar((await carregar(v.id))!, ctx) });
     }
 
     const validado = await validarEntrada(req.body ?? {});
@@ -915,7 +942,7 @@ solicitacoesViagemRouter.put("/:id", async (req: AuthenticatedRequest, res) => {
       });
     });
 
-    res.json({ solicitacao: serializar((await carregar(v.id))!, ctx) });
+    res.json({ solicitacao: await serializar((await carregar(v.id))!, ctx) });
   } catch (error) {
     handleError(res, error, "editar");
   }
@@ -963,7 +990,7 @@ async function mudarStatus(
   if (!resultado) return void res.status(409).json({ error: "A solicitação mudou enquanto você agia — recarregue" });
 
   if (opts.depois) await opts.depois(v, ctx);
-  res.json({ solicitacao: serializar((await carregar(v.id))!, ctx) });
+  res.json({ solicitacao: await serializar((await carregar(v.id))!, ctx) });
 }
 
 const soAtendimento = (ctx: Ctx) => podeAtenderViagem(ctx) || "Apenas o atendimento pode fazer isso";
@@ -1146,7 +1173,7 @@ solicitacoesViagemRouter.post("/:id/reservar", async (req: AuthenticatedRequest,
       await criarNotificacao(v.solicitanteId, "viagem_reservada", `A viagem #${v.id} foi reservada`, undefined, v.id);
     }
     if (!estoura) await avisarViajantes(v, ctx, "viagem_reservada_viajante", `Sua viagem #${v.id} (${v.cidadesDestino}, ${formatarPeriodoCurto(v.dataInicio, v.dataFim)}) foi reservada`, true);
-    res.json({ solicitacao: serializar((await carregar(v.id))!, ctx), revalidacao: estoura });
+    res.json({ solicitacao: await serializar((await carregar(v.id))!, ctx), revalidacao: estoura });
   } catch (error) {
     handleError(res, error, "reservar");
   }
@@ -1251,7 +1278,7 @@ solicitacoesViagemRouter.post("/:id/cotacoes", async (req: AuthenticatedRequest,
       const c = await tx.solicitacaoViagemCotacao.create({ data: { solicitacaoId: r.v.id, criadoPorId: r.ctx.userId, ...lido.dados } });
       await auditar(tx, req, r.v, EVENTOS_AUDITORIA.VIAGEM_COTACAO_ADICIONADA, { metadata: { cotacaoId: c.id, fornecedor: c.fornecedor, valor: lido.dados.valor } });
     });
-    res.status(201).json({ solicitacao: serializar((await carregar(r.v.id))!, r.ctx) });
+    res.status(201).json({ solicitacao: await serializar((await carregar(r.v.id))!, r.ctx) });
   } catch (error) {
     handleError(res, error, "cotacao-criar");
   }
@@ -1266,7 +1293,7 @@ solicitacoesViagemRouter.put("/:id/cotacoes/:cid", async (req: AuthenticatedRequ
     const lido = lerCotacao(req.body ?? {}, new Set(r.v.itens.map((i) => i.id)));
     if ("erro" in lido) return void res.status(400).json({ error: lido.erro });
     await prisma.solicitacaoViagemCotacao.update({ where: { id: cid }, data: lido.dados });
-    res.json({ solicitacao: serializar((await carregar(r.v.id))!, r.ctx) });
+    res.json({ solicitacao: await serializar((await carregar(r.v.id))!, r.ctx) });
   } catch (error) {
     handleError(res, error, "cotacao-editar");
   }
@@ -1283,7 +1310,7 @@ solicitacoesViagemRouter.delete("/:id/cotacoes/:cid", async (req: AuthenticatedR
       await tx.solicitacaoViagemCotacao.delete({ where: { id: c.id } });
       await auditar(tx, req, r.v, EVENTOS_AUDITORIA.VIAGEM_COTACAO_REMOVIDA, { metadata: { cotacaoId: c.id, fornecedor: c.fornecedor } });
     });
-    res.json({ solicitacao: serializar((await carregar(r.v.id))!, r.ctx) });
+    res.json({ solicitacao: await serializar((await carregar(r.v.id))!, r.ctx) });
   } catch (error) {
     handleError(res, error, "cotacao-excluir");
   }
@@ -1305,7 +1332,7 @@ solicitacoesViagemRouter.post("/:id/cotacoes/:cid/selecionar", async (req: Authe
       await tx.solicitacaoViagemCotacao.update({ where: { id: c.id }, data: { selecionada: selecionar } });
       await auditar(tx, req, r.v, EVENTOS_AUDITORIA.VIAGEM_COTACAO_SELECIONADA, { metadata: { cotacaoId: c.id, fornecedor: c.fornecedor, selecionada: selecionar } });
     });
-    res.json({ solicitacao: serializar((await carregar(r.v.id))!, r.ctx) });
+    res.json({ solicitacao: await serializar((await carregar(r.v.id))!, r.ctx) });
   } catch (error) {
     handleError(res, error, "cotacao-selecionar");
   }
@@ -1344,7 +1371,7 @@ solicitacoesViagemRouter.put("/:id/itens/:itemId/reserva", async (req: Authentic
     if (estoura) {
       await notificarAprovadoresViagem({ codemp: v.aprovacaoCodemp, depexe: v.aprovacaoDepexe }, `Viagem #${v.id}: o valor reservado passou do aprovado e precisa de nova aprovação`, v.id, ctx.userId);
     }
-    res.json({ solicitacao: serializar((await carregar(v.id))!, ctx), revalidacao: estoura });
+    res.json({ solicitacao: await serializar((await carregar(v.id))!, ctx), revalidacao: estoura });
   } catch (error) {
     handleError(res, error, "reserva");
   }
@@ -1386,7 +1413,7 @@ solicitacoesViagemRouter.post(
         await auditar(tx, req, v, EVENTOS_AUDITORIA.VIAGEM_ANEXO_ADICIONADO, { metadata: { anexoId: a.id, nomeArquivo: a.nomeArquivo, categoria } });
         return a;
       });
-      res.status(201).json({ anexoId: anexo.id, solicitacao: serializar((await carregar(v.id))!, ctx) });
+      res.status(201).json({ anexoId: anexo.id, solicitacao: await serializar((await carregar(v.id))!, ctx) });
     } catch (error) {
       descartar();
       handleError(res, error, "anexo-criar");

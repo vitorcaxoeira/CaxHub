@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
-import { ContextoConsultor } from "./contextoProjeto";
+import { ContextoConsultor, resolverContextoConsultor } from "./contextoProjeto";
 
 // Regras puras do módulo Gestão de Solicitações — Solicitações de Viagem. Mora aqui, e não no
 // router, porque permissão, status e validação são consultados por mais de uma rota.
@@ -155,6 +155,10 @@ export function ehGestorDoSnapshot(ctx: ContextoViagem, v: ViagemPermissao): boo
   return v.aprovacaoDepexe != null && ctx.contexto.departamentosGerenciados.includes(v.aprovacaoDepexe);
 }
 
+export function ehGestorDeAlgumaArea(ctx: ContextoViagem): boolean {
+  return ctx.contexto.departamentosGerenciados.length > 0;
+}
+
 export function ehSolicitante(ctx: ContextoViagem, v: ViagemPermissao): boolean {
   return v.solicitanteId != null && v.solicitanteId === ctx.userId;
 }
@@ -175,11 +179,13 @@ export function podeAtenderViagem(ctx: ContextoViagem): boolean {
   return ehAtendimento(ctx.role);
 }
 
-// Admin sempre; o gestor do snapshot desde que não seja o próprio pedido. Sem gestor
-// cadastrado no departamento, só o admin decide (fallback).
+// Admin sempre; o gestor do departamento do snapshot; e quem abriu a solicitação desde que seja gestor de alguma
+// área (decisão de 08/12/2026: o gestor decide também o próprio pedido — antes ninguém aprovava o próprio).
+// Sem gestor cadastrado no departamento, só o admin (ou o solicitante-gestor) decide.
 export function podeAprovarViagem(ctx: ContextoViagem, v: ViagemPermissao): boolean {
   if (ctx.role === "admin") return true;
-  return ehGestorDoSnapshot(ctx, v) && !ehSolicitante(ctx, v);
+  if (ehSolicitante(ctx, v) && ehGestorDeAlgumaArea(ctx)) return true;
+  return ehGestorDoSnapshot(ctx, v);
 }
 
 // Só o admin CPF completo + atendimento + o próprio solicitante; gestor vê mascarado.
@@ -198,6 +204,55 @@ export async function resolverAprovador(userId: number): Promise<{ codemp: numbe
       : await prisma.consultor.findFirst({ where: { email: { equals: user.email, mode: "insensitive" } } });
   if (!consultor || consultor.depexe == null) return null;
   return { codemp: consultor.codemp, depexe: consultor.depexe };
+}
+
+export interface AprovadorPendente {
+  id: number;
+  nome: string;
+  papel: "gestor" | "admin";
+}
+
+// Quem pode decidir uma solicitação aguardando aprovação — o mesmo conjunto de podeAprovarViagem:
+// gestores do departamento do snapshot + o solicitante, se for gestor de alguma área + admins.
+export async function listarAprovadoresPendentes(
+  aprovacao: { codemp: number | null; depexe: number | null },
+  solicitanteId: number | null
+): Promise<AprovadorPendente[]> {
+  const aprovadores = new Map<number, AprovadorPendente>();
+
+  if (aprovacao.codemp != null && aprovacao.depexe != null) {
+    const gestores = await prisma.departamentoGestor.findMany({ where: { codemp: aprovacao.codemp, depexe: aprovacao.depexe } });
+    const consultores =
+      gestores.length > 0
+        ? await prisma.consultor.findMany({ where: { codemp: aprovacao.codemp, codusu: { in: gestores.map((g) => Number(g.usuges)) } } })
+        : [];
+    const emails = consultores.map((c) => c.email).filter((e): e is string => !!e);
+    if (emails.length > 0) {
+      const usuarios = await prisma.user.findMany({
+        where: { email: { in: emails, mode: "insensitive" }, status: { not: "inativo" } },
+        select: { id: true, nome: true },
+      });
+      for (const u of usuarios) aprovadores.set(u.id, { id: u.id, nome: u.nome, papel: "gestor" });
+    }
+  }
+
+  // Solicitante gestor de outra área (não a do snapshot) também decide o próprio pedido.
+  if (solicitanteId != null && !aprovadores.has(solicitanteId)) {
+    const sol = await prisma.user.findFirst({ where: { id: solicitanteId, status: { not: "inativo" } }, select: { id: true, nome: true, email: true } });
+    if (sol && (await resolverContextoConsultor(sol.email)).departamentosGerenciados.length > 0) {
+      aprovadores.set(sol.id, { id: sol.id, nome: sol.nome, papel: "gestor" });
+    }
+  }
+
+  const admins = await prisma.user.findMany({
+    where: { role: { name: "admin" }, status: { not: "inativo" } },
+    select: { id: true, nome: true },
+    orderBy: { nome: "asc" },
+  });
+  for (const u of admins) if (!aprovadores.has(u.id)) aprovadores.set(u.id, { id: u.id, nome: u.nome, papel: "admin" });
+
+  // Gestores primeiro, depois admins; cada grupo em ordem alfabética.
+  return [...aprovadores.values()].sort((a, b) => (a.papel === b.papel ? a.nome.localeCompare(b.nome, "pt-BR") : a.papel === "gestor" ? -1 : 1));
 }
 
 // ---------- Transições de status ----------

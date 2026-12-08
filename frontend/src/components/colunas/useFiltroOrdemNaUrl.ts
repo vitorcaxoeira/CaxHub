@@ -45,6 +45,22 @@ export function useFiltroOrdemNaUrl(prefixo = "") {
     (nova: OrdemColuna[]) => atualizar((n) => (nova.length > 0 ? n.set(chaveO, ordemParaTexto(nova)) : n.delete(chaveO))),
     [atualizar, chaveO],
   );
+  /** Tira os filtros e a ordem que citam uma coluna que saiu da lista (o servidor recusaria o pedido). Mesma forma do useFiltroOrdemLocal. */
+  const tirarColuna = useCallback(
+    (coluna: string) => {
+      const filtrosSem = filtros.filter((f) => f.coluna !== coluna);
+      const ordemSem = ordem.filter((o) => o.coluna !== coluna);
+      if (filtrosSem.length === filtros.length && ordemSem.length === ordem.length) return;
+      // Uma única troca de URL: duas seguidas (filtro e ordem) sobrescreveriam uma à outra.
+      atualizar((n) => {
+        if (filtrosSem.length > 0) n.set(chaveF, JSON.stringify(filtrosSem));
+        else n.delete(chaveF);
+        if (ordemSem.length > 0) n.set(chaveO, ordemParaTexto(ordemSem));
+        else n.delete(chaveO);
+      });
+    },
+    [atualizar, chaveF, chaveO, filtros, ordem],
+  );
   const ordenar = useCallback((coluna: string, aditivo: boolean) => definirOrdem(proximaOrdem(ordem, coluna, aditivo)), [definirOrdem, ordem]);
 
   return {
@@ -56,6 +72,7 @@ export function useFiltroOrdemNaUrl(prefixo = "") {
     aplicarFiltro,
     limparFiltros: () => definirFiltros([]),
     limparOrdem: () => definirOrdem([]),
+    tirarColuna,
     /** Tira filtros e ordem de uma vez (troca de tabela). */
     limparTudo: () =>
       atualizar((n) => {

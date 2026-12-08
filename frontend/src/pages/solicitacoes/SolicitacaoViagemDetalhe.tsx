@@ -1,6 +1,6 @@
 import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { HistoricoContextual } from "../../components/auditoria/HistoricoContextual";
 import { Modal } from "../../components/ui/Modal";
 import { useToast } from "../../components/ui/Toast";
@@ -91,6 +91,7 @@ interface Detalhe {
   solicitante: { id: number; nome: string } | null;
   atendimento: { id: number; nome: string } | null;
   aprovador: { id: number; nome: string } | null;
+  aprovadoresPendentes: { id: number; nome: string; papel: "gestor" | "admin" }[];
   cliente: { codcli: number; nomcli: string; apecli: string } | null;
   propostaRotulo: string | null;
   dataInicio: string | null;
@@ -164,6 +165,9 @@ function Campo({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
 
 export function SolicitacaoViagemDetalhe() {
   const { id } = useParams();
+  // Lista de onde a pessoa veio (Minhas, Atendimento ou Aprovações); sem origem (sino, link direto, recém-criada) cai em Minhas.
+  const { state: origem } = useLocation();
+  const voltarPara: string = origem?.voltarPara ?? "/solicitacoes/minhas";
   const toast = useToast();
   const [s, setS] = useState<Detalhe | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -229,11 +233,11 @@ export function SolicitacaoViagemDetalhe() {
             <StatusViagemBadge status={s.status} tipo={s.tipo} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link to="/solicitacoes/minhas" className={classeBotaoSecundario}>
+            <Link to={voltarPara} className={classeBotaoSecundario}>
               Voltar
             </Link>
             {s.pode.editar && (
-              <Link to={`/solicitacoes/${s.id}/editar`} className={classeBotaoSecundario}>
+              <Link to={`/solicitacoes/${s.id}/editar`} state={origem} className={classeBotaoSecundario}>
                 {s.status === "aprovada" || s.status === "reservada" ? "Ajustar datas" : "Editar"}
               </Link>
             )}
@@ -334,6 +338,12 @@ export function SolicitacaoViagemDetalhe() {
         )}
         {s.aceiteDecisao === "recusada" && s.status === "em_cotacao" && (
           <p className="mt-3 text-sm text-warning">Recusada pelo solicitante: {s.aceiteObservacao}</p>
+        )}
+        {s.status === "aguardando_aprovacao" && s.aprovadoresPendentes.length > 0 && (
+          <p className="mt-3 text-sm text-warning">
+            Aguardando aprovação de:{" "}
+            {s.aprovadoresPendentes.map((a) => `${a.nome}${a.papel === "gestor" ? " (gestor do departamento)" : ""}`).join(", ")}.
+          </p>
         )}
         {s.aceiteDecisao && s.status === "aguardando_aprovacao" && (
           <p className={`mt-3 text-sm ${s.aceiteDecisao === "aceita" ? "text-success" : "text-warning"}`}>

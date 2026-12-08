@@ -262,7 +262,7 @@ export function PainelColunas({
                 );
               })}
             </ul>
-            {extras && (
+            {extras ? (
               <button
                 type="button"
                 onClick={() => {
@@ -271,6 +271,16 @@ export function PainelColunas({
                 }}
                 className="border-t border-border px-3 py-2 text-left text-[12.5px] font-medium text-primary transition hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 title="Mostrar também os campos da tabela e das tabelas relacionadas (ex.: dados do cadastro do cliente)"
+              >
+                + Mais campos (tabela e relacionadas)
+              </button>
+            ) : (
+              // Lista que ainda não liga o kit de campos relacionados: a área existe, só não pode ser usada.
+              <button
+                type="button"
+                disabled
+                className="cursor-not-allowed border-t border-border px-3 py-2 text-left text-[12.5px] font-medium text-muted opacity-60"
+                title="Esta lista não tem tabelas relacionadas para escolher campos"
               >
                 + Mais campos (tabela e relacionadas)
               </button>

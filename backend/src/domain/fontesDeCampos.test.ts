@@ -33,3 +33,12 @@ test("campo pedido de uma fonte vira SELECT com o alias da lista; fora do catál
   const extras = extrasDaConsulta(F.FONTES_TITULOS_RECEBER, { campos: "tipotitulo__abrtpt,empresa__nomemp,nao__existe" });
   assert.deepEqual(extras.colunas.map((c) => c.nome), ["tipotitulo__abrtpt", "empresa__nomemp"]);
 });
+
+test("a tabela de usuários nunca oferece senha nem dados de convite", () => {
+  const proibidos = new Set(["passwordHash", "inviteToken", "inviteExpiresAt"]);
+  for (const f of F.FONTES_SOLICITACOES_VIAGEM.filter((x) => x.tabela === "User")) {
+    const campos = catalogoDaFonte(f);
+    assert.ok(campos.some((c) => c.campo === "nome"), f.id);
+    assert.ok(!campos.some((c) => proibidos.has(c.campo)), f.id);
+  }
+});
