@@ -5,10 +5,12 @@ import { useAuth } from "../auth/AuthContext";
 import { destinoInicial } from "../auth/destinoInicial";
 import { estaNoApp } from "../lib/desktop";
 import { CartaoAcesso } from "../components/auth/CartaoAcesso";
+import { BotaoMostrarSenha } from "../components/ui/BotaoMostrarSenha";
 
 export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [senhaVisivel, setSenhaVisivel] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -47,14 +49,17 @@ export function Login() {
         </label>
         <label className="block">
           <span className="mb-1.5 block text-[11.5px] text-muted">Senha</span>
-          <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
-            autoComplete="current-password"
-            required
-            className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
+          <div className="relative">
+            <input
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type={senhaVisivel ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              className="w-full rounded-md border border-border bg-surface px-3 py-2.5 pr-10 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <BotaoMostrarSenha visivel={senhaVisivel} onAlternar={() => setSenhaVisivel((v) => !v)} />
+          </div>
         </label>
         {error && <p className="text-[12.5px] text-destructive">{error}</p>}
         <button
