@@ -1,6 +1,6 @@
 import axios from "axios";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { AutocompleteRemoto } from "../../components/ui/AutocompleteRemoto";
 import { useToast } from "../../components/ui/Toast";
 import { RoteiroViagem } from "../../components/solicitacoes/RoteiroViagem";
@@ -58,6 +58,7 @@ export function SolicitacaoViagemForm() {
   const { id } = useParams();
   const editando = id !== undefined;
   const navigate = useNavigate();
+  const origem = useLocation().state; // lista de origem do detalhe, devolvida a ele ao salvar/cancelar
   const toast = useToast();
 
   const [etapa, setEtapa] = useState(0);
@@ -251,7 +252,7 @@ export function SolicitacaoViagemForm() {
           itens: itens.map((i) => ({ id: i.id, dataInicio: i.dataInicio, dataFim: i.dataFim, horaInicio: i.horaInicio, horaFim: i.horaFim, observacoes: i.observacoes })),
         });
         toast.mostrar("Datas e horários atualizados", "success");
-        return navigate(`/solicitacoes/${id}`);
+        return navigate(`/solicitacoes/${id}`, { state: origem });
       }
       const corpo = {
         finalidade,
@@ -271,7 +272,7 @@ export function SolicitacaoViagemForm() {
       if (editando) {
         await axios.put(`/api/solicitacoes-viagem/${id}`, corpo);
         toast.mostrar("Solicitação atualizada", "success");
-        navigate(`/solicitacoes/${id}`);
+        navigate(`/solicitacoes/${id}`, { state: origem });
       } else {
         const { data } = await axios.post("/api/solicitacoes-viagem", corpo);
         toast.mostrar(`Solicitação #${data.id} enviada`, "success");
@@ -565,7 +566,7 @@ export function SolicitacaoViagemForm() {
       {erro && <p className="mt-3 text-sm text-destructive">{erro}</p>}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Link to={editando ? `/solicitacoes/${id}` : "/solicitacoes/minhas"} className={classeBotaoSecundario}>
+        <Link to={editando ? `/solicitacoes/${id}` : "/solicitacoes/minhas"} state={editando ? origem : undefined} className={classeBotaoSecundario}>
           Cancelar
         </Link>
         {!modoAjuste && etapa > 0 && (

@@ -12,6 +12,7 @@ import { type DefColuna, titulosDe, useColunasConfiguraveis } from "./useColunas
 import { useCalculadasServidor } from "./useCalculadasServidor";
 import { useCamposRelacionados } from "./useCamposRelacionados";
 import { useFiltroOrdemLocal } from "./useFiltroOrdemLocal";
+import { useFiltroOrdemNaUrl } from "./useFiltroOrdemNaUrl";
 import { useResumoServidor } from "./useResumoServidor";
 
 /**
@@ -50,6 +51,8 @@ interface Props<T, C> {
   rotulo: string;
   vazio: string;
   pageSize?: number;
+  /** Filtro e ordem por coluna na URL (`?f=`/`?o=`), para F5 e "voltar" de um detalhe manterem o recorte. Padrão: só em memória. */
+  filtroNaUrl?: boolean;
   /** Muda para buscar de novo sem mudar os filtros (ex.: depois de uma ação). */
   recarga?: unknown;
   onLinha?: (linha: T) => void;
@@ -129,6 +132,7 @@ export function ListaServidor<T extends object, C = undefined>({
   rotulo,
   vazio,
   pageSize: pageSizeInicial = 50,
+  filtroNaUrl = false,
   recarga,
   onLinha,
   detalhe,
@@ -152,7 +156,10 @@ export function ListaServidor<T extends object, C = undefined>({
   pdf,
   camposRelacionados = false,
 }: Props<T, C>) {
-  const estado = useFiltroOrdemLocal();
+  // Os dois hooks têm a mesma forma (ver useFiltroOrdemLocal); a tela escolhe qual vale.
+  const estadoLocal = useFiltroOrdemLocal();
+  const estadoUrl = useFiltroOrdemNaUrl();
+  const estado = filtroNaUrl ? estadoUrl : estadoLocal;
   const [page, setPage] = useState(1);
   // "Por página" com a estrela de padrão (12/11/2026): a lista cuida sozinha, salvo se a tela assumir (`acessorioPorPagina`/`aoMudarPorPagina`).
   const porPaginaDaTela = acessorioPorPagina !== undefined || aoMudarPorPagina !== undefined;

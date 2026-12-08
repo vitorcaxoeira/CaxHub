@@ -16,7 +16,7 @@ export interface FonteCampos {
   id: string;
   /** Como a fonte aparece para a pessoa (ex.: "Cliente"). */
   titulo: string;
-  /** Tabela no Postgres (`@@map` do model Prisma). */
+  /** Tabela no Postgres (`@@map` do model Prisma; sem `@@map`, o nome do model). */
   tabela: string;
   /** Alias da tabela na consulta base da lista (ex.: `p`, `c`). */
   alias: string;
@@ -62,7 +62,8 @@ function catalogoDeDominiosDoSchema() {
 }
 
 function modeloDaTabela(tabela: string): ModeloDmmf {
-  const model = Prisma.dmmf.datamodel.models.find((m) => m.dbName === tabela);
+  // Model sem @@map (ex.: `User`) tem dbName nulo: a tabela no Postgres leva o nome do próprio model.
+  const model = Prisma.dmmf.datamodel.models.find((m) => (m.dbName ?? m.name) === tabela);
   if (!model) throw new Error(`Model Prisma não encontrado para a tabela "${tabela}".`);
   return model;
 }

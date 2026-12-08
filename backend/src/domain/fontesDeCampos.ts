@@ -91,3 +91,14 @@ export const FONTES_PROPOSTAS_PROJETOS: FonteCampos[] = [
 // RATs: Meus Apontamentos (routes/rats.ts "/lista") e RATs da proposta na Gestão de Propostas (mesma consulta, domain/ratsListaSql.ts).
 // O consultor (CTE `cons`) e o cliente (subconsulta) trazem poucas colunas: ficam de fora.
 export const FONTES_RATS: FonteCampos[] = [{ id: "rat", titulo: "RAT", tabela: "rats", alias: "r" }];
+
+// Gestão de Solicitações › Minhas, Atendimento e Aprovações (routes/solicitacoesViagem.ts, mesma lista nos três escopos). Os usuários (solicitante,
+// atendimento, aprovador) entram por LEFT JOIN; a tabela `User` nunca oferece senha nem dados de convite.
+const USUARIO_SEM_SEGREDOS = ["passwordHash", "inviteToken", "inviteExpiresAt"];
+export const FONTES_SOLICITACOES_VIAGEM: FonteCampos[] = [
+  { id: "solicitacao", titulo: "Solicitação", tabela: "solicitacoes_viagem", alias: "s" },
+  { id: "solicitante", titulo: "Solicitante", tabela: "User", alias: "us", omitir: USUARIO_SEM_SEGREDOS, opcional: true },
+  { id: "atendimento", titulo: "Atendimento", tabela: "User", alias: "ua", omitir: USUARIO_SEM_SEGREDOS, opcional: true },
+  { id: "aprovador", titulo: "Aprovador", tabela: "User", alias: "up", omitir: USUARIO_SEM_SEGREDOS, opcional: true },
+  { ...CLIENTE, alias: "c", opcional: true },
+];
