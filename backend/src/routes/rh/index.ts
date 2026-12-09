@@ -28,6 +28,7 @@ import { detalhePonto, INDICADORES_PONTO, ponto } from "../../domain/rh/ponto";
 import { detalheJornada, INDICADORES_JORNADA, jornada } from "../../domain/rh/jornada";
 import { detalheFerias, ferias, INDICADORES_FERIAS } from "../../domain/rh/ferias";
 import { detalheDre, dre, INDICADORES_DRE } from "../../domain/rh/dre";
+import { recrutamento } from "../../domain/rh/recrutamento";
 
 // Módulo RH (Senior HCM): todas as telas leem do espelho local (hcm_*), nunca do Senior ao vivo (a configuração só consulta o DICIONÁRIO
 // do HCM, para os nomes das categorias eSocial).
@@ -223,6 +224,15 @@ rhRouter.put("/configuracao/categorias-esocial", async (req: AuthenticatedReques
     res.json({ ok: true });
   } catch (error) {
     handleError(res, error, "categorias-esocial-salvar");
+  }
+});
+
+// GET /recrutamento: vagas, indicadores e requisições da Senior X (espelho seniorx_*). Não usa o filtro do HCM: as vagas são da empresa toda.
+rhRouter.get("/recrutamento", async (_req, res) => {
+  try {
+    res.json(await recrutamento());
+  } catch (error) {
+    handleError(res, error, "recrutamento");
   }
 });
 
