@@ -41,6 +41,14 @@ export const MOTIVO_ROTULO: Record<string, string> = {
   REPLACEMENT: "Substituição",
 };
 export const rotuloMotivo = (m: string | null) => (m ? MOTIVO_ROTULO[m] ?? m : "Não informado");
+/** Status de prazo (SLA) da vaga na Senior X. UNDEFINED = a vaga não tem prazo configurado lá (67 das 69 em 10/12/2026); valor
+ * desconhecido passa como veio. */
+export const SLA_ROTULO: Record<string, string> = {
+  UNDEFINED: "Sem prazo definido",
+  ON_TIME: "No prazo",
+  LATE: "Atrasada",
+};
+export const rotuloSla = (s: string | null) => (s ? SLA_ROTULO[s] ?? s : "Sem prazo definido");
 const rotuloSimNao = (v: boolean | null) => (v == null ? "Não informado" : v ? "Sim" : "Não");
 
 export type Permanencia = "Sim" | "Não" | "Em experiência";
@@ -102,7 +110,7 @@ export interface VagaRecrutamento {
   preenchidas: number;
   inscritos: number;
   triados: number;
-  sla: string | null;
+  sla: string;
   diasSuspensa: number | null;
   abertaEm: string | null;
   concluidaEm: string | null;
@@ -219,7 +227,7 @@ export async function vagasDoFiltro(f: Pick<FiltroRh, "empresa" | "filial" | "lo
       preenchidas: v.preenchidas,
       inscritos: v.inscritos,
       triados: v.triados,
-      sla: v.sla,
+      sla: rotuloSla(v.sla),
       diasSuspensa: v.diasSuspensa,
       abertaEm: diaBr(v.abertaEm),
       concluidaEm: diaBr(v.concluidaEm),

@@ -34,7 +34,7 @@ interface Vaga {
   preenchidas: number;
   inscritos: number;
   triados: number;
-  sla: string | null;
+  sla: string;
   diasSuspensa: number | null;
   abertaEm: string | null;
   concluidaEm: string | null;
@@ -482,7 +482,7 @@ function ModalVaga({ vaga, onClose, onSalvo }: { vaga: Vaga; onClose: () => void
           <Info rotulo="Filial">{vaga.filial ?? vaga.local ?? "—"}</Info>
           <Info rotulo="Posições">{`${fmtInt(vaga.preenchidas)} de ${fmtInt(vaga.vagas)} preenchidas`}</Info>
           <Info rotulo="Inscritos / triados">{`${fmtInt(vaga.inscritos)} / ${fmtInt(vaga.triados)}`}</Info>
-          <Info rotulo="SLA">{vaga.sla ?? "—"}</Info>
+          <Info rotulo="SLA (prazo na Senior X)">{vaga.sla}</Info>
           <Info rotulo="Dias suspensa">{vaga.diasSuspensa ? fmtInt(vaga.diasSuspensa) : "—"}</Info>
         </dl>
 

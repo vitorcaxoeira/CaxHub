@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ComplementoInvalido, diaBr, diasDaVaga, lerComplemento, mesesDe, permanencia, rotuloMotivo, taxaDeAceite } from "./recrutamento";
+import { ComplementoInvalido, diaBr, diasDaVaga, lerComplemento, mesesDe, permanencia, rotuloMotivo, rotuloSla, taxaDeAceite } from "./recrutamento";
 
 test("vaga concluída conta da abertura até a conclusão", () => {
   assert.equal(diasDaVaga(new Date("2026-01-01T00:00:00Z"), new Date("2026-01-31T12:00:00Z"), new Date("2026-12-09T00:00:00Z")), 30);
@@ -44,6 +44,10 @@ test("motivo da Senior traduzido", () => {
   assert.equal(rotuloMotivo("REPLACEMENT"), "Substituição");
   assert.equal(rotuloMotivo("STAFF_INCREASE"), "Aumento de quadro");
   assert.equal(rotuloMotivo(null), "Não informado");
+  assert.equal(rotuloSla("UNDEFINED"), "Sem prazo definido");
+  assert.equal(rotuloSla("LATE"), "Atrasada");
+  assert.equal(rotuloSla(null), "Sem prazo definido");
+  assert.equal(rotuloSla("OUTRO"), "OUTRO");
 });
 
 test("complemento: aceita vazio, normaliza observação e recusa aceitas acima das feitas", () => {
