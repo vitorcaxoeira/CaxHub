@@ -7,6 +7,7 @@ import { BotaoCopiar, Cartao, Chip, Indicador, Vazio } from "./comum";
 import { TabelaLocal } from "../colunas/TabelaLocal";
 import type { ColunaLocal } from "../colunas/aplicarLocal";
 import type { DefColuna } from "../colunas/useColunasConfiguraveis";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 // Plano de ação com filtro e ordem por coluna, colunas configuráveis e resumo no rodapé (TabelaLocal, 03/11/2026). As ações da linha vêm por ctx.
 interface CtxAcoes {
@@ -284,7 +285,7 @@ export function AbaAcoes({
           ))}
         </div>
 
-        {erro && <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
         {!dados && !erro && <p className="text-sm text-muted">Carregando…</p>}
         {dados && visiveis.length === 0 && (
           <Vazio>

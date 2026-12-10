@@ -7,6 +7,7 @@ import { useToast } from "../../../components/ui/Toast";
 import { cn } from "../../../lib/cn";
 import { mensagemDeErro } from "../../../utils/gestao5s";
 import { SENSOS, Senso, TIPO_AREA_ROTULO, TipoArea } from "../../../utils/gestao5s";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 interface Pergunta {
   id: number;
@@ -120,7 +121,7 @@ export function Perguntas5S() {
         </div>
       </div>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
       {!perguntas && !erro && <Skeleton className="h-40 w-full" />}
 
       {perguntas && (

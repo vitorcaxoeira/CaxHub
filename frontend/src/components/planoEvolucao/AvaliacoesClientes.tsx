@@ -4,6 +4,7 @@ import { Chip } from "../eficiencia/comum";
 import { useToast } from "../ui/Toast";
 import { AtendimentoAvaliavelDto, AvaliacaoFormularioDto, AvaliacoesClientesDto, EstadoAvaliacao, dataBr, rotuloEstadoAvaliacao } from "../../lib/planoEvolucao";
 import type { Tom } from "../../lib/eficiencia";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 // Requisito 6.2: Avaliação de Clientes por FORMULÁRIO. O gestor gera um link por atendimento e o envia ele mesmo ao cliente (o CaxHub não envia
 // e-mail). A média é a soma de todas as notas ÷ (5 × formulários respondidos); o comentário aberto não entra na conta e serve à devolutiva.
@@ -144,7 +145,7 @@ export function AvaliacoesClientes({ cicloId, participanteId, dados, editavel, o
         </div>
       )}
 
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive" role="alert">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive" role="alert">{erro}</AvisoFechavel>}
 
       {editavel && !aberto && (
         <button type="button" onClick={() => void abrirGerador()} className={botaoSecundario}>Gerar link de avaliação</button>

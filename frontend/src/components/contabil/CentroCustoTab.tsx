@@ -1,6 +1,7 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
 import { MatrizContabil, LinhaMatrizContabil } from "./MatrizContabil";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface CentroCustoTabProps {
   anos: number[];
@@ -40,9 +41,9 @@ export function CentroCustoTab({ anos, meses, centrosCusto }: CentroCustoTabProp
   return (
     <div>
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {anos.length === 0 ? (

@@ -17,6 +17,7 @@ import { ModalBonificacaoDoMes } from "./ModalBonificacaoDoMes";
 import { CardRdv } from "./CardRdv";
 import { CardDescontosParcelas } from "./CardDescontosParcelas";
 import { DetalheDiaProdutividade } from "./DetalheDiaProdutividade";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const dateFormatterCurto = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
 const dateFormatterDiaSemana = new Intl.DateTimeFormat("pt-BR", { weekday: "short", timeZone: "UTC" });
@@ -221,7 +222,7 @@ export function DashboardConsultor({ anos, meses, codfor, nomeExibido }: Dashboa
   }
 
   if (erro) {
-    return <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">{erro}</p>;
+    return <AvisoFechavel className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">{erro}</AvisoFechavel>;
   }
 
   // Defensivo: Home.tsx só monta este componente quando `perfil.consultor` existe, mas a

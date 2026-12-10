@@ -8,6 +8,7 @@ import type { DefColuna } from "../colunas/useColunasConfiguraveis";
 import { useToast } from "../ui/Toast";
 import { CiclosResposta, OpcoesAdesao, ParticipanteDto, ParticipantesResposta, brl2, dataBr } from "../../lib/planoEvolucao";
 import { Cartao, Chip, Vazio } from "../eficiencia/comum";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const campo =
   "w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
@@ -275,9 +276,9 @@ function ModalAdesao({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () 
     <Modal open onClose={onFechar} title="Registrar adesão ao plano" subtitulo="Termo de Ciência e Comprometimento assinado" fecharPorFora={false}>
       <form onSubmit={enviar} className="space-y-4">
         {semCiclo ? (
-          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[13px] text-foreground">
+          <AvisoFechavel className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[13px] text-foreground">
             Cadastre um ciclo (aba Ciclos e parâmetros) antes de registrar adesões: os departamentos vêm da área do ciclo.
-          </p>
+          </AvisoFechavel>
         ) : (
           <>
             <div>
@@ -372,7 +373,7 @@ function ModalAdesao({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () 
         <p className="text-[12px] text-muted">
           O 1º ciclo começa em 01/01/2027 para quem assina até essa data; depois, no primeiro dia do semestre seguinte. "Ciclos já cumpridos" só vale para histórico trazido de fora do CaxHub (normalmente 0).
         </p>
-        {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
         <Rodape enviando={enviando} invalido={invalido} rotulo={lista.length > 1 ? `Registrar ${lista.length} adesões` : "Registrar adesão"} onFechar={onFechar} />
       </form>
     </Modal>
@@ -432,7 +433,7 @@ function ModalValorBase({ p, motivos, onFechar, onSalvo }: { p: ParticipanteDto;
           <input id="vb-obs" value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={300} className={campo} />
         </div>
         <p className="text-[12px] text-muted">O histórico nunca é reescrito: o valor anterior continua registrado e a mudança entra na auditoria.</p>
-        {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
         <Rodape enviando={enviando} invalido={invalido} rotulo="Lançar valor" onFechar={onFechar} />
       </form>
     </Modal>
@@ -468,7 +469,7 @@ function ModalEncerrar({ p, onFechar, onSalvo }: { p: ParticipanteDto; onFechar:
           <label htmlFor="enc-motivo" className="mb-1 block text-[13px] font-medium text-foreground">Motivo</label>
           <textarea id="enc-motivo" rows={3} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} className={`${campo} resize-y`} required autoFocus />
         </div>
-        {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
         <Rodape enviando={enviando} invalido={motivo.trim() === ""} rotulo="Encerrar participação" onFechar={onFechar} />
       </form>
     </Modal>

@@ -21,6 +21,7 @@ import { GavetaConsultor, GavetaProposta } from "../../components/eficiencia/Gav
 import { ModalAcao } from "../../components/eficiencia/ModalAcao";
 import { AcoesPainel, VisaoGeral } from "../../components/eficiencia/VisaoGeral";
 import { AcaoDto, FiltrosEficiencia, FiltrosOpcoes, FiltroAcoes, hh, ModoEstouro, PainelEficiencia, ResponsavelOpcao, SugestaoAcao } from "../../lib/eficiencia";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const ABAS: TabDef[] = [
   { key: "visao", label: "Visão geral" },
@@ -579,12 +580,12 @@ export function Eficiencia() {
       <Tabs tabs={abas} activeKey={aba} onChange={mudarAba} />
 
       {erro && (
-        <p className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
           <button type="button" onClick={() => setRecarga((n) => n + 1)} className="font-medium underline">
             Tentar de novo
           </button>
-        </p>
+        </AvisoFechavel>
       )}
 
       {!painel && carregando && (

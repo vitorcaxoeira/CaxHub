@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { KpiCard } from "../ui/KpiCard";
 import { SerieTemporalBarra, SeriePonto } from "../ui/SerieTemporalBarra";
 import { Skeleton } from "../ui/Skeleton";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface DashContabilTabProps {
   ano: number;
@@ -64,9 +65,9 @@ export function DashContabilTab({ ano, grupos }: DashContabilTabProps) {
   return (
     <div>
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {loading ? (

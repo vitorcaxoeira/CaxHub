@@ -97,6 +97,22 @@ export function Modal({ open, onClose, title, subtitulo, children, className, fe
     };
   }, [open]);
 
+  // Com o modal aberto a roda do mouse não pode rolar a tela de trás. O <dialog> fica no DOM dentro da página: quando o conteúdo dele não
+  // tem o que rolar (ou chega ao fim), a rolagem passava para o documento (10/12/2026, modal de origem do Recrutamento). Trava o <html>, e
+  // não o <body>, que o AppShell já usa para o menu do celular. `scrollbar-gutter` guarda o espaço da barra para a tela não pular de lado.
+  // Modal dentro de modal: cada um guarda o estado que encontrou e devolve ao fechar (o último a fechar devolve o original).
+  useEffect(() => {
+    if (!open) return;
+    const html = document.documentElement;
+    const antes = { overflow: html.style.overflow, gutter: html.style.scrollbarGutter };
+    html.style.overflow = "hidden";
+    html.style.scrollbarGutter = "stable";
+    return () => {
+      html.style.overflow = antes.overflow;
+      html.style.scrollbarGutter = antes.gutter;
+    };
+  }, [open]);
+
   function iniciarMovimento(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 || !ref.current || (e.target as Element).closest("button") || !window.matchMedia(MEDIA_SM).matches) return;
     e.preventDefault();
@@ -201,7 +217,7 @@ export function Modal({ open, onClose, title, subtitulo, children, className, fe
           <X size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
-      <div className={corpoFixo ? "flex min-h-0 flex-1 flex-col p-4" : tam ? "min-h-0 flex-1 overflow-y-auto p-4" : "max-h-[75vh] overflow-y-auto p-4"}>
+      <div className={corpoFixo ? "flex min-h-0 flex-1 flex-col p-4" : tam ? "min-h-0 flex-1 overflow-y-auto p-4" : "max-h-[75vh] overflow-y-auto overscroll-contain p-4"}>
         {children}
       </div>
       {ALCAS.map(({ alca, classe, cursor }) => (

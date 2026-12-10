@@ -9,6 +9,7 @@ import { type DefColuna, useColunasConfiguraveis } from "./useColunasConfigurave
 import { useFiltroOrdemNaUrl } from "./useFiltroOrdemNaUrl";
 import type { FuncaoResumo } from "./resumo";
 import { useResumoServidor } from "./useResumoServidor";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 // Tabela das telas "Ver dados" (ERP, HCM e Plannix), 24/10/2026: tudo no SERVIDOR, para qualquer tamanho de tabela. Busca de texto (com
 // debounce), funil por coluna com as abas Condição e Valores (FiltroColunaServidor), ordenação por até 4 colunas (Shift+clique), chips dos
@@ -209,7 +210,7 @@ export function TabelaDadosImportados<R extends RespostaDadosBase>({
 
   return (
     <>
-      {erro && <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input

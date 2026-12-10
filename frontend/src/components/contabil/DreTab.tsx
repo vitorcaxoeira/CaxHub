@@ -1,6 +1,7 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
 import { Skeleton } from "../ui/Skeleton";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface DreTabProps {
   anos: number[];
@@ -76,9 +77,9 @@ export function DreTab({ anos, meses, grupos, centrosCusto }: DreTabProps) {
   return (
     <div>
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {loading ? (

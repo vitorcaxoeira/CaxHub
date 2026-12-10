@@ -7,6 +7,7 @@ import { Skeleton } from "../../components/ui/Skeleton";
 import { Modal } from "../../components/ui/Modal";
 import { SelectBuscavel, OpcaoBuscavel } from "../../components/ui/SelectBuscavel";
 import { formatarDuracao } from "../../utils/duracao";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface JobSync {
   jobName: string;
@@ -1062,9 +1063,9 @@ export function SincronizacaoSenior({ sistema }: { sistema: SistemaSync }) {
       )}
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       <div className="mb-3 flex flex-wrap items-center gap-3">

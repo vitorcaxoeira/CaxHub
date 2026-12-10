@@ -19,6 +19,7 @@ import {
   type Regime,
   type SugestaoVinculo,
 } from "../../lib/vinculoConsultores";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface ValorHoraResumo {
   fixo: boolean;
@@ -683,17 +684,17 @@ function HistoricoValorHoraView({ dados }: { dados: HistoricoValorHora }) {
       </p>
 
       {dados.contrato.fixo && (
-        <p className="rounded-md border border-border bg-surface-2 px-3 py-2 text-muted">
+        <AvisoFechavel className="rounded-md border border-border bg-surface-2 px-3 py-2 text-muted">
           <b className="text-foreground">Contrato de valor fixo:</b> {dados.contrato.fixo.qtd.toLocaleString("pt-BR")} h × {formatarReais(dados.contrato.vlrhor)} por hora = {formatarReais(dados.contrato.fixo.valorMensal)} por mês. O custo-hora usa o
           valor-hora da view de contratos do Senior (o mesmo do card "Valor-hora · Projeção de ganhos" da Home). O histórico de reajustes da E460REA não é usado: nesses contratos ele mistura valor por hora e total do mês.
-        </p>
+        </AvisoFechavel>
       )}
 
       {dados.divergencia && (
-        <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-warning">
+        <AvisoFechavel className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-warning">
           O preço atual do item ({formatarReais(dados.divergencia.precoAtual)}) difere do último valor do histórico ({formatarReais(dados.divergencia.ultimoValorDoHistorico)}): há
           mudança de preço sem registro de reajuste no Senior.
-        </p>
+        </AvisoFechavel>
       )}
 
       {dados.vigencias.length === 0 ? (

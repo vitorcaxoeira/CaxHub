@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { classeBotaoPrimario, classeBotaoSecundario } from "../../components/gestao5s/campos";
 import { Modal } from "../../components/ui/Modal";
 import { mensagemDe } from "./comum";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Gestão de Bonificação › Processos › Importar indicadores: lê o JSON gerado por "Exportar indicadores" (indicadores com regras por vigência e faixas) e o aplica ao
 // processo aberto. A cada arquivo/modo o servidor SIMULA (POST ... simular: true) e a tela mostra o que vai acontecer; nada é gravado até confirmar. As travas do
@@ -155,9 +156,9 @@ export function ImportarIndicadoresModal({ processoId, processoNome, onFechar, o
           </div>
         )}
         {erro && (
-          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive" role="alert">
+          <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive" role="alert">
             {erro}
-          </p>
+          </AvisoFechavel>
         )}
         <div className="flex justify-end gap-2">
           <button type="button" className={classeBotaoSecundario} onClick={onFechar}>

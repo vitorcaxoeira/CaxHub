@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { PrevistoRealizadoAcumuladoChart, PontoAcumulado } from "../../../components/financeiro/PrevistoRealizadoAcumuladoChart";
 import { CurvaProjetadaChart, PontoProjecao } from "../../../components/financeiro/CurvaProjetadaChart";
 import { KpiTile, KpiTileSkeleton } from "../../../components/ui/KpiTile";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 const API_BASE = "/api/financeiro/fluxo-caixa";
 
@@ -130,9 +131,9 @@ export function ExecutivaTab({ empFilIds, periodoParams, refreshKey }: Executiva
   return (
     <div>
       {erroKpis && (
-        <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {erroKpis}
-        </div>
+        </AvisoFechavel>
       )}
       {loadingKpis ? (
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -152,9 +153,9 @@ export function ExecutivaTab({ empFilIds, periodoParams, refreshKey }: Executiva
 
       <div className="mb-6">
         {erroSerie ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
+          <AvisoFechavel className="rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
             {erroSerie}
-          </div>
+          </AvisoFechavel>
         ) : loadingSerie && serieAcumulada.length === 0 ? (
           <p className="text-sm text-muted">Carregando série...</p>
         ) : (
@@ -169,9 +170,9 @@ export function ExecutivaTab({ empFilIds, periodoParams, refreshKey }: Executiva
 
       <div>
         {erroCurva ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
+          <AvisoFechavel className="rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
             {erroCurva}
-          </div>
+          </AvisoFechavel>
         ) : loadingCurva && curvaProjetada.length === 0 ? (
           <p className="text-sm text-muted">Carregando curva projetada...</p>
         ) : (

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { useNavigate, useParams } from "react-router-dom";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Página só resolve o modo de alocação da proposta e redireciona pro cronograma (EAP) —
 // modo "estrutura" é o único que existe pra proposta viva a partir de agora (ver
@@ -38,16 +39,16 @@ export function AlocacaoPropostaDetalhe() {
       </button>
 
       {erro && (
-        <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {modo === "item" && (
-        <p className="mt-4 rounded-md border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
+        <AvisoFechavel className="mt-4 rounded-md border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
           Esta proposta ainda está no modo de alocação antigo ("por item"), que não é mais
           suportado por esta tela — fale com o time técnico pra migrá-la pro modo estrutura.
-        </p>
+        </AvisoFechavel>
       )}
 
       {(modo === "carregando" || modo === "estrutura") && (

@@ -7,6 +7,7 @@ import { classeBotaoPrimario, classeBotaoSecundario, classeCampo, classeRotulo }
 import { Modal } from "../../../components/ui/Modal";
 import { useToast } from "../../../components/ui/Toast";
 import { classeFiltro, fmtMoeda, mensagemDe } from "./comum";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 // Gestão de Descontos › Tipos de desconto (Uniforme, Adiantamento, Uniodonto...). Tipo com lançamento vinculado não se exclui: só se inativa.
 
@@ -161,7 +162,7 @@ export function DescontosTipos() {
         </select>
       </div>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       <TabelaLocal<Tipo, Acoes>
         chave="projetos.descontos.tipos"
@@ -268,7 +269,7 @@ function FormTipo({ inicial, onFechar }: { inicial: Tipo | null; onFechar: (salv
           {caixa("Permite parcelamento", permiteParcelamento, setPermiteParcelamento)}
           {caixa("Exigir observação no lançamento", exigeObservacao, setExigeObservacao)}
         </div>
-        {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={() => onFechar(false)} disabled={salvando} className={classeBotaoSecundario}>
             Cancelar

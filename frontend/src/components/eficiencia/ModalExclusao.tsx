@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Modal } from "../ui/Modal";
 import { MotivoExclusao, hhmm } from "../../lib/eficiencia";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const OBSERVACAO_MAX = 300;
 
@@ -95,7 +96,7 @@ export function ModalExclusao({
           </p>
         </div>
 
-        {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
 
         <div className="flex justify-end gap-2">
           <button

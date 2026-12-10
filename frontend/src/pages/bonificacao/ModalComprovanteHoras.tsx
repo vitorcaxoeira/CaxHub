@@ -5,6 +5,7 @@ import type { ColunaLocal } from "../../components/colunas/aplicarLocal";
 import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
 import { Modal } from "../../components/ui/Modal";
 import { fmtCompetencia, fmtHorasMinutos } from "./comum";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Comprovação de uma célula de Horas Kyria x Trabalhadas: os lançamentos que formam as horas trabalhadas, o banco de horas ou as horas do
 // Kyria do atendente no mês (GET /bonificacao/relatorios/horas-kyria/comprovante, com os mesmos filtros do cálculo).
@@ -227,12 +228,12 @@ export function ModalComprovanteHoras({ pedido, onFechar }: { pedido: PedidoDeCo
 
   return (
     <Modal open onClose={onFechar} title={`${TITULOS[pedido.tipo]} · ${pedido.consultor} · ${fmtCompetencia(pedido.competencia)}`} subtitulo={subtitulo} className={pedido.tipo === "kyria" ? "max-w-6xl" : "max-w-4xl"}>
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
       {!erro && !comprovante && <p className="text-sm text-muted">Carregando lançamentos...</p>}
       {comprovante && divergeDaTela(comprovante, pedido.minutosNaTela) && (
-        <p className="mb-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground">
+        <AvisoFechavel className="mb-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground">
           A soma destes lançamentos não bate com o número da lista ({fmtHorasMinutos(pedido.minutosNaTela)}). Os dados podem ter sido sincronizados depois que a lista carregou: atualize a página.
-        </p>
+        </AvisoFechavel>
       )}
       {comprovante && <TabelaComprovante comprovante={comprovante} />}
     </Modal>

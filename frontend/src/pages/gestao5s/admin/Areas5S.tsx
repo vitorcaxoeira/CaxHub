@@ -9,6 +9,7 @@ import { Skeleton } from "../../../components/ui/Skeleton";
 import { useToast } from "../../../components/ui/Toast";
 import { mensagemDeErro } from "../../../utils/gestao5s";
 import { TIPO_AREA_ROTULO, TipoArea } from "../../../utils/gestao5s";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 interface Area {
   id: number;
@@ -125,7 +126,7 @@ export function Areas5S() {
         </button>
       </div>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       <TabelaLocal<Area, AcoesArea>
         chave="gestao5s.areas"

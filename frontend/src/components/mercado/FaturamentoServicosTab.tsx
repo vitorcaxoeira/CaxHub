@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { KpiCard } from "../ui/KpiCard";
 import { Skeleton } from "../ui/Skeleton";
 import { RankingBarra, RankingItem } from "../ui/RankingBarra";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const currency = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const fmtMoney = (v: number) => `R$ ${currency.format(v)}`;
@@ -34,7 +35,7 @@ export function FaturamentoServicosTab({ ano }: { ano: number }) {
   }, [ano]);
 
   if (erro) {
-    return <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>;
+    return <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>;
   }
 
   if (loading || !dados) {

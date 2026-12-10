@@ -21,6 +21,7 @@ import {
   useProcessos,
   type Faixa,
 } from "./comum";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Gestão de Bonificação › Fechamento mensal: a grade do processo na competência (consultor x indicador). Quem administra apura (Kyria/HCM),
 // lança o que é manual, ajusta e fecha o mês; gestor e consultor só veem o que já está fechado, dentro do seu escopo.
@@ -208,7 +209,7 @@ export function BonificacaoFechamento() {
       </div>
 
       {processoAtual?.descricao && <p className="mb-3 text-[12.5px] text-muted">{processoAtual.descricao}</p>}
-      {erro && <p className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       {carregando && !dados ? (
         <Skeleton className="h-40 w-full" />
@@ -416,7 +417,7 @@ function ModalResultado({
         ) : (
           r.observacao && <p className="text-[12.5px] text-muted">Observação: {r.observacao}</p>
         )}
-        {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">{erro}</AvisoFechavel>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onFechar} disabled={salvando} className={classeBotaoSecundario}>
             {editavel ? "Cancelar" : "Fechar"}

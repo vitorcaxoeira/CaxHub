@@ -45,6 +45,12 @@ import { scheduleKyriaTicketHoursSync } from "./kyria/ticketHoursSync";
 import { scheduleKyriaCustomerHoursSync } from "./kyria/customerHoursSync";
 import { scheduleKyriaTimeEntriesSync } from "./kyria/timeEntriesSync";
 import { scheduleKyriaTicketLabelsSync } from "./kyria/ticketLabelsSync";
+import { syncSeniorXRouter } from "./routes/syncSeniorX";
+import { agendarSeniorx } from "./seniorx/registry";
+import { seniorxChaveConfigurada, seniorxUsuarioConfigurado } from "./seniorx/client";
+import { JOB_NAME as SENIORX_VAGAS_JOB, scheduleSeniorxVagasSync } from "./seniorx/vagasSync";
+import { JOB_NAME as SENIORX_REQUISICOES_JOB, scheduleSeniorxRequisicoesSync } from "./seniorx/requisicoesSync";
+import { JOB_NAME as SENIORX_INDICADORES_JOB, scheduleSeniorxIndicadoresSync } from "./seniorx/indicadoresSync";
 import { alocacaoRouter } from "./routes/alocacao";
 import { planoAvaliacaoPublicaRouter } from "./routes/planoAvaliacaoPublica";
 import { eficienciaRouter } from "./routes/eficiencia";
@@ -209,6 +215,7 @@ app.use("/sync-kyria/mapping", syncKyriaMappingRouter);
 app.use("/sync-kyria/dados", syncKyriaDadosRouter);
 app.use("/sync-kyria/departamentos-times", syncKyriaDepartamentosRouter);
 app.use("/sync-kyria", syncKyriaRouter);
+app.use("/sync-seniorx", syncSeniorXRouter);
 app.use("/alocacao", alocacaoRouter);
 app.use("/eficiencia", eficienciaRouter);
 app.use("/plano-evolucao", planoEvolucaoRouter);
@@ -370,6 +377,17 @@ async function iniciar() {
     scheduleKyriaCustomerHoursSync();
     scheduleKyriaTimeEntriesSync();
     scheduleKyriaTicketLabelsSync();
+
+    // Senior X (Recrutamento e Seleção) — só agenda o job cujo login está no .env (ver src/seniorx/).
+    agendarSeniorx({
+      usuarioConfigurado: seniorxUsuarioConfigurado(),
+      chaveConfigurada: seniorxChaveConfigurada(),
+      agendadores: {
+        [SENIORX_VAGAS_JOB]: scheduleSeniorxVagasSync,
+        [SENIORX_REQUISICOES_JOB]: scheduleSeniorxRequisicoesSync,
+        [SENIORX_INDICADORES_JOB]: scheduleSeniorxIndicadoresSync,
+      },
+    });
     scheduleFilaSemanalSync();
     agendarRegistroDeLeituras();
   });

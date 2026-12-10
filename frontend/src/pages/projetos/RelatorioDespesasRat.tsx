@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Spinner } from "../../components/ui/Spinner";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface RelatorioDespesa {
   tipdes: number | null;
@@ -98,7 +99,7 @@ export function RelatorioDespesasRat() {
           </div>
         )}
         {!loading && erro && (
-          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive print:hidden">{erro}</p>
+          <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive print:hidden">{erro}</AvisoFechavel>
         )}
         {!loading && dados && <Relatorio dados={dados} ratId={ratId ?? ""} />}
       </div>

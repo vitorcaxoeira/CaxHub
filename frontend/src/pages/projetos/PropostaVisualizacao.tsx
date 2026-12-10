@@ -5,6 +5,7 @@ import { formatHoras } from "../../utils/horas";
 import { Tabs } from "../../components/ui/Tabs";
 import { HistoricoContextual } from "../../components/auditoria/HistoricoContextual";
 import { Skeleton } from "../../components/ui/Skeleton";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface PropostaDetalhe {
   codemp: number;
@@ -144,9 +145,9 @@ export function PropostaVisualizacao() {
       {loading && <p className="mt-4 text-sm text-muted">Carregando proposta...</p>}
 
       {erro && (
-        <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {proposta && (

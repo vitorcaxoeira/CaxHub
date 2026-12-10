@@ -11,6 +11,7 @@ import type { ColunaLocal } from "../../components/colunas/aplicarLocal";
 import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
 import { regras } from "../../components/ui/padroesFiltros/regras";
 import { usePadroesTela } from "../../components/ui/padroesFiltros/usePadroesTela";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface Role {
   id: number;
@@ -622,9 +623,9 @@ export function Usuarios() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       <TabelaLocal<Usuario, AcoesUsuario>
@@ -656,9 +657,9 @@ export function Usuarios() {
             </h2>
 
             {erroForm && (
-              <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <AvisoFechavel className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {erroForm}
-              </p>
+              </AvisoFechavel>
             )}
 
             <div className="space-y-3">
@@ -742,9 +743,9 @@ export function Usuarios() {
             <h2 className="mb-4 font-display text-lg font-bold text-foreground">Convidar usuário</h2>
 
             {erroConvite && (
-              <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <AvisoFechavel className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {erroConvite}
-              </p>
+              </AvisoFechavel>
             )}
 
             <div className="space-y-3">

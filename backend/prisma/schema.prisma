@@ -69,6 +69,7 @@ model User {
   viagensAnexos             SolicitacaoViagemAnexo[]
   comprovantesRat           ComprovanteRat[]
   categoriasEsocialIgnoradas RhCategoriaEsocialIgnorada[]
+  complementosVagaSeniorx    SeniorxVagaComplemento[]
 }
 
 // Limiar mínimo de caixa configurado por usuário na Curva de Caixa Projetada (Fluxo de Caixa).
@@ -5743,4 +5744,172 @@ model KyriaLeituraPagina {
   @@index([jobName, disparadaEm])
   @@index([leituraId])
   @@map("kyria_leituras_paginas")
+}
+
+// ============================================================================
+// Senior X Platform — Recrutamento e Seleção (vagas, requisições de pessoal e indicadores). Dez/2026.
+// Fonte: API REST privada da plataforma (hcm/vacancymanagement e hcm/recruitment), ver src/seniorx/.
+// LGPD: só dados de VAGA e de colaboradores internos (solicitante, substituído, recrutador). NÃO entram candidatos
+// (nome, CPF, contato, currículo) nesta etapa; quando entrarem, recorte mínimo e aviso próprio.
+// ============================================================================
+
+// Uma vaga (lista de listVacancies + detalhe de getVacancy, sempre com context=HR). Recorte curado do detalhe: o getVacancy devolve ~60 campos,
+// entram só os que as telas e o cruzamento com o HCM usam.
+model SeniorxVaga {
+  id                   String    @id
+  codigo               Int
+  titulo               String
+  local                String?
+  situacao             String // typeSituation: IN_PROGRESS | SUSPENDED | FINALIZED | CANCELED
+  motivo               String? // typeReason (aumento de quadro, substituição)
+  justificativa        String?   @db.Text
+  solicitante          String? // nome, como vem na lista
+  solicitanteMatricula Int?      @map("solicitante_matricula") // ligação com o HCM (numcad)
+  recrutadorNome       String?   @map("recrutador_nome")
+  cargoId              String?   @map("cargo_id")
+  cargo                String?
+  grupoPostoCodigo     String?   @map("grupo_posto_codigo")
+  grupoPosto           String?   @map("grupo_posto")
+  empresaCodigo        Int?      @map("empresa_codigo") // headOffice.code (numemp no HCM)
+  empresa              String?
+  filialCodigo         Int?      @map("filial_codigo") // branchOffice.code (codfil no HCM)
+  filial               String?
+  departamentoCodigo   String?   @map("departamento_codigo")
+  departamento         String?
+  substituidoMatricula Int?      @map("substituido_matricula") // employeeToReplace.registerNumber
+  substituidoNome      String?   @map("substituido_nome")
+  requisicaoId         String?   @map("requisicao_id") // staffRequisition (sem FK: a requisição pode não ter sido lida)
+  vagas                Int       @default(0) // positions
+  preenchidas          Int       @default(0) // filledPositions
+  inscritos            Int       @default(0) // subscribes
+  triados              Int       @default(0) // selecteds
+  sla                  String?
+  naoLidas             Int       @default(0) @map("nao_lidas")
+  diasSuspensa         Int?      @map("dias_suspensa")
+  pcd                  Boolean   @default(false)
+  bancoTalentos        Boolean   @default(false) @map("banco_talentos")
+  vindaDoRecrutamento  Boolean   @default(false) @map("vinda_do_recrutamento")
+  abertaEm             DateTime? @map("aberta_em") @db.Timestamptz(3)
+  admissaoPrevista     DateTime? @map("admissao_prevista") @db.Timestamptz(3)
+  concluidaEm          DateTime? @map("concluida_em") @db.Timestamptz(3)
+  modeloEtapasId       String?   @map("modelo_etapas_id")
+  etapas               Json? // [{ id, nome, ordem, tipo }] do modelo de etapas da vaga
+  semDetalhe           Boolean   @default(false) @map("sem_detalhe") // true quando o getVacancy falhou e só a lista foi gravada
+  vistoEmSync          DateTime? @map("visto_em_sync") @db.Timestamptz(3)
+  removidaEmSenior     DateTime? @map("removida_em_senior") @db.Timestamptz(3)
+  sincronizadoEm       DateTime  @updatedAt @map("sincronizado_em")
+
+  interrupcoes SeniorxVagaInterrupcao[]
+  complemento  SeniorxVagaComplemento?
+
+  @@index([situacao])
+  @@index([empresaCodigo, filialCodigo])
+  @@map("seniorx_vagas")
+}
+
+// O que a Senior X não guarda e o DHO acompanhava na planilha "Indicadores DHO" (aba R&S): propostas, indicação, vaga preenchida
+// internamente e quem foi admitido (matrícula do HCM: a permanência de 3 meses sai de hcm_colaboradores). Preenchido na tela
+// Pessoas › Recrutamento; o sync da Senior X nunca toca nesta tabela.
+model SeniorxVagaComplemento {
+  vagaId                 String      @id @map("vaga_id")
+  propostasFeitas        Int?        @map("propostas_feitas")
+  propostasAceitas       Int?        @map("propostas_aceitas")
+  indicacaoInterna       Boolean?    @map("indicacao_interna")
+  preenchidaInternamente Boolean?    @map("preenchida_internamente")
+  admitidoNumemp         Int?        @map("admitido_numemp")
+  admitidoTipcol         Int?        @map("admitido_tipcol")
+  admitidoNumcad         Int?        @map("admitido_numcad")
+  observacao             String?     @db.Text
+  atualizadoEm           DateTime    @updatedAt @map("atualizado_em")
+  atualizadoPor          Int?        @map("atualizado_por")
+  vaga                   SeniorxVaga @relation(fields: [vagaId], references: [id], onDelete: Cascade)
+  usuario                User?       @relation(fields: [atualizadoPor], references: [id], onDelete: SetNull)
+
+  @@map("seniorx_vagas_complemento")
+}
+
+// Suspensões e retomadas da vaga (getVacancyInterruptions). Regravadas por vaga a cada sync.
+model SeniorxVagaInterrupcao {
+  id         String      @id
+  vagaId     String      @map("vaga_id")
+  quando     DateTime?   @db.Timestamptz(3) // dateWhen
+  suspensa   Boolean     @default(false)
+  tipo       String?
+  comentario String?     @db.Text
+  vaga       SeniorxVaga @relation(fields: [vagaId], references: [id], onDelete: Cascade)
+
+  @@index([vagaId])
+  @@map("seniorx_vagas_interrupcoes")
+}
+
+// Requisições de pessoal (recruitment/listStaffRequisitions). A vaga aponta para ela por SeniorxVaga.requisicaoId.
+model SeniorxRequisicao {
+  id                    String    @id
+  solicitante           String?
+  cargoId               String?   @map("cargo_id")
+  cargo                 String?
+  cargoCodigo           String?   @map("cargo_codigo")
+  motivo                String?
+  status                String?
+  sequenciaVaga         Int?      @map("sequencia_vaga")
+  criadaPelaGestaoVagas Boolean   @default(false) @map("criada_pela_gestao_vagas")
+  criadaEm              DateTime? @map("criada_em") @db.Timestamptz(3)
+  vistoEmSync           DateTime? @map("visto_em_sync") @db.Timestamptz(3)
+  sincronizadoEm        DateTime  @updatedAt @map("sincronizado_em")
+
+  @@index([status])
+  @@map("seniorx_requisicoes")
+}
+
+// Abertas, fechadas, canceladas e saldo por mês (quantityOfVacanciesByMonth). A Senior recalcula os 12 meses a cada chamada.
+model SeniorxIndicadorMes {
+  ano            Int
+  mes            Int
+  abertas        Int      @default(0)
+  fechadas       Int      @default(0)
+  canceladas     Int      @default(0)
+  saldo          Int      @default(0)
+  sincronizadoEm DateTime @updatedAt @map("sincronizado_em")
+
+  @@id([ano, mes])
+  @@map("seniorx_indicadores_mes")
+}
+
+// Tempo médio de contratação, em dias, por trimestre (mediumHiringTime).
+model SeniorxTempoContratacao {
+  inicio         DateTime @db.Date
+  fim            DateTime @db.Date
+  rotulo         String
+  dias           Decimal  @db.Decimal(10, 2)
+  sincronizadoEm DateTime @updatedAt @map("sincronizado_em")
+
+  @@id([inicio])
+  @@map("seniorx_tempo_contratacao")
+}
+
+// Foto diária dos totais do Analytics (openVacanciesTotals + candidatesSummary + countListVacancies): histórico que a Senior não guarda.
+model SeniorxFotoDiaria {
+  data                  DateTime @id @db.Date
+  vagasAbertas          Int      @default(0) @map("vagas_abertas")
+  aumentoQuadro         Int      @default(0) @map("aumento_quadro")
+  substituicao          Int      @default(0)
+  curriculos            Int      @default(0)
+  curriculosIncompletos Int      @default(0) @map("curriculos_incompletos")
+  totalVagas            Int      @default(0) @map("total_vagas")
+  emAndamento           Int      @default(0) @map("em_andamento")
+  suspensas             Int      @default(0)
+  canceladas            Int      @default(0)
+  finalizadas           Int      @default(0)
+  sincronizadoEm        DateTime @updatedAt @map("sincronizado_em")
+
+  @@map("seniorx_foto_diaria")
+}
+
+// Liga/desliga por job da Senior X (mesmo papel de KyriaSyncConfig). Sem linha = ativo.
+model SeniorxSyncConfig {
+  jobName      String   @id @map("job_name") @db.VarChar(64)
+  ativo        Boolean  @default(true)
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  @@map("seniorx_sync_config")
 }

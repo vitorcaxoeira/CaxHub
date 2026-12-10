@@ -3,6 +3,7 @@ import { useState } from "react";
 import { classeBotaoPrimario, classeBotaoSecundario, classeCampo, classeRotulo } from "../../components/gestao5s/campos";
 import { Modal } from "../../components/ui/Modal";
 import { mensagemDe, type Faixa, type SentidoIndicador, type UnidadeIndicador } from "./comum";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Cadastro de uma versão de regra de um indicador: vigência (meses fechados), valor base e a tabela de faixas (valor apurado → pontos).
 // Menor-é-melhor: limites crescentes ("até X"); maior-é-melhor: decrescentes ("a partir de X"). A última faixa é sempre "demais casos".
@@ -148,7 +149,7 @@ export function RegraModal({ indicador, regra, sugestaoInicio, onFechar, onSalvo
           <input id="regra-obs" className={classeCampo} maxLength={500} value={obs} onChange={(e) => setObs(e.target.value)} placeholder='Ex.: "2º semestre"' />
         </div>
 
-        {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">{erro}</AvisoFechavel>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onFechar} disabled={salvando} className={classeBotaoSecundario}>
             Cancelar

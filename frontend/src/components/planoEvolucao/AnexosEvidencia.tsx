@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Chip } from "../eficiencia/comum";
 import { useToast } from "../ui/Toast";
 import { CategoriaAnexo, EstadoAnexosDto, dataBr, rotuloCategoriaAnexo } from "../../lib/planoEvolucao";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 // Evidências da apuração (regulamento 11.2): "requisito sem evidência é requisito não cumprido". O gestor anexa as 4 categorias; o consultor anexa o
 // certificado e o case pelo Meu plano. Certificado e case trancam no corte de evidências (D+150): depois dele não se envia nem se exclui.
@@ -157,7 +158,7 @@ export function AnexosEvidencia({ urlLista, urlExcluir, categorias, quem, onMudo
             </div>
           );
         })}
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive" role="alert">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive" role="alert">{erro}</AvisoFechavel>}
     </div>
   );
 }

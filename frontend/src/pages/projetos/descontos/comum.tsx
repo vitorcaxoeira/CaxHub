@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { classeBotaoPerigo, classeBotaoPrimario, classeBotaoSecundario, classeCampo, classeRotulo } from "../../../components/gestao5s/campos";
 import { Modal } from "../../../components/ui/Modal";
 import { toneBadge, type Tone } from "../../../components/ui/badges";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 // Peças compartilhadas das telas da Gestão de Descontos (Gestão de Projetos › Gestão de Descontos).
 
@@ -184,7 +185,7 @@ export function ModalJustificativa({
             autoFocus
           />
         </div>
-        {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onFechar} disabled={enviando} className={classeBotaoSecundario}>
             Voltar

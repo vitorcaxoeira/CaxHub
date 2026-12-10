@@ -4,6 +4,7 @@ import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis
 import { BotaoVisibilidade } from "../../components/dashboard/BotaoVisibilidade";
 import { formatHorasCompacto } from "../../lib/cronograma";
 import { formatMoedaComSimbolo } from "../../utils/moeda";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Home › aba Provisionamento (27/11/2026): a nota do mês de todos os consultores de contrato Fixo ou Hora (admin vê todos; gestor, o time
 // dele), uma linha por consultor, com as mesmas contas do card de valor da aba Principal. Backend: GET /dashboard/provisionamento. Como no
@@ -157,9 +158,9 @@ export function AbaProvisionamento() {
         </p>
       </div>
       {valida > mesCorrente() && (
-        <p className="mb-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-foreground">
+        <AvisoFechavel className="mb-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-foreground">
           Mês que ainda não começou: contrato por hora não tem projeção (ainda não há horas). Entram os fixos, o deslocamento já lançado, as férias, a bonificação e os descontos.
-        </p>
+        </AvisoFechavel>
       )}
 
       <ListaServidor<LinhaProvisionamento>

@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { AvisoFechavel } from "../components/ui/AvisoFechavel";
 
 // Página PÚBLICA (sem login, fora do AppShell): o cliente do atendimento responde a Avaliação de Clientes do Plano de Evolução (item 6.2.1) por um
 // link com token que o gestor envia. Usa fetch, e não axios, de propósito: passa fora dos interceptors de sessão (nenhum token de login é
@@ -161,7 +162,7 @@ export function AvaliacaoCliente() {
                 />
               </div>
 
-              {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{erro}</p>}
+              {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{erro}</AvisoFechavel>}
 
               <div className="flex flex-wrap items-center gap-3">
                 <button

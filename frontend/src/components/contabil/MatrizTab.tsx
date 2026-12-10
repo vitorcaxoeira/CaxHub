@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import { MatrizContabil, LinhaMatrizContabil, ValorClicado } from "./MatrizContabil";
 import { ModalDetalheLancamentos } from "./ModalDetalheLancamentos";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface MatrizTabProps {
   anos: number[];
@@ -51,9 +52,9 @@ export function MatrizTab({ anos, meses, niveis, grupos, centrosCusto, incluirSe
   return (
     <div>
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {anos.length === 0 ? (

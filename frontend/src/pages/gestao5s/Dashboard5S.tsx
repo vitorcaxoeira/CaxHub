@@ -11,6 +11,7 @@ import { Tabs } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
 import { mensagemDeErro } from "../../utils/gestao5s";
 import { ModoImpressao5S, SENSOS, TipoArea, mesAtual, rotuloMes, somarMeses } from "../../utils/gestao5s";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Dashboard de ranking do 5S: resultado geral, ranking por área, desempenho por senso (matriz) e
 // evolução mensal. Só considera avaliações FINALIZADAS; a média do mês é a média das avaliações.
@@ -151,7 +152,7 @@ export function Dashboard5S() {
         </DropdownMenu>
       </div>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
       {loading && !dados && <Skeleton className="h-64 w-full" />}
 
       {dados && semDados && (

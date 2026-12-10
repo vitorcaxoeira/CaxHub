@@ -4,6 +4,7 @@ import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { CicloDto, CiclosResposta, dataBr, rotuloStatusCiclo } from "../../lib/planoEvolucao";
 import { Cartao, Chip, Vazio } from "../eficiencia/comum";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const campo =
   "w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
@@ -292,9 +293,9 @@ export function CiclosParametros({ dados, podeEditar, selecionadoId, onSeleciona
             </div>
           </Cartao>
 
-          {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</p>}
+          {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
           {editavel && ciclo.pendenciasPublicacao.length > 0 && (
-            <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-[13px] text-foreground" role="status">
+            <AvisoFechavel className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-[13px] text-foreground" role="status">
               <b>Para publicar falta:</b>
               <ul className="mt-1 list-disc space-y-0.5 pl-5">
                 {ciclo.pendenciasPublicacao.map((p) => (
@@ -302,7 +303,7 @@ export function CiclosParametros({ dados, podeEditar, selecionadoId, onSeleciona
                 ))}
               </ul>
               <p className="mt-1 text-[12px] text-muted">Salve as alterações para atualizar esta lista.</p>
-            </div>
+            </AvisoFechavel>
           )}
           {editavel && (
             <div className="flex flex-wrap justify-end gap-2">

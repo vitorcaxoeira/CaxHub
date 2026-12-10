@@ -8,6 +8,7 @@ import { fmtData, fmtDataHora, fmtMesAno } from "./formato";
 import {
   aplicarPreset,
   atualizarFiltro,
+  type FiltroRhOcultavel,
   limparRecorte,
   PRESETS,
   PresetPeriodo,
@@ -52,11 +53,12 @@ function Pilulas({ opcoes, marcados, alternar }: { opcoes: { valor: number; rotu
   );
 }
 
-export function BarraFiltrosRh({ escopoPadrao }: { escopoPadrao?: string }) {
+export function BarraFiltrosRh({ escopoPadrao, ocultar = [] }: { escopoPadrao?: string; ocultar?: readonly FiltroRhOcultavel[] }) {
   const f = useFiltroRh();
   const [opcoes, setOpcoes] = useState<OpcoesRh | null>(null);
   const [maisFiltros, setMaisFiltros] = useState(false);
-  const ativos = recortesAtivos(f);
+  const ativos = recortesAtivos(f, ocultar);
+  const mostra = (filtro: FiltroRhOcultavel) => !ocultar.includes(filtro);
   // Estrela de padrão de cada filtro (salvo por usuário, valendo para as 10 telas de RH); quem aplica ao abrir é o useRh.
   const p = usePadroesTela({ tela: TELA_RH, campos: camposRh(f, opcoes, f.empresa), soEstrela: true });
 
@@ -129,13 +131,15 @@ export function BarraFiltrosRh({ escopoPadrao }: { escopoPadrao?: string }) {
           </Campo>
         )}
 
-        <Campo rotulo="Tipo de colaborador">
-          <MolduraFiltro acessorio={p.estrela("tipcol")} className="gap-1">
-            <Pilulas opcoes={opcoes?.tiposDeColaborador ?? []} marcados={f.tipcol} alternar={alternarTipo} />
-          </MolduraFiltro>
-        </Campo>
+        {mostra("tipcol") && (
+          <Campo rotulo="Tipo de colaborador">
+            <MolduraFiltro acessorio={p.estrela("tipcol")} className="gap-1">
+              <Pilulas opcoes={opcoes?.tiposDeColaborador ?? []} marcados={f.tipcol} alternar={alternarTipo} />
+            </MolduraFiltro>
+          </Campo>
+        )}
 
-        {(opcoes?.situacoes.length ?? 0) > 0 && (
+        {mostra("situacao") && (opcoes?.situacoes.length ?? 0) > 0 && (
           <Campo rotulo="Situação do colaborador">
             <MolduraFiltro acessorio={p.estrela("situacao")} className="gap-1">
               <Pilulas opcoes={opcoes?.situacoes ?? []} marcados={f.situacao} alternar={alternarSituacao} />
@@ -172,16 +176,19 @@ export function BarraFiltrosRh({ escopoPadrao }: { escopoPadrao?: string }) {
               ))}
             </SelectFiltro>
           </Campo>
-          <Campo rotulo="Centro de custo">
-            <SelectFiltro acessorio={p.estrela("ccu")} value={f.ccu ?? ""} onChange={(e) => atualizarFiltro({ ccu: e.target.value === "" ? null : e.target.value })}>
-              <option value="">Todos</option>
-              {centros.map((o) => (
-                <option key={`${o.empresa}:${o.valor}`} value={o.valor}>
-                  {o.rotulo}
-                </option>
-              ))}
-            </SelectFiltro>
-          </Campo>
+          {mostra("ccu") && (
+            <Campo rotulo="Centro de custo">
+              <SelectFiltro acessorio={p.estrela("ccu")} value={f.ccu ?? ""} onChange={(e) => atualizarFiltro({ ccu: e.target.value === "" ? null : e.target.value })}>
+                <option value="">Todos</option>
+                {centros.map((o) => (
+                  <option key={`${o.empresa}:${o.valor}`} value={o.valor}>
+                    {o.rotulo}
+                  </option>
+                ))}
+              </SelectFiltro>
+            </Campo>
+          )}
+          {mostra("local") && (
           <Campo rotulo="Local de trabalho">
             <SelectFiltro acessorio={p.estrela("local")} value={f.local ?? ""} onChange={(e) => atualizarFiltro({ local: e.target.value === "" ? null : Number(e.target.value) })}>
               <option value="">Todos</option>
@@ -192,6 +199,8 @@ export function BarraFiltrosRh({ escopoPadrao }: { escopoPadrao?: string }) {
               ))}
             </SelectFiltro>
           </Campo>
+          )}
+          {mostra("cargo") && (
           <Campo rotulo="Cargo">
             <SelectFiltro acessorio={p.estrela("cargo")} value={f.cargo ?? ""} onChange={(e) => atualizarFiltro({ cargo: e.target.value === "" ? null : e.target.value })}>
               <option value="">Todos</option>
@@ -202,6 +211,7 @@ export function BarraFiltrosRh({ escopoPadrao }: { escopoPadrao?: string }) {
               ))}
             </SelectFiltro>
           </Campo>
+          )}
         </div>
       )}
 

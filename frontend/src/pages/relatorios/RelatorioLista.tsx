@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { OrientacaoRelatorio, RelatorioShell, TemaRelatorio, baixarPdfDoServidor, usePreferencia } from "../../components/relatorio/relatorioComum";
 import { Spinner } from "../../components/ui/Spinner";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Relatório impresso genérico das listas do padrão de colunas (botão "Imprimir" do ListaServidor, 06/11/2026). A lista grava a especificação
 // (título, url e parâmetros: filtros da tela, filtros e ordem por coluna, colunas visíveis e títulos) no localStorage e abre esta página em aba
@@ -159,7 +160,7 @@ export function RelatorioLista() {
           <Spinner />
         </div>
       )}
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       {dados && espec && (
         <section>
@@ -170,9 +171,9 @@ export function RelatorioLista() {
             </p>
           </div>
           {dados.truncado && (
-            <p className="mb-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-[11.5px] text-foreground">
+            <AvisoFechavel className="mb-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-[11.5px] text-foreground">
               Mostrando as primeiras {dados.limite} linhas. {completo ? "Passou do limite do PDF: filtre mais a lista." : "Para ter todas, use \"Exportar PDF\" ou \"Exportar Excel\"."}
-            </p>
+            </AvisoFechavel>
           )}
           <table className="w-full border-collapse text-[10.5px] leading-tight">
             <thead>

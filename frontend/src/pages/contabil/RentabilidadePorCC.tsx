@@ -10,6 +10,7 @@ import { Seta, TabelaPorGrupo, type AcoesTabela, type GrupoTela, type LinhaTela 
 import { CONTROLE } from "../../components/ui/estilos";
 import { cn } from "../../lib/cn";
 import { formatarValor, mesAnterior, type FormatoIndicador } from "../../lib/rentabilidade";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface Coluna {
   codigo: string;
@@ -278,12 +279,12 @@ export function RentabilidadePorCC() {
         </label>
       </div>
 
-      {periodoInvalido && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">O mês inicial é depois do final.</p>}
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {periodoInvalido && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">O mês inicial é depois do final.</AvisoFechavel>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
       {avisos.map((a) => (
-        <p key={a} className="mb-3 rounded-md border border-border bg-surface-2 px-4 py-2.5 text-sm text-muted">
+        <AvisoFechavel key={a} className="mb-3 rounded-md border border-border bg-surface-2 px-4 py-2.5 text-sm text-muted">
           {a}
-        </p>
+        </AvisoFechavel>
       ))}
 
       {semIndicadores ? (

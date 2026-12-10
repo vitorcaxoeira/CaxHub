@@ -1,11 +1,13 @@
 import { ReactNode, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 import { Skeleton } from "../ui/Skeleton";
 import { TabelaLocal } from "../colunas/TabelaLocal";
 import type { ColunaLocal, LeitorDeValor } from "../colunas/aplicarLocal";
 import type { DefColuna } from "../colunas/useColunasConfiguraveis";
 import { BarraFiltrosRh } from "./BarraFiltrosRh";
+import type { FiltroRhOcultavel } from "./filtroStore";
 import { fmtVariacao } from "./formato";
 import type { RespostaBase } from "./useRh";
 
@@ -24,6 +26,7 @@ export function PaginaRh({
   children,
   rodape,
   escopoPadrao = "Só empregados (padrão desta tela: terceiros e parceiros não seguem a jornada CLT).",
+  filtrosOcultos,
 }: {
   titulo: string;
   /** A pergunta de negócio que a tela responde, em uma frase. */
@@ -35,6 +38,8 @@ export function PaginaRh({
   rodape?: ReactNode;
   /** Aviso do recorte de tipo de colaborador, quando ele vem do padrão da tela e não de uma escolha. */
   escopoPadrao?: string;
+  /** Filtros da barra que não se aplicam aos dados da tela (somem da barra). */
+  filtrosOcultos?: readonly FiltroRhOcultavel[];
 }) {
   const escopoImplicito = resposta?.filtro.tipcolImplicito;
   return (
@@ -45,7 +50,7 @@ export function PaginaRh({
         <p className="mt-1 max-w-3xl text-sm text-muted">{pergunta}</p>
       </header>
 
-      <BarraFiltrosRh escopoPadrao={escopoImplicito ? escopoPadrao : undefined} />
+      <BarraFiltrosRh escopoPadrao={escopoImplicito ? escopoPadrao : undefined} ocultar={filtrosOcultos} />
 
       {resposta && !resposta.acesso.individual && (
         <Aviso tom="info">
@@ -94,7 +99,7 @@ export function Aviso({ tom, children }: { tom: "info" | "erro" | "alerta"; chil
     erro: "border-destructive/40 bg-destructive/10 text-destructive",
     alerta: "border-warning/40 bg-warning/10 text-foreground",
   }[tom];
-  return <p className={cn("rounded-md border px-4 py-2 text-sm", cores)}>{children}</p>;
+  return <AvisoFechavel className={cn("rounded-md border px-4 py-2 text-sm", cores)}>{children}</AvisoFechavel>;
 }
 
 /** "Como calculamos": definição do número, recolhida por padrão. */

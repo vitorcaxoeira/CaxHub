@@ -7,6 +7,7 @@ import { horasParaMinutos, minutosParaInputHoras } from "../../utils/horas";
 import { Modal } from "../ui/Modal";
 import { Avatar } from "../ui/Avatar";
 import { Spinner } from "../ui/Spinner";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface ConsultorElegivel {
   codfor: number;
@@ -319,19 +320,19 @@ export function ModalAlocarConsultores({
         )}
 
         {depexeSelecionado == null ? (
-          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
+          <AvisoFechavel className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
             Item sem departamento de execução definido — escolha um departamento acima.
-          </p>
+          </AvisoFechavel>
         ) : loadingConsultores ? (
           <div className="flex items-center justify-center py-8">
             <Spinner className="h-5 w-5" />
           </div>
         ) : erroConsultores ? (
-          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erroConsultores}</p>
+          <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erroConsultores}</AvisoFechavel>
         ) : (consultores?.length ?? 0) === 0 ? (
-          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
+          <AvisoFechavel className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
             Nenhum consultor no time de {departamentos.find((d) => d.depexe === depexeSelecionado)?.label ?? "departamento"} — escolha outro acima.
-          </p>
+          </AvisoFechavel>
         ) : (
           <div>
             <div className="mb-1.5 flex items-center justify-between">
@@ -400,7 +401,7 @@ export function ModalAlocarConsultores({
             <p className="mt-1 text-[11.5px] text-muted">Obrigatória nos itens de Consultoria ERP e HCM: é com ela que o Plano de Evolução mede o cumprimento de cronogramas.</p>
           </div>
         )}
-        {erroSalvar && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erroSalvar}</p>}
+        {erroSalvar && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erroSalvar}</AvisoFechavel>}
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <p className={`font-mono text-[12.5px] tabular-nums ${excedeSaldo ? "text-destructive" : "text-muted"}`}>

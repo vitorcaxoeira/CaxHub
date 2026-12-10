@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import { Skeleton } from "../ui/Skeleton";
 import { SerieTemporalBarra } from "../ui/SerieTemporalBarra";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const MESES_ABREV = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const currency = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
@@ -44,7 +45,7 @@ export function FaturamentoSazonalidadeTab({ ano }: { ano: number }) {
   }, [ano]);
 
   if (erro) {
-    return <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>;
+    return <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>;
   }
 
   if (loading || !dados) {

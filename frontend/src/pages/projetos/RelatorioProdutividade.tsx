@@ -5,6 +5,7 @@ import { OrientacaoRelatorio, RelatorioShell, TemaRelatorio, usePreferencia } fr
 import { Spinner } from "../../components/ui/Spinner";
 import { formatHorasCompacto, formatarDataBr } from "../../lib/cronograma";
 import { DadosProdutividade, MesProdutividade, hhmm, milhar } from "../../lib/produtividade";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Relatório "Produtividade por Fornecedor" (FJPO910 do Senior) de um consultor, impresso a partir do botão
 // Imprimir da Home. Mesmo modelo dos outros relatórios impressos: página própria fora do AppShell, aberta em
@@ -240,7 +241,7 @@ export function RelatorioProdutividade() {
           <Spinner />
         </div>
       )}
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
       {semConsultor && <p className="text-sm text-muted">Este usuário não tem cadastro de consultor, então não há produtividade para imprimir.</p>}
 
       {dados?.meses.map((mes, indice) => {

@@ -34,6 +34,8 @@ describe("filtro enviado à API", () => {
     expect(recortesAtivos(base)).toBe(0);
     expect(recortesAtivos({ ...base, empresa: 1, tipcol: [1], local: 3 })).toBe(3);
     expect(recortesAtivos({ ...base, situacao: [1, 7] })).toBe(1);
+    // filtro escondido pela tela (ex.: Recrutamento) não conta como ativo, mesmo guardado de outra tela
+    expect(recortesAtivos({ ...base, empresa: 1, tipcol: [1], ccu: "10", local: 3 }, ["tipcol", "situacao", "ccu"])).toBe(2);
   });
 
   it("a situação do colaborador vai como lista separada por vírgula, e vazia não vai", () => {

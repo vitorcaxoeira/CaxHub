@@ -7,6 +7,7 @@ import { TitulosTable } from "../../components/financeiro/TitulosTable";
 import { SincronizacaoStatus } from "../../components/financeiro/SincronizacaoStatus";
 import { camposTitulos } from "../../components/financeiro/padroesTitulos";
 import { usePadroesTela } from "../../components/ui/padroesFiltros/usePadroesTela";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const API_BASE = "/api/financeiro/contas-a-receber";
 
@@ -202,9 +203,9 @@ export function ContasReceber() {
       <FiltrosBar opcoes={opcoes} filtros={filtros} onChange={handleFiltrosChange} estrela={p.estrela} />
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       <AgingDashboard

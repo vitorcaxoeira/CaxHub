@@ -6,6 +6,7 @@ import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis
 import { Modal } from "../../components/ui/Modal";
 import { useToast } from "../../components/ui/Toast";
 import { toneBadge, type Tone } from "../../components/ui/badges";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Leituras do Kyria (25/11/2026, adaptado das "Leituras do Senior" do CaxHub_Dash): cada execução de um job de sincronização e, dentro dela, cada
 // chamada HTTP à API (cursor enviado e devolvido, limite, linhas, KB, tempo de ida e volta, tentativas, espera do 429 e o requestId do Kyria).
@@ -310,7 +311,7 @@ export function LeiturasKyria() {
       >
         {aberta && (
           <>
-            {aberta.erro && <p className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{aberta.erro}</p>}
+            {aberta.erro && <AvisoFechavel className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{aberta.erro}</AvisoFechavel>}
             <ListaServidor<Chamada, number>
               chave="admin.kyria.leituras.chamadas"
               url="/api/sync-kyria/chamadas"

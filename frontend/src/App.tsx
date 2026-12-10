@@ -81,10 +81,12 @@ import { ConformidadeJornada } from "./pages/rh/ConformidadeJornada";
 import { Ferias } from "./pages/rh/Ferias";
 import { DreRh } from "./pages/rh/DreRh";
 import { ConfiguracoesRh } from "./pages/rh/ConfiguracoesRh";
+import { Recrutamento } from "./pages/rh/Recrutamento";
 import { SincronizacaoKyria } from "./pages/admin/SincronizacaoKyria";
 import { LeiturasKyria } from "./pages/admin/LeiturasKyria";
 import { MapeamentoKyria } from "./pages/admin/MapeamentoKyria";
 import { DadosKyria } from "./pages/admin/DadosKyria";
+import { SincronizacaoSeniorX } from "./pages/admin/SincronizacaoSeniorX";
 import { DadosErp } from "./pages/admin/DadosErp";
 import { DepartamentoGrupoContabil } from "./pages/admin/DepartamentoGrupoContabil";
 import { PaineisTv } from "./pages/admin/PaineisTv";
@@ -345,6 +347,7 @@ export default function App() {
                 <Route path="/rh/ponto" element={<PontoHoras />} />
                 <Route path="/rh/jornada" element={<ConformidadeJornada />} />
                 <Route path="/rh/ferias" element={<Ferias />} />
+                <Route path="/rh/recrutamento" element={<Recrutamento />} />
                 <Route path="/rh/dre" element={<DreRh />} />
                 <Route path="/rh/configuracao" element={<ConfiguracoesRh />} />
               </Route>
@@ -392,6 +395,7 @@ export default function App() {
                 <Route path="/admin/sincronizacao-kyria/leituras" element={<LeiturasKyria />} />
                 <Route path="/admin/mapeamento-kyria" element={<MapeamentoKyria />} />
                 <Route path="/admin/sincronizacao-kyria/dados/:jobName" element={<DadosKyria />} />
+                <Route path="/admin/sincronizacao-seniorx" element={<SincronizacaoSeniorX />} />
                 <Route path="/admin/departamento-time-kyria" element={<DepartamentoTimeKyria />} />
                 <Route path="/admin/departamento-grupo-contabil" element={<DepartamentoGrupoContabil />} />
                 <Route path="/admin/paineis-tv" element={<PaineisTv />} />

@@ -15,6 +15,7 @@ import {
   mensagemDeErro,
 } from "../../lib/feriasCalendario";
 import { type Feriado, carregarFeriados } from "../../lib/feriados";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 // Peças do calendário de trabalho do consultor (13/11/2026), usadas pela página /eficiencia/calendario e pelo card "Calendário" da Home: a grade do mês, a célula
 // do dia, o modal do dia (marcar/remover folga) e o hook que busca o mês. Férias e folgas saem da meta (domain/calendarioTrabalho.ts no backend).
@@ -259,9 +260,9 @@ export function ModalDia({ dia, dados, feriado, onFechar, onMudou, toast }: Moda
         </p>
 
         {dia.ferias && (
-          <p className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-primary">
+          <AvisoFechavel className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-primary">
             Este dia está dentro de um período de férias lançado pelo gestor: não conta na meta e não aceita folga.
-          </p>
+          </AvisoFechavel>
         )}
 
         {dia.ausencias.length > 0 && (

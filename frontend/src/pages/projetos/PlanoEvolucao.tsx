@@ -9,6 +9,7 @@ import { ComoCalculamosPlano } from "../../components/planoEvolucao/ComoCalculam
 import { Participantes } from "../../components/planoEvolucao/Participantes";
 import { PreviaCiclo } from "../../components/planoEvolucao/PreviaCiclo";
 import { CiclosResposta, ParticipantesResposta, PreviaResposta, rotuloStatusCiclo } from "../../lib/planoEvolucao";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const ABAS: TabDef[] = [
   { key: "previa", label: "Ciclo atual" },
@@ -106,7 +107,7 @@ export function PlanoEvolucao() {
 
       <Tabs tabs={ABAS} activeKey={aba} onChange={mudarAba} />
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
       {!ciclos && !erro && (
         <div className="space-y-4" aria-busy="true">
           <Skeleton className="h-24 w-full" />

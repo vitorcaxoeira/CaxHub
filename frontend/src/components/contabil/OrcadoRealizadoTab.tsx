@@ -5,6 +5,7 @@ import { ModalDetalheLancamentos } from "./ModalDetalheLancamentos";
 import { ModalDetalheOrcamento } from "./ModalDetalheOrcamento";
 import { agruparPorAno, variacao, type FormatoVariacao, type Periodo } from "../../lib/orcadoRealizado";
 import { ModalAnoOrcadoRealizado } from "./ModalAnoOrcadoRealizado";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface OrcadoRealizadoTabProps {
   anos: number[];
@@ -164,9 +165,9 @@ export function OrcadoRealizadoTab({
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {anos.length === 0 ? (

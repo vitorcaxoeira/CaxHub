@@ -28,6 +28,7 @@ import {
 import { AnexosEvidencia } from "./AnexosEvidencia";
 import { AvaliacoesClientes } from "./AvaliacoesClientes";
 import { MemoriaCalculo } from "./MemoriaCalculo";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const campo =
   "w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
@@ -213,7 +214,7 @@ export function Apuracao({ ciclos, cicloId, onSelecionar, admin }: { ciclos: Cic
         )}
       </div>
 
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
       {!dados && !erro && <Skeleton className="h-64 w-full" />}
 
       {dados && (
@@ -452,7 +453,7 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
   return (
     <Modal open onClose={onFechar} title={det ? det.participante.nome : "Apuração"} subtitulo={det ? `${det.ciclo.rotulo} · ${det.participante.departamento ?? "sem departamento"}` : undefined} className="max-w-3xl" fecharPorFora={false}>
       <div className="space-y-4">
-        {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive" role="alert">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive" role="alert">{erro}</AvisoFechavel>}
         {!det && !erro && <Skeleton className="h-64 w-full" />}
 
         {det && forma && (
@@ -464,14 +465,14 @@ function ModalApuracao({ cicloId, participanteId, onFechar, onMudou }: { cicloId
             </div>
 
             {editavel && det.bloqueios.length > 0 && (
-              <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[13px] text-foreground" role="status">
+              <AvisoFechavel className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[13px] text-foreground" role="status">
                 <p className="font-medium">Ainda não dá para apurar:</p>
                 <ul className="mt-1 list-disc pl-5">
                   {det.bloqueios.map((b) => (
                     <li key={b}>{b}</li>
                   ))}
                 </ul>
-              </div>
+              </AvisoFechavel>
             )}
 
             {/* ---- Indicadores ao vivo ---- */}

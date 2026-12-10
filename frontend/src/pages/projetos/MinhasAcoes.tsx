@@ -6,6 +6,7 @@ import { useToast } from "../../components/ui/Toast";
 import { SeletorStatus, filtroAcoesValido } from "../../components/eficiencia/AbaAcoes";
 import { Chip, Indicador, Vazio } from "../../components/eficiencia/comum";
 import { AcaoDto, AcoesResposta, FiltroAcoes, StatusAcao, prazoBr } from "../../lib/eficiencia";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const FILTROS: { chave: FiltroAcoes; rotulo: string }[] = [
   { chave: "abertas", rotulo: "Em aberto" },
@@ -76,7 +77,7 @@ export function MinhasAcoes() {
         <p className="mt-1 text-sm text-muted">O que o seu gestor combinou com você a partir do painel de eficiência. Atualize o status conforme avançar.</p>
       </div>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       {!dados && !erro && (
         <div className="space-y-3" aria-busy="true">

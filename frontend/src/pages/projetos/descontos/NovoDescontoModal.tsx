@@ -5,6 +5,7 @@ import { Modal } from "../../../components/ui/Modal";
 import { useToast } from "../../../components/ui/Toast";
 import { fmtCompetencia, fmtData, fmtMoeda, mensagemDe, useOpcoesDescontos } from "./comum";
 import type { ProcessoDetalhe, Simulacao } from "./tipos";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 // Novo desconto / edição de um processo. Duas formas de lançar (modo): "Valor total parcelado" (o sistema divide; a última parcela absorve os
 // centavos) e "Valor mensal fixo" (todas as parcelas iguais; o total é calculado). A conta mora SÓ no backend (POST /processos/simular): a
@@ -111,10 +112,10 @@ export function NovoDescontoModal({ processo, onFechar }: { processo: ProcessoDe
     <Modal open onClose={() => onFechar(false)} title={editando ? `Editar ${processo.numero}` : "Novo desconto"} fecharPorFora={false} className="max-w-3xl">
       <div className="space-y-4">
         {travado && (
-          <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[12.5px] text-foreground">
+          <AvisoFechavel className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[12.5px] text-foreground">
             Este processo já tem parcelas descontadas, canceladas ou transportadas: só a observação e a data final da vigência podem mudar. Para alterar o resto,
             cancele o processo e lance outro.
-          </p>
+          </AvisoFechavel>
         )}
 
         <div className="grid gap-3 md:grid-cols-2">
@@ -261,7 +262,7 @@ export function NovoDescontoModal({ processo, onFechar }: { processo: ProcessoDe
           </div>
         )}
 
-        {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={() => onFechar(false)} disabled={salvando} className={classeBotaoSecundario}>

@@ -4,6 +4,7 @@ import { useToast } from "../ui/Toast";
 import { ApontamentoLinha, ApontamentosDoItemResposta, MotivoExclusao, dataBr, dataHoraBr, hh, hhmm, horaDoDia } from "../../lib/eficiencia";
 import { Chip } from "./comum";
 import { ModalExclusao } from "./ModalExclusao";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const mensagemDeErro = (e: unknown, padrao: string) => (axios.isAxiosError(e) ? e.response?.data?.error ?? padrao : padrao);
 
@@ -88,7 +89,7 @@ export function ApontamentosDoItem({
 
       {aberto && (
         <div className="mt-2">
-          {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erro}</p>}
+          {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erro}</AvisoFechavel>}
           {!dados && !erro && <p className="text-[12.5px] text-muted">Carregando…</p>}
           {dados && (
             <>

@@ -4,6 +4,7 @@ import { KpiCard, KpiTone } from "../ui/KpiCard";
 import { Skeleton } from "../ui/Skeleton";
 import { GaugeChart } from "../ui/GaugeChart";
 import { EvolucaoFaturamentoChart, PontoEvolucaoAnual } from "./EvolucaoFaturamentoChart";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const MESES_ABREV = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const currency = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
@@ -82,7 +83,7 @@ export function FaturamentoVisaoGeralTab({ ano }: { ano: number }) {
   const anosTabela = dados?.evolucaoAnual.map((e) => e.ano) ?? [];
 
   if (erro) {
-    return <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>;
+    return <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>;
   }
 
   if (loading || !dados) {
