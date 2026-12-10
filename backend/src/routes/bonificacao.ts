@@ -17,6 +17,7 @@ import {
   eUnidadeIndicador,
   ativoNoMes,
   regraVigente,
+  indicadorForaDaVigencia,
   totalDoConsultor,
   validarFaixas,
   validarPeriodo,
@@ -1362,7 +1363,8 @@ bonificacaoRouter.get("/fechamentos/:processoId/:competencia", async (req, res) 
       compoeNota,
       descontosJaFechados: gere && fechamento && fechamento.situacao === "fechado" && fechamento.compoeNota ? await descontosFechadosComEstaBonificacao(fechamento) : 0,
       enquadrados: gere ? processo.enquadramentos.filter((e) => ativoNoMes({ inicio: e.vigenciaInicio, fim: e.vigenciaFim }, competencia)).length : null,
-      indicadores: processo.indicadores.map((i) => {
+      // Indicador que ainda não começou ou já acabou sai das colunas, salvo se já tem resultado gravado neste fechamento.
+      indicadores: processo.indicadores.filter((i) => !indicadorForaDaVigencia(i.regras, competencia) || visiveis.some((r) => r.indicadorId === i.id)).map((i) => {
         const regra = regraVigente(i.regras, competencia);
         return {
           id: i.id,
@@ -1740,7 +1742,7 @@ registrarListaConsultavel(
           SELECT COALESCE(r.valor_informado, r.valor_apurado) AS horas, r.pontos
           FROM bonificacao_resultados r
           JOIN bonificacao_fechamentos f ON f.id = r.fechamento_id AND f.processo_id = x.processo_id AND f.competencia = ${ini}::date
-          JOIN bonificacao_indicadores i ON i.id = r.indicador_id AND i.chave = 'pdi'
+          JOIN bonificacao_indicadores i ON i.id = r.indicador_id AND i.chave IN ('pdi', 'pdi_horas_estudo')
           WHERE r.codfor = x.codfor AND (${geridoSql(escopo, Prisma.sql`x.processo_id`)} OR f.situacao = 'fechado')
           LIMIT 1
         ) pdi ON TRUE`,

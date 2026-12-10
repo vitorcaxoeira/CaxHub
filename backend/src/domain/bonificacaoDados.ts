@@ -8,6 +8,7 @@ import {
   calcularIndicador,
   emReais,
   regraVigente,
+  indicadorForaDaVigencia,
   valorEfetivo,
   type FaixaRegra,
   type FonteIndicador,
@@ -84,7 +85,7 @@ export async function apurarFechamento(args: { processoId: number; competencia: 
   const memo = new Map<string, Promise<Apurado>>();
   const apurar = (fonte: FonteIndicador, ctx: ContextoApuracao): Promise<Apurado> => {
     // Capacidade, eficiência e chamados antigos dependem só dos times (e da idade): consultores com os mesmos times dividem a consulta.
-    const chave = fonte === "kyria_pct_ponto" ? `${fonte}|${ctx.codemp}|${ctx.codfor}` : `${fonte}|${[...ctx.timesIds].sort().join(",")}|${ctx.idadeMeses ?? ""}`;
+    const chave = fonte === "kyria_pct_ponto" || fonte === "treinamento_pdi_horas" ? `${fonte}|${ctx.codemp}|${ctx.codfor}` : `${fonte}|${[...ctx.timesIds].sort().join(",")}|${ctx.idadeMeses ?? ""}`;
     let p = memo.get(chave);
     if (!p) {
       p = apurarIndicador(fonte, ctx).catch((e): Apurado => ({ valor: null, detalhe: { motivo: `Falha na apuração: ${e instanceof Error ? e.message : String(e)}` } }));
@@ -107,6 +108,8 @@ export async function apurarFechamento(args: { processoId: number; competencia: 
   for (const enq of enquadrados) {
     const timesIds = enq.times.map((t) => t.kyriaTeamId);
     for (const ind of processo.indicadores) {
+      // Indicador que ainda não começou ou já acabou nem entra (senão fica pendente e trava o fechamento).
+      if (indicadorForaDaVigencia(ind.regras, competencia)) continue;
       const regraDb = regraVigente(ind.regras, competencia);
       const regra = regraDb ? { valorBase: Number(regraDb.valorBase), faixas: faixasDoBanco(regraDb.faixas) } : null;
       let apurado: Apurado = { valor: null, detalhe: {} };

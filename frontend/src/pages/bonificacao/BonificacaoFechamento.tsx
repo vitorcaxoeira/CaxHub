@@ -474,6 +474,15 @@ const ROTULO_DETALHE: Record<string, string> = {
   time: "Time",
   minutos: "Minutos",
   sextasDoMes: "Sextas do mês",
+  horasEstudo: "Horas de estudo do PDI no mês",
+  sessoesEstudo: "Sessões encerradas",
+  sessoesEmAndamento: "Sessões em andamento (não contam até parar)",
+  observacao: "Observação",
+  porAcao: "Por ação do PDI",
+  acao: "Ação",
+  objetivo: "Objetivo",
+  sessoes: "Sessões",
+  horas: "Horas",
 };
 
 /** Mostra o JSON da apuração de forma legível: textos e números em lista, listas de objetos em tabelinha. */

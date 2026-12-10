@@ -70,6 +70,7 @@ const FONTES = [
   { valor: "kyria_eficiencia", rotulo: "Kyria · % dos chamados abertos no mês que já fecharam" },
   { valor: "kyria_pct_ponto", rotulo: "Kyria + ponto HCM · % do ponto apontado em chamado" },
   { valor: "kyria_chamados_antigos", rotulo: "Kyria · chamados em aberto há mais de N meses" },
+  { valor: "treinamento_pdi_horas", rotulo: "Treinamento · horas de estudo do PDI no mês (Start/Stop do Meu PDI)" },
 ];
 
 const hojeIso = () => new Date().toISOString().slice(0, 10);

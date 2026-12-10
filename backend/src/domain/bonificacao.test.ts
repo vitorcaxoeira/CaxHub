@@ -9,6 +9,7 @@ import {
   percentualDe,
   pontosDaFaixa,
   regraVigente,
+  indicadorForaDaVigencia,
   sextasDoMes,
   totalDoConsultor,
   validarFaixas,
@@ -163,4 +164,23 @@ test("percentualDe e formatarHorasMinutos", () => {
 test("totalDoConsultor: indicador sem valor conta como pendente", () => {
   const t = totalDoConsultor([{ pontos: 1, valor: 400 }, { pontos: null, valor: null }, { pontos: 0.5, valor: 200 }]);
   assert.deepEqual(t, { pontos: 1.5, centavos: 60000, pendentes: 1 });
+});
+
+test("indicadorForaDaVigencia: PDI manual até 12/2026 e o automático a partir de 01/2027", () => {
+  const manual = [{ vigenciaInicio: d("2026-01-01"), vigenciaFim: d("2026-12-31") }];
+  const automatico = [{ vigenciaInicio: d("2027-01-01"), vigenciaFim: null }];
+  assert.equal(indicadorForaDaVigencia(manual, d("2026-12-01")), false);
+  assert.equal(indicadorForaDaVigencia(manual, d("2027-01-01")), true);
+  assert.equal(indicadorForaDaVigencia(automatico, d("2026-12-01")), true);
+  assert.equal(indicadorForaDaVigencia(automatico, d("2027-01-01")), false);
+});
+
+test("indicadorForaDaVigencia: sem regra ou num buraco entre regras continua no fechamento (pendente)", () => {
+  assert.equal(indicadorForaDaVigencia([], d("2026-12-01")), false);
+  const comBuraco = [
+    { vigenciaInicio: d("2026-01-01"), vigenciaFim: d("2026-03-31") },
+    { vigenciaInicio: d("2026-06-01"), vigenciaFim: null },
+  ];
+  assert.equal(indicadorForaDaVigencia(comBuraco, d("2026-04-01")), false);
+  assert.equal(indicadorForaDaVigencia(comBuraco, d("2025-12-01")), true);
 });

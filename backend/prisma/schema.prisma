@@ -5544,7 +5544,7 @@ model BonificacaoIndicador {
   chave      String  @db.VarChar(60)
   nome       String  @db.VarChar(120)
   descricao  String? @db.VarChar(500)
-  /// manual | kyria_capacidade | kyria_eficiencia | kyria_pct_ponto | kyria_chamados_antigos
+  /// manual | kyria_capacidade | kyria_eficiencia | kyria_pct_ponto | kyria_chamados_antigos | treinamento_pdi_horas
   fonte      String  @db.VarChar(30)
   /// quantidade | percentual | horas (percentual é de 0 a 100)
   unidade    String  @db.VarChar(15)
