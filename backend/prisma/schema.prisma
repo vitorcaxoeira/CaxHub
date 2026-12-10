@@ -69,6 +69,7 @@ model User {
   viagensAnexos             SolicitacaoViagemAnexo[]
   comprovantesRat           ComprovanteRat[]
   categoriasEsocialIgnoradas RhCategoriaEsocialIgnorada[]
+  complementosVagaSeniorx    SeniorxVagaComplemento[]
 }
 
 // Limiar mínimo de caixa configurado por usuário na Curva de Caixa Projetada (Fluxo de Caixa).
@@ -5799,10 +5800,32 @@ model SeniorxVaga {
   sincronizadoEm       DateTime  @updatedAt @map("sincronizado_em")
 
   interrupcoes SeniorxVagaInterrupcao[]
+  complemento  SeniorxVagaComplemento?
 
   @@index([situacao])
   @@index([empresaCodigo, filialCodigo])
   @@map("seniorx_vagas")
+}
+
+// O que a Senior X não guarda e o DHO acompanhava na planilha "Indicadores DHO" (aba R&S): propostas, indicação, vaga preenchida
+// internamente e quem foi admitido (matrícula do HCM: a permanência de 3 meses sai de hcm_colaboradores). Preenchido na tela
+// Pessoas › Recrutamento; o sync da Senior X nunca toca nesta tabela.
+model SeniorxVagaComplemento {
+  vagaId                 String      @id @map("vaga_id")
+  propostasFeitas        Int?        @map("propostas_feitas")
+  propostasAceitas       Int?        @map("propostas_aceitas")
+  indicacaoInterna       Boolean?    @map("indicacao_interna")
+  preenchidaInternamente Boolean?    @map("preenchida_internamente")
+  admitidoNumemp         Int?        @map("admitido_numemp")
+  admitidoTipcol         Int?        @map("admitido_tipcol")
+  admitidoNumcad         Int?        @map("admitido_numcad")
+  observacao             String?     @db.Text
+  atualizadoEm           DateTime    @updatedAt @map("atualizado_em")
+  atualizadoPor          Int?        @map("atualizado_por")
+  vaga                   SeniorxVaga @relation(fields: [vagaId], references: [id], onDelete: Cascade)
+  usuario                User?       @relation(fields: [atualizadoPor], references: [id], onDelete: SetNull)
+
+  @@map("seniorx_vagas_complemento")
 }
 
 // Suspensões e retomadas da vaga (getVacancyInterruptions). Regravadas por vaga a cada sync.

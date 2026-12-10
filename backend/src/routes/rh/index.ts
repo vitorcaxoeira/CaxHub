@@ -28,7 +28,7 @@ import { detalhePonto, INDICADORES_PONTO, ponto } from "../../domain/rh/ponto";
 import { detalheJornada, INDICADORES_JORNADA, jornada } from "../../domain/rh/jornada";
 import { detalheFerias, ferias, INDICADORES_FERIAS } from "../../domain/rh/ferias";
 import { detalheDre, dre, INDICADORES_DRE } from "../../domain/rh/dre";
-import { recrutamento } from "../../domain/rh/recrutamento";
+import { ComplementoInvalido, detalheRecrutamento, INDICADORES_RECRUTAMENTO, recrutamento, salvarComplemento } from "../../domain/rh/recrutamento";
 
 // Módulo RH (Senior HCM): todas as telas leem do espelho local (hcm_*), nunca do Senior ao vivo (a configuração só consulta o DICIONÁRIO
 // do HCM, para os nomes das categorias eSocial).
@@ -94,6 +94,8 @@ tela("/ponto", "ponto", ponto, SO_EMPREGADOS);
 tela("/jornada", "jornada", jornada, SO_EMPREGADOS);
 tela("/ferias", "ferias", ferias, SO_EMPREGADOS);
 tela("/dre", "dre", dre, SO_EMPREGADOS);
+// Vagas da Senior X: o tipo de colaborador não se aplica (vaga não tem tipo), só período, empresa e filial.
+tela("/recrutamento", "recrutamento", recrutamento);
 
 type CalculoDoDetalhe = (f: FiltroRh, pedido: PedidoDeDetalhe, individual: boolean) => Promise<object>;
 
@@ -145,6 +147,7 @@ detalhe("/ponto/detalhe", "ponto-detalhe", INDICADORES_PONTO, detalhePonto, SO_E
 detalhe("/jornada/detalhe", "jornada-detalhe", INDICADORES_JORNADA, detalheJornada, SO_EMPREGADOS);
 detalhe("/ferias/detalhe", "ferias-detalhe", INDICADORES_FERIAS, detalheFerias, SO_EMPREGADOS);
 detalhe("/dre/detalhe", "dre-detalhe", INDICADORES_DRE, detalheDre, SO_EMPREGADOS);
+detalhe("/recrutamento/detalhe", "recrutamento-detalhe", INDICADORES_RECRUTAMENTO, detalheRecrutamento);
 
 // GET /absenteismo/detalhe?pessoa=numemp:tipcol:numcad: os dias de ausência de uma pessoa do ranking, com o mesmo filtro da tela.
 rhRouter.get("/absenteismo/detalhe", async (req: Request, res: Response) => {
@@ -227,12 +230,21 @@ rhRouter.put("/configuracao/categorias-esocial", async (req: AuthenticatedReques
   }
 });
 
-// GET /recrutamento: vagas, indicadores e requisições da Senior X (espelho seniorx_*). Não usa o filtro do HCM: as vagas são da empresa toda.
-rhRouter.get("/recrutamento", async (_req, res) => {
+// PUT /recrutamento/vagas/:id/complemento: o que a Senior X não guarda (propostas, indicação, vaga interna, admitido), preenchido pelo DHO.
+rhRouter.put("/recrutamento/vagas/:id/complemento", async (req: AuthenticatedRequest, res) => {
   try {
-    res.json(await recrutamento());
+    const r = await salvarComplemento(String(req.params.id), req.body, req.user!.userId);
+    if (!r) {
+      res.status(404).json({ error: "Vaga não encontrada" });
+      return;
+    }
+    res.json(r);
   } catch (error) {
-    handleError(res, error, "recrutamento");
+    if (error instanceof ComplementoInvalido) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    handleError(res, error, "recrutamento-complemento");
   }
 });
 
