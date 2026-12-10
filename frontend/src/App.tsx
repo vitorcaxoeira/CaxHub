@@ -82,6 +82,10 @@ import { Ferias } from "./pages/rh/Ferias";
 import { DreRh } from "./pages/rh/DreRh";
 import { ConfiguracoesRh } from "./pages/rh/ConfiguracoesRh";
 import { Recrutamento } from "./pages/rh/Recrutamento";
+import { Treinamento } from "./pages/rh/Treinamento";
+import { Certificacoes as TreinamentoCertificacoes } from "./pages/treinamento/Certificacoes";
+import { Badges as TreinamentoBadges } from "./pages/treinamento/Badges";
+import { Importar as TreinamentoImportar } from "./pages/treinamento/Importar";
 import { SincronizacaoKyria } from "./pages/admin/SincronizacaoKyria";
 import { LeiturasKyria } from "./pages/admin/LeiturasKyria";
 import { MapeamentoKyria } from "./pages/admin/MapeamentoKyria";
@@ -348,6 +352,11 @@ export default function App() {
                 <Route path="/rh/jornada" element={<ConformidadeJornada />} />
                 <Route path="/rh/ferias" element={<Ferias />} />
                 <Route path="/rh/recrutamento" element={<Recrutamento />} />
+                <Route path="/rh/treinamento" element={<Treinamento />} />
+                {/* Menu Treinamento (Fase 1, 10/12/2026): certificações, badges e importação do relatório da Senior são do DHO, mesma guarda de Pessoas. */}
+                <Route path="/treinamento/certificacoes" element={<TreinamentoCertificacoes />} />
+                <Route path="/treinamento/badges" element={<TreinamentoBadges />} />
+                <Route path="/treinamento/importar" element={<TreinamentoImportar />} />
                 <Route path="/rh/dre" element={<DreRh />} />
                 <Route path="/rh/configuracao" element={<ConfiguracoesRh />} />
               </Route>

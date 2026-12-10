@@ -70,6 +70,8 @@ model User {
   comprovantesRat           ComprovanteRat[]
   categoriasEsocialIgnoradas RhCategoriaEsocialIgnorada[]
   complementosVagaSeniorx    SeniorxVagaComplemento[]
+  importacoesTreinamento     TreinamentoImportacao[]
+  alunosTreinamentoVinculados TreinamentoAluno[]
 }
 
 // Limiar mínimo de caixa configurado por usuário na Curva de Caixa Projetada (Fluxo de Caixa).
@@ -5912,4 +5914,155 @@ model SeniorxSyncConfig {
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
   @@map("seniorx_sync_config")
+}
+
+// ─── Treinamento (menu de topo Treinamento + Pessoas › Treinamento) ─────────────────────────────────────────────────────────────
+// Certificações da Universidade Corporativa Senior: o DHO sobe o relatório "Certificações na Trilha por Aluno" (xlsx) em
+// Treinamento › Importar. Reimportar é idempotente (assinatura por certificação): nunca apaga, o que some do relatório é marcado.
+// Regras em domain/treinamento/; nota do vault "caxhub-modulo-treinamento".
+
+// Uma importação do relatório (quem, quando, o que mudou). O arquivo não é guardado: só as contagens e os avisos.
+model TreinamentoImportacao {
+  id           Int      @id @default(autoincrement())
+  arquivo      String   @db.VarChar(255)
+  unidade      String?  @db.VarChar(500)
+  /// Data e hora de emissão do relatório, lida do nome do arquivo (…-DDMMAAAAhhmmss.xlsx), quando houver.
+  emitidoEm    DateTime? @map("emitido_em")
+  importadoEm  DateTime @default(now()) @map("importado_em")
+  importadoPor Int?     @map("importado_por")
+  alunos       Int      @default(0)
+  certificacoes Int     @default(0)
+  novas        Int      @default(0)
+  alteradas    Int      @default(0)
+  inalteradas  Int      @default(0)
+  removidas    Int      @default(0)
+  avisos       Json?
+  usuario      User?    @relation(fields: [importadoPor], references: [id], onDelete: SetNull)
+
+  @@map("treinamento_importacoes")
+}
+
+// Trilha da Universidade Corporativa (ex.: "ERP Senior XT Estoques"), casada pelo nome normalizado.
+model TreinamentoTrilha {
+  id              Int    @id @default(autoincrement())
+  nome            String @db.VarChar(255)
+  nomeNormalizado String @unique @map("nome_normalizado") @db.VarChar(255)
+  criadoEm        DateTime @default(now()) @map("criado_em")
+  certificacoes   TreinamentoCertificacao[]
+  badgeProvas     TreinamentoBadgeProva[]
+
+  @@map("treinamento_trilhas")
+}
+
+// Aluno como vem no relatório (nome completo) + o vínculo com o colaborador do HCM (sugerido pelo nome; o DHO confirma ou troca).
+model TreinamentoAluno {
+  id              Int       @id @default(autoincrement())
+  nome            String    @db.VarChar(255)
+  nomeNormalizado String    @unique @map("nome_normalizado") @db.VarChar(255)
+  numemp          Int?
+  tipcol          Int?
+  numcad          Int?
+  /// "automatico" (sugestão aceita na importação) ou "manual" (escolhido pelo DHO). Nulo = sem vínculo.
+  vinculoOrigem   String?   @map("vinculo_origem") @db.VarChar(20)
+  vinculadoEm     DateTime? @map("vinculado_em")
+  vinculadoPor    Int?      @map("vinculado_por")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  usuario         User?     @relation(fields: [vinculadoPor], references: [id], onDelete: SetNull)
+  certificacoes   TreinamentoCertificacao[]
+
+  @@index([numemp, tipcol, numcad])
+  @@map("treinamento_alunos")
+}
+
+// Aluno × trilha: a linha de trilha do relatório. `validade` = maior validade das tentativas aprovadas (a coluna "Validade da Trilha"
+// vem vazia no relatório; guardada em validadeTrilha caso a Senior passe a preencher).
+model TreinamentoCertificacao {
+  id                  Int       @id @default(autoincrement())
+  alunoId             Int       @map("aluno_id")
+  trilhaId            Int       @map("trilha_id")
+  certificado         Boolean   @default(false)
+  aproveitamento      Decimal?  @db.Decimal(7, 2)
+  forma               String?   @db.VarChar(100)
+  validadeTrilha      DateTime? @map("validade_trilha") @db.Date
+  validade            DateTime? @db.Date
+  equivalencia        Boolean   @default(false)
+  ultimaTentativaEm   DateTime? @map("ultima_tentativa_em") @db.Date
+  /// Hash do conteúdo normalizado (trilha + recursos + tentativas): reimportar o mesmo arquivo não muda nada.
+  assinatura          String    @db.VarChar(64)
+  removidaNoRelatorio Boolean   @default(false) @map("removida_no_relatorio")
+  importacaoId        Int?      @map("importacao_id")
+  /// Marco do último aviso de vencimento enviado (60, 30 ou 0 dias) para a validade em `alertaValidade`; validade nova recomeça.
+  alertaDias          Int?      @map("alerta_dias")
+  alertaValidade      DateTime? @map("alerta_validade") @db.Date
+  criadoEm            DateTime  @default(now()) @map("criado_em")
+  atualizadoEm        DateTime  @updatedAt @map("atualizado_em")
+  aluno               TreinamentoAluno  @relation(fields: [alunoId], references: [id], onDelete: Cascade)
+  trilha              TreinamentoTrilha @relation(fields: [trilhaId], references: [id], onDelete: Cascade)
+  recursos            TreinamentoRecurso[]
+
+  @@unique([alunoId, trilhaId])
+  @@index([validade])
+  @@map("treinamento_certificacoes")
+}
+
+// Recurso de aprendizagem da trilha (em geral a prova). Regravado junto com a certificação quando a assinatura muda.
+model TreinamentoRecurso {
+  id              Int       @id @default(autoincrement())
+  certificacaoId  Int       @map("certificacao_id")
+  ordem           Int
+  nome            String    @db.VarChar(255)
+  tipo            String?   @db.VarChar(50)
+  nota            Decimal?  @db.Decimal(7, 2)
+  situacao        String?   @db.VarChar(60)
+  validade        DateTime? @db.Date
+  certificacao    TreinamentoCertificacao @relation(fields: [certificacaoId], references: [id], onDelete: Cascade)
+  tentativas      TreinamentoTentativa[]
+
+  @@unique([certificacaoId, ordem])
+  @@map("treinamento_recursos")
+}
+
+// Tentativa de prova. O número se repete (a Senior reabre a tentativa 1 em reciclagem), por isso a chave é a ordem no relatório.
+model TreinamentoTentativa {
+  id          Int       @id @default(autoincrement())
+  recursoId   Int       @map("recurso_id")
+  ordem       Int
+  numero      Int?
+  nota        Decimal?  @db.Decimal(7, 2)
+  situacao    String?   @db.VarChar(60)
+  realizadaEm DateTime? @map("realizada_em") @db.Date
+  validade    DateTime? @db.Date
+  recurso     TreinamentoRecurso @relation(fields: [recursoId], references: [id], onDelete: Cascade)
+
+  @@unique([recursoId, ordem])
+  @@index([realizadaEm])
+  @@map("treinamento_tentativas")
+}
+
+// Catálogo de badges (matriz Certificações.xlsx do DHO): bloco → badge → módulo → prova, cada prova casada com uma trilha.
+model TreinamentoBadge {
+  id     Int    @id @default(autoincrement())
+  bloco  String @db.VarChar(120)
+  nome   String @db.VarChar(200)
+  ordem  Int    @default(0)
+  provas TreinamentoBadgeProva[]
+
+  @@unique([bloco, nome])
+  @@map("treinamento_badges")
+}
+
+model TreinamentoBadgeProva {
+  id           Int     @id @default(autoincrement())
+  badgeId      Int     @map("badge_id")
+  modulo       String  @db.VarChar(200)
+  prova        String  @db.VarChar(255)
+  ordem        Int     @default(0)
+  /// Prova marcada "(Não há liberação)" na matriz: não existe prova liberada, fica fora da cobertura do badge.
+  semLiberacao Boolean @default(false) @map("sem_liberacao")
+  trilhaId     Int?    @map("trilha_id")
+  badge        TreinamentoBadge   @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  trilha       TreinamentoTrilha? @relation(fields: [trilhaId], references: [id], onDelete: SetNull)
+
+  @@unique([badgeId, modulo, prova])
+  @@map("treinamento_badge_provas")
 }

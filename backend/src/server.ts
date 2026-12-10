@@ -140,6 +140,8 @@ import { scheduleFilaSemanalSync } from "./kyria/filaSemanalSync";
 import { agendarRegistroDeLeituras } from "./kyria/registroLeitura";
 import { descontosRouter } from "./routes/descontos";
 import { bonificacaoRouter } from "./routes/bonificacao";
+import { treinamentoRouter } from "./routes/treinamento";
+import { agendarAvisosDeVencimento } from "./sync/treinamentoVencimentos";
 import { analisesKyriaRouter } from "./routes/analisesKyria";
 import { carregarFiltrosAtivos } from "./sync/filtrosAtivos";
 import { carregarModosVarreduraAtivos } from "./sync/politicaVarredura";
@@ -236,6 +238,7 @@ app.use("/5s", gestao5sRouter);
 app.use("/metas-comercial", metasComercialRouter);
 app.use("/descontos", descontosRouter);
 app.use("/bonificacao", bonificacaoRouter);
+app.use("/treinamento", treinamentoRouter);
 app.use("/analises-kyria", analisesKyriaRouter);
 
 const port = process.env.PORT ? Number(process.env.PORT) : 3001;
@@ -363,6 +366,8 @@ async function iniciar() {
     // Plano de ação do Painel de Eficiência: avisa pelo sino a ação que passou do prazo (de hora em hora, dias úteis).
     agendarAcoesVencidas();
     agendarPrazosDeContestacao();
+    // Treinamento: avisa pelo sino as certificações da Universidade Corporativa a 60/30/0 dias do vencimento (agrupado, de hora em hora em dias úteis).
+    agendarAvisosDeVencimento();
     // Gestão de Descontos: fecha a competência que acabou (reparte a nota do consultor entre as parcelas), todo dia 03:10, idempotente.
     agendarFechamentoDescontos();
     // Kyria — segunda origem de dados, ao lado do Senior (ver src/kyria/).

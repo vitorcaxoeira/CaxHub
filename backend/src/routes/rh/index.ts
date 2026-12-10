@@ -29,6 +29,7 @@ import { detalheJornada, INDICADORES_JORNADA, jornada } from "../../domain/rh/jo
 import { detalheFerias, ferias, INDICADORES_FERIAS } from "../../domain/rh/ferias";
 import { detalheDre, dre, INDICADORES_DRE } from "../../domain/rh/dre";
 import { ComplementoInvalido, detalheRecrutamento, INDICADORES_RECRUTAMENTO, recrutamento, salvarComplemento } from "../../domain/rh/recrutamento";
+import { detalheTreinamento, INDICADORES_TREINAMENTO, treinamento } from "../../domain/rh/treinamento";
 
 // Módulo RH (Senior HCM): todas as telas leem do espelho local (hcm_*), nunca do Senior ao vivo (a configuração só consulta o DICIONÁRIO
 // do HCM, para os nomes das categorias eSocial).
@@ -96,6 +97,8 @@ tela("/ferias", "ferias", ferias, SO_EMPREGADOS);
 tela("/dre", "dre", dre, SO_EMPREGADOS);
 // Vagas da Senior X: o tipo de colaborador não se aplica (vaga não tem tipo), só período, empresa e filial.
 tela("/recrutamento", "recrutamento", recrutamento);
+// Certificações da Universidade Corporativa (Treinamento › Importar): situação de hoje + provas do período, pessoas pelo colaborador ligado.
+tela("/treinamento", "treinamento", (f, individual) => treinamento(f, individual));
 
 type CalculoDoDetalhe = (f: FiltroRh, pedido: PedidoDeDetalhe, individual: boolean) => Promise<object>;
 
@@ -148,6 +151,7 @@ detalhe("/jornada/detalhe", "jornada-detalhe", INDICADORES_JORNADA, detalheJorna
 detalhe("/ferias/detalhe", "ferias-detalhe", INDICADORES_FERIAS, detalheFerias, SO_EMPREGADOS);
 detalhe("/dre/detalhe", "dre-detalhe", INDICADORES_DRE, detalheDre, SO_EMPREGADOS);
 detalhe("/recrutamento/detalhe", "recrutamento-detalhe", INDICADORES_RECRUTAMENTO, detalheRecrutamento);
+detalhe("/treinamento/detalhe", "treinamento-detalhe", INDICADORES_TREINAMENTO, (f, p, individual) => detalheTreinamento(f, p, individual));
 
 // GET /absenteismo/detalhe?pessoa=numemp:tipcol:numcad: os dias de ausência de uma pessoa do ranking, com o mesmo filtro da tela.
 rhRouter.get("/absenteismo/detalhe", async (req: Request, res: Response) => {

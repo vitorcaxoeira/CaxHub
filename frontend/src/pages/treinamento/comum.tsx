@@ -1,0 +1,55 @@
+import axios from "axios";
+import { useEffect, useState } from "react";
+import type { Tone } from "../../components/ui/badges";
+
+// Peças compartilhadas das telas do menu Treinamento (Certificações, Badges, Importar da Senior). Backend: routes/treinamento.ts.
+
+export { classeFiltro, fmtData, fmtDataHora, mensagemDe, Selo } from "../projetos/descontos/comum";
+
+export type SituacaoCertificacao = "vigente" | "vencendo" | "vencida" | "equivalencia" | "reprovada" | "nao_concluida";
+
+/** Mesmos rótulos de SITUACAO_CERTIFICACAO_ROTULO (backend/src/domain/treinamento/relatorioSenior.ts). */
+export const SITUACOES: { codigo: SituacaoCertificacao; rotulo: string; tone: Tone }[] = [
+  { codigo: "vigente", rotulo: "Vigente", tone: "success" },
+  { codigo: "vencendo", rotulo: "Vence em breve", tone: "warning" },
+  { codigo: "vencida", rotulo: "Vencida", tone: "destructive" },
+  { codigo: "equivalencia", rotulo: "Por equivalência", tone: "neutral" },
+  { codigo: "reprovada", rotulo: "Reprovada", tone: "destructive" },
+  { codigo: "nao_concluida", rotulo: "Não concluída", tone: "neutral" },
+];
+
+export const toneDaSituacao = (rotuloOuCodigo: string | null | undefined): Tone =>
+  SITUACOES.find((s) => s.codigo === rotuloOuCodigo || s.rotulo === rotuloOuCodigo)?.tone ?? "neutral";
+
+export interface OpcaoSimples {
+  id: number;
+  nome: string;
+}
+
+/** Lista simples de um GET (alunos, trilhas): vazia enquanto carrega ou se falhar (o filtro some, a tela segue). */
+export function useLista<T>(url: string, recarga = 0): T[] {
+  const [lista, setLista] = useState<T[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    axios
+      .get<T[]>(url)
+      .then((r) => vivo && setLista(r.data))
+      .catch(() => vivo && setLista([]));
+    return () => {
+      vivo = false;
+    };
+  }, [url, recarga]);
+  return lista;
+}
+
+export function Cabecalho({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <>
+      <p className="mb-2 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Treinamento</p>
+      <div className="mb-4">
+        <h1 className="font-display text-2xl font-bold text-foreground">{titulo}</h1>
+        <p className="mt-1 text-sm text-muted">{children}</p>
+      </div>
+    </>
+  );
+}
