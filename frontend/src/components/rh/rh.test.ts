@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fmtCompacto, fmtData, fmtHoras, fmtInt, fmtMoeda, fmtPct, fmtPessoas, fmtVariacao } from "./formato";
 import { paramsDoFiltro, periodoDoPreset, recortesAtivos } from "./filtroStore";
 import type { FiltroRhEstado } from "./filtroStore";
+import { escalaInteira } from "./graficos";
 
 describe("períodos pré-definidos", () => {
   const hoje = new Date(2026, 9, 9); // 09/10/2026
@@ -83,5 +84,22 @@ describe("formatadores", () => {
   it("pessoa no singular e no plural", () => {
     expect(fmtPessoas(1)).toBe("1 pessoa");
     expect(fmtPessoas(5)).toBe("5 pessoas");
+  });
+});
+
+describe("eixo de contagens (escalaInteira)", () => {
+  it("o topo é 4 × passo inteiro: as marcas de 25/50/75% também são inteiras", () => {
+    expect(escalaInteira(5)).toBe(8); // 0, 2, 4, 6, 8 (antes: 0, 1, 3, 4, 5)
+    expect(escalaInteira(4)).toBe(4);
+    expect(escalaInteira(1)).toBe(4);
+    expect(escalaInteira(10)).toBe(12);
+    expect(escalaInteira(37)).toBe(40);
+    expect(escalaInteira(70)).toBe(80);
+    expect(escalaInteira(1340000)).toBe(1600000);
+    for (const max of [1, 2, 3, 5, 7, 9, 13, 21, 33, 55, 89, 144, 999, 4321]) {
+      const topo = escalaInteira(max);
+      expect(topo).toBeGreaterThanOrEqual(max);
+      expect(Number.isInteger(topo / 4)).toBe(true);
+    }
   });
 });
