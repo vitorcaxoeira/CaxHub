@@ -19,8 +19,10 @@ import { condicoesColaborador, FiltroRh, somarMeses } from "./filtros";
 // Painel "Recrutamento" do RH (Pessoas › Recrutamento): lê só o espelho local da Senior X (seniorx_*) e o complemento manual do DHO
 // (seniorx_vagas_complemento), nunca a API ao vivo. Indicadores da planilha "Indicadores DHO" (abas R&S e Apresentação R&S): vagas abertas e
 // fechadas por mês, tempo de fechamento por vaga, dias em aberto, indicação interna, taxa de aceite de propostas e permanência de 3 meses.
-// Filtro de Pessoas: período (abertura/conclusão da vaga), empresa e filial da vaga. Tipo de colaborador, centro de custo e cargo não se
-// aplicam a vaga.
+// Filtro de Pessoas: período (abertura/conclusão da vaga), empresa, filial, local e cargo. A Senior X não usa os códigos do HCM para
+// departamento e cargo, mas os NOMES batem com o cadastro: local pelo nome do departamento da vaga (hcm_locais.nomloc) e cargo pelo
+// título (hcm_cargos.titcar), sem diferenciar maiúsculas. Tipo de colaborador, situação e centro de custo não se aplicam a vaga
+// (a tela esconde esses filtros).
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 /** Dias completos de casa para "permanece 3 meses" (a planilha do DHO conta 3 meses de experiência). */
@@ -159,9 +161,25 @@ async function admitidos(chaves: { numemp: number; tipcol: number; numcad: numbe
   return new Map(linhas.map((l) => [`${l.numemp}|${l.tipcol}|${l.numcad}`, l]));
 }
 
-/** Todas as vagas que ainda existem na Senior X, na empresa e na filial do filtro (sem período: cada indicador recorta o seu). */
-export async function vagasDoFiltro(f: Pick<FiltroRh, "empresa" | "filial">, agora = new Date()): Promise<VagaRecrutamento[]> {
-  const vagas = await prisma.seniorxVaga.findMany({
+const nomeComparavel = (s: string | null | undefined) => (s ?? "").trim().toLocaleLowerCase("pt-BR");
+
+/** Nomes do HCM que valem para o local e o cargo do filtro. `null` = o filtro não recorta. Local repete o nome em mais de uma
+ * estrutura do organograma (taborg): qualquer um deles traz as mesmas vagas. */
+async function nomesDoRecorte(f: Pick<FiltroRh, "local" | "cargo">): Promise<{ locais: Set<string> | null; cargos: Set<string> | null }> {
+  const [locais, cargos] = await Promise.all([
+    f.local != null ? prisma.hcmLocal.findMany({ where: { numloc: f.local }, select: { nomloc: true } }) : null,
+    f.cargo ? prisma.hcmCargo.findMany({ where: { estcar: f.cargo.estcar, codcar: f.cargo.codcar }, select: { titcar: true } }) : null,
+  ]);
+  return {
+    locais: locais && new Set(locais.map((l) => nomeComparavel(l.nomloc)).filter(Boolean)),
+    cargos: cargos && new Set(cargos.map((c) => nomeComparavel(c.titcar)).filter(Boolean)),
+  };
+}
+
+/** Todas as vagas que ainda existem na Senior X, na empresa, filial, local e cargo do filtro (sem período: cada indicador recorta o seu). */
+export async function vagasDoFiltro(f: Pick<FiltroRh, "empresa" | "filial" | "local" | "cargo">, agora = new Date()): Promise<VagaRecrutamento[]> {
+  const recorte = await nomesDoRecorte(f);
+  const todas = await prisma.seniorxVaga.findMany({
     where: {
       removidaEmSenior: null,
       ...(f.empresa != null ? { empresaCodigo: f.empresa } : {}),
@@ -170,6 +188,9 @@ export async function vagasDoFiltro(f: Pick<FiltroRh, "empresa" | "filial">, ago
     include: { interrupcoes: { orderBy: { quando: "asc" } }, complemento: true },
     orderBy: [{ abertaEm: "desc" }, { codigo: "desc" }],
   });
+  const vagas = todas.filter(
+    (v) => (!recorte.locais || recorte.locais.has(nomeComparavel(v.departamento))) && (!recorte.cargos || recorte.cargos.has(nomeComparavel(v.cargo)))
+  );
   const chaves = vagas
     .map((v) => v.complemento)
     .filter((c): c is NonNullable<typeof c> => c?.admitidoNumemp != null && c.admitidoTipcol != null && c.admitidoNumcad != null)

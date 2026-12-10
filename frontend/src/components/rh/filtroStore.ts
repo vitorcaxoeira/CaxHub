@@ -96,9 +96,15 @@ export function useFiltroRh(): FiltroRhEstado {
   );
 }
 
-/** Quantos recortes de cadastro (fora o período) estão ativos. */
-export function recortesAtivos(f: FiltroRhEstado): number {
-  return [f.empresa, f.filial, f.ccu, f.local, f.cargo].filter((v) => v != null).length + (f.tipcol.length ? 1 : 0) + (f.situacao.length ? 1 : 0);
+/** Filtros que uma tela pode esconder da barra quando não se aplicam aos dados dela (ex.: vagas não têm tipo de colaborador).
+ * O valor escolhido em outra tela continua guardado (o filtro é único entre as telas de RH); só não aparece nem conta como ativo. */
+export type FiltroRhOcultavel = "tipcol" | "situacao" | "ccu" | "local" | "cargo";
+
+/** Quantos recortes de cadastro (fora o período) estão ativos, sem contar os que a tela esconde. */
+export function recortesAtivos(f: FiltroRhEstado, ocultos: readonly FiltroRhOcultavel[] = []): number {
+  const ativo = { tipcol: f.tipcol.length > 0, situacao: f.situacao.length > 0, ccu: f.ccu != null, local: f.local != null, cargo: f.cargo != null };
+  const visiveis = (Object.keys(ativo) as FiltroRhOcultavel[]).filter((k) => ativo[k] && !ocultos.includes(k)).length;
+  return [f.empresa, f.filial].filter((v) => v != null).length + visiveis;
 }
 
 /** Parâmetros da query string da API de RH. */

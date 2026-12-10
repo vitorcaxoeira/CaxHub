@@ -2,6 +2,7 @@ import axios from "axios";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Aviso, GradeKpis, Kpi, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
+import type { FiltroRhOcultavel } from "../../components/rh/filtroStore";
 import { BarrasH, Colunas, GradeDePaineis, Rosca } from "../../components/rh/graficos";
 import { fmtData, fmtDataHora, fmtDec, fmtInt, fmtPct } from "../../components/rh/formato";
 import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
@@ -111,6 +112,9 @@ const temComplemento = (v: Vaga) => v.propostasFeitas != null || v.indicacaoInte
 /** Aba das vagas concluídas no período que ainda esperam o complemento do DHO. */
 const PENDENTES = "PENDENTES";
 
+/** Vaga não tem tipo de colaborador, situação de cadastro nem centro de custo do HCM: esses filtros somem da barra nesta tela. */
+const FILTROS_QUE_NAO_SE_APLICAM: readonly FiltroRhOcultavel[] = ["tipcol", "situacao", "ccu"];
+
 export function Recrutamento() {
   const { dados: d, carregando, erro, recarregar } = useRh<RespostaRecrutamento>("recrutamento");
   const { pedido, abrir, porGrupo, fechar } = usePedidoDeOrigem();
@@ -149,12 +153,13 @@ export function Recrutamento() {
       resposta={d}
       carregando={carregando}
       erro={erro}
+      filtrosOcultos={FILTROS_QUE_NAO_SE_APLICAM}
     >
       {d && k && (
         <>
           <Aviso tom="info">
-            Vagas do Recrutamento e Seleção da Senior X{d.sincronizadoEm ? `, lidas em ${fmtDataHora(d.sincronizadoEm)}` : ""}. Nesta tela valem o período, a empresa e a
-            filial da barra (tipo de colaborador, centro de custo, local e cargo não se aplicam a vagas).{" "}
+            Vagas do Recrutamento e Seleção da Senior X{d.sincronizadoEm ? `, lidas em ${fmtDataHora(d.sincronizadoEm)}` : ""}. Local e cargo valem pelo nome: o
+            departamento e o cargo da vaga na Senior X comparados com o cadastro do HCM.{" "}
             <Link to="/admin/sincronizacao-seniorx" className="font-medium text-primary underline underline-offset-2">
               Ver integração
             </Link>
@@ -223,7 +228,8 @@ export function Recrutamento() {
             <Colunas
               pontos={d.porMes.map((m) => ({ rotulo: m.rotulo, valores: [m.abertas, m.concluidas, m.canceladas] }))}
               series={[
-                { nome: "Abertas", cor: "primary" },
+                // primary e success são o mesmo verde no tema: abertas em âmbar (em curso), concluídas em verde, canceladas em vermelho.
+                { nome: "Abertas", cor: "warning" },
                 { nome: "Concluídas", cor: "success" },
                 { nome: "Canceladas", cor: "destructive" },
               ]}
