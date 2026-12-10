@@ -10,16 +10,19 @@ import { chaveColaborador, lerChaveColaborador } from "../domain/treinamento/vin
 import { linhasDoXlsx } from "../domain/treinamento/xlsx";
 import { ErroEntradaConsulta } from "../consultas/consultaColunas";
 import { col, registrarListaConsultavel } from "./listaConsultavel";
+import { custoDoCurso, CursoInvalido, lerCurso, lerParticipante, MODALIDADES } from "../domain/treinamento/cursos";
+import { cursosSql, sugerirValorHora } from "../domain/treinamento/cursosDados";
+import { hojeIso } from "../domain/eficienciaAcoes";
 
 // Treinamento (menu de topo, 11/12/2026). Fase 1: certificações da Universidade Corporativa Senior (importadas do relatório xlsx pelo DHO),
 // catálogo de badges e vínculo aluno ↔ colaborador do HCM. Gerir = admin ou gestor do DHO (mesma regra de Pessoas, domain/rh/acesso.ts).
-// Fases seguintes (cursos e custos, PDI da Senior X com Start/Stop) entram aqui com acesso próprio (o consultor verá o próprio PDI).
+// Fase 2: cursos e treinamentos com custo (Treinamento › Treinamentos). Fase seguinte (PDI da Senior X com Start/Stop) entra aqui com acesso próprio (o consultor verá o próprio PDI).
 // Plano: nota do vault "caxhub-modulo-treinamento".
 export const treinamentoRouter = Router();
 treinamentoRouter.use(requireAuth);
 
 function handleError(res: Response, error: unknown, label: string) {
-  if (error instanceof RelatorioInvalido || error instanceof ImportacaoInvalida) {
+  if (error instanceof RelatorioInvalido || error instanceof ImportacaoInvalida || error instanceof CursoInvalido) {
     res.status(400).json({ error: error.message });
     return;
   }
@@ -377,5 +380,226 @@ treinamentoRouter.put("/badges/provas/:id(\\d+)", exigirGestao, async (req, res)
       return;
     }
     handleError(res, error, "badge-prova");
+  }
+});
+
+// ─── Treinamentos e custos (fase 2) ────────────────────────────────────────────────────────────────────────────────────────────
+
+const lerAno = (v: unknown): number | null => (typeof v === "string" && /^\d{4}$/.test(v) ? Number(v) : null);
+
+registrarListaConsultavel(
+  treinamentoRouter,
+  "/cursos",
+  async (req) => {
+    if (!(await gereTreinamento(req))) throw new ErroEntradaConsulta("Sem permissão: a gestão de treinamento é do admin e do gestor do DHO", 403);
+    const ano = lerAno(req.query.ano);
+    const modalidade = typeof req.query.modalidade === "string" && MODALIDADES.includes(req.query.modalidade as never) ? req.query.modalidade : null;
+    return {
+      interna: cursosSql(Prisma.sql`(${ano}::int IS NULL OR cu.ano = ${ano}::int) AND (${modalidade}::text IS NULL OR cu.modalidade = ${modalidade}::text)`),
+      colunas: [
+        col.texto("nome", { obrigatoria: true }),
+        col.texto("modalidade"),
+        col.inteiro("ano"),
+        col.data("inicio"),
+        col.inteiro("participantes"),
+        col.decimal("horas"),
+        col.decimal("custoHoras"),
+        col.decimal("valorCurso"),
+        col.decimal("investimento"),
+        col.inteiro("pendentes"),
+        col.texto("notaFiscal"),
+      ],
+      ordemPadrao: Prisma.sql`x."inicio" DESC NULLS LAST, x."nome" ASC`,
+      pageSizePadrao: 50,
+    };
+  },
+  "treinamento-cursos"
+);
+
+/** Data de referência do valor/hora: início do curso; sem data, hoje (ano corrente) ou dezembro do ano do curso. */
+function referenciaDoCurso(c: { inicio: Date | null; ano: number }): string {
+  if (c.inicio) return c.inicio.toISOString().slice(0, 10);
+  const hoje = hojeIso();
+  return Number(hoje.slice(0, 4)) === c.ano ? hoje : `${c.ano}-12-01`;
+}
+
+interface ParticipanteDoCurso {
+  id: number;
+  numemp: number;
+  tipcol: number;
+  numcad: number;
+  nome: string | null;
+  demitido: boolean | null;
+  horas: number | null;
+  valorHoraSugerido: number | null;
+  valorHoraOrigem: string | null;
+  valorHoraAjustado: number | null;
+  concluido: boolean;
+  observacao: string | null;
+}
+
+async function detalheDoCurso(id: number) {
+  const curso = await prisma.treinamentoCurso.findUnique({ where: { id } });
+  if (!curso) return null;
+  const participantes = await prisma.$queryRaw<ParticipanteDoCurso[]>(Prisma.sql`
+    SELECT p.id, p.numemp, p.tipcol, p.numcad, col.nomfun AS nome, (col.sitafa = 7) AS demitido, p.horas::float8 AS horas,
+           p.valor_hora_sugerido::float8 AS "valorHoraSugerido", p.valor_hora_origem AS "valorHoraOrigem",
+           p.valor_hora_ajustado::float8 AS "valorHoraAjustado", p.concluido, p.observacao
+    FROM treinamento_participantes p
+    LEFT JOIN hcm_colaboradores col ON col.numemp = p.numemp AND col.tipcol = p.tipcol AND col.numcad = p.numcad
+    WHERE p.curso_id = ${id}
+    ORDER BY col.nomfun NULLS LAST, p.id`);
+  const lista = participantes.map((p) => ({ ...p, chaveColaborador: chaveColaborador(p) }));
+  const totais = custoDoCurso({
+    valorInscricao: Number(curso.valorInscricao),
+    valorViagem: Number(curso.valorViagem),
+    participantes: lista,
+  });
+  return {
+    ...curso,
+    inicio: curso.inicio?.toISOString().slice(0, 10) ?? null,
+    fim: curso.fim?.toISOString().slice(0, 10) ?? null,
+    cargaHoraria: curso.cargaHoraria == null ? null : Number(curso.cargaHoraria),
+    valorInscricao: Number(curso.valorInscricao),
+    valorViagem: Number(curso.valorViagem),
+    participantes: lista,
+    totais,
+  };
+}
+
+const dataOuNulo = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
+
+treinamentoRouter.get("/cursos/:id(\\d+)", exigirGestao, async (req, res) => {
+  try {
+    const d = await detalheDoCurso(Number(req.params.id));
+    if (!d) {
+      res.status(404).json({ error: "Treinamento não encontrado" });
+      return;
+    }
+    res.json(d);
+  } catch (error) {
+    handleError(res, error, "curso");
+  }
+});
+
+treinamentoRouter.post("/cursos", exigirGestao, async (req: AuthenticatedRequest, res) => {
+  try {
+    const c = lerCurso(req.body);
+    const criado = await prisma.treinamentoCurso.create({
+      data: { ...c, inicio: dataOuNulo(c.inicio), fim: dataOuNulo(c.fim), criadoPor: req.user!.userId, atualizadoPor: req.user!.userId },
+    });
+    res.status(201).json(await detalheDoCurso(criado.id));
+  } catch (error) {
+    handleError(res, error, "curso-criar");
+  }
+});
+
+treinamentoRouter.put("/cursos/:id(\\d+)", exigirGestao, async (req: AuthenticatedRequest, res) => {
+  try {
+    const c = lerCurso(req.body);
+    const id = Number(req.params.id);
+    await prisma.treinamentoCurso.update({ where: { id }, data: { ...c, inicio: dataOuNulo(c.inicio), fim: dataOuNulo(c.fim), atualizadoPor: req.user!.userId } });
+    res.json(await detalheDoCurso(id));
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      res.status(404).json({ error: "Treinamento não encontrado" });
+      return;
+    }
+    handleError(res, error, "curso-alterar");
+  }
+});
+
+// DELETE /cursos/:id: cadastro do próprio DHO (não vem de sistema externo); a tela confirma antes. Leva os participantes junto.
+treinamentoRouter.delete("/cursos/:id(\\d+)", exigirGestao, async (req, res) => {
+  try {
+    await prisma.treinamentoCurso.delete({ where: { id: Number(req.params.id) } });
+    res.status(204).end();
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      res.status(404).json({ error: "Treinamento não encontrado" });
+      return;
+    }
+    handleError(res, error, "curso-excluir");
+  }
+});
+
+// GET /valor-hora?colaborador=numemp:tipcol:numcad&data=AAAA-MM-DD: a sugestão que o formulário mostra antes de gravar.
+treinamentoRouter.get("/valor-hora", exigirGestao, async (req, res) => {
+  try {
+    const k = lerChaveColaborador(req.query.colaborador);
+    if (!k) {
+      res.status(400).json({ error: "Colaborador inválido" });
+      return;
+    }
+    const data = typeof req.query.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.data) ? req.query.data : hojeIso();
+    res.json(await sugerirValorHora(k, data));
+  } catch (error) {
+    handleError(res, error, "valor-hora");
+  }
+});
+
+async function gravarParticipante(cursoId: number, id: number | null, body: unknown) {
+  const curso = await prisma.treinamentoCurso.findUnique({ where: { id: cursoId } });
+  if (!curso) throw new CursoInvalido("Treinamento não encontrado.");
+  const p = lerParticipante(body as Record<string, unknown>, lerChaveColaborador);
+  const existe = await prisma.hcmColaborador.findFirst({ where: p.colaborador, select: { numcad: true } });
+  if (!existe) throw new CursoInvalido("Colaborador não encontrado no HCM.");
+  const sugestao = await sugerirValorHora(p.colaborador, referenciaDoCurso(curso));
+  const dados = {
+    ...p.colaborador,
+    horas: p.horas,
+    valorHoraAjustado: p.valorHoraAjustado,
+    concluido: p.concluido,
+    observacao: p.observacao,
+    valorHoraSugerido: sugestao?.valor ?? null,
+    valorHoraOrigem: sugestao?.origem ?? "Sem salário no HCM nem custo-hora de consultor: informe o valor/hora",
+  };
+  if (id == null) await prisma.treinamentoParticipante.create({ data: { ...dados, cursoId } });
+  else await prisma.treinamentoParticipante.update({ where: { id }, data: dados });
+}
+
+function erroDeParticipante(res: Response, error: unknown, label: string) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    res.status(409).json({ error: "Esse colaborador já está no treinamento." });
+    return;
+  }
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+    res.status(404).json({ error: "Participante não encontrado" });
+    return;
+  }
+  handleError(res, error, label);
+}
+
+treinamentoRouter.post("/cursos/:id(\\d+)/participantes", exigirGestao, async (req, res) => {
+  try {
+    const cursoId = Number(req.params.id);
+    await gravarParticipante(cursoId, null, req.body);
+    res.status(201).json(await detalheDoCurso(cursoId));
+  } catch (error) {
+    erroDeParticipante(res, error, "participante-criar");
+  }
+});
+
+// PUT /participantes/:id: grava e recalcula a sugestão (o salário ou o custo-hora pode ter mudado desde o cadastro).
+treinamentoRouter.put("/participantes/:id(\\d+)", exigirGestao, async (req, res) => {
+  try {
+    const atual = await prisma.treinamentoParticipante.findUnique({ where: { id: Number(req.params.id) } });
+    if (!atual) {
+      res.status(404).json({ error: "Participante não encontrado" });
+      return;
+    }
+    await gravarParticipante(atual.cursoId, atual.id, req.body);
+    res.json(await detalheDoCurso(atual.cursoId));
+  } catch (error) {
+    erroDeParticipante(res, error, "participante-alterar");
+  }
+});
+
+treinamentoRouter.delete("/participantes/:id(\\d+)", exigirGestao, async (req, res) => {
+  try {
+    const removido = await prisma.treinamentoParticipante.delete({ where: { id: Number(req.params.id) } });
+    res.json(await detalheDoCurso(removido.cursoId));
+  } catch (error) {
+    erroDeParticipante(res, error, "participante-excluir");
   }
 });

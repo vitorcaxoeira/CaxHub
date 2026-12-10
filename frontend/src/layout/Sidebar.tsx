@@ -240,13 +240,14 @@ const groups: NavGroup[] = [
     roles: "*",
   },
   {
-    // Treinamento (11/12/2026): certificações da Universidade Corporativa Senior (relatório importado pelo DHO), badges e, nas próximas fases,
-    // cursos/custos e o PDI com Start/Stop. Por ora só gestão: admin e gestor do DHO (mesma regra de Pessoas; backend routes/treinamento.ts).
+    // Treinamento (11/12/2026): certificações da Universidade Corporativa Senior (relatório importado pelo DHO), badges, cursos com custo e, na próxima fase,
+    // o PDI com Start/Stop. Por ora só gestão: admin e gestor do DHO (mesma regra de Pessoas; backend routes/treinamento.ts).
     // O painel de indicadores fica em Pessoas › Treinamento.
     label: "Treinamento",
     items: [
       { to: "/treinamento/certificacoes", label: "Certificações", gestorDho: true },
       { to: "/treinamento/badges", label: "Badges", gestorDho: true },
+      { to: "/treinamento/treinamentos", label: "Treinamentos", gestorDho: true },
       { to: "/treinamento/importar", label: "Importar da Senior", gestorDho: true },
     ],
     roles: "*",
@@ -448,6 +449,7 @@ const ICONE_DA_ROTA: Record<string, LucideIcon> = {
   "/rh/treinamento": GraduationCap,
   "/treinamento/certificacoes": BadgeCheck,
   "/treinamento/badges": Medal,
+  "/treinamento/treinamentos": BookOpen,
   "/treinamento/importar": Upload,
   "/rh/dre": Sheet,
   "/rh/configuracao": Settings2,

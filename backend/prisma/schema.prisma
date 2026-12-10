@@ -6066,3 +6066,56 @@ model TreinamentoBadgeProva {
   @@unique([badgeId, modulo, prova])
   @@map("treinamento_badge_provas")
 }
+
+// Treinamento (fase 2, 10/12/2026): cursos e treinamentos com custo (substitui a tabela "Treinamentos/Custo Real" da aba Treinamento da planilha
+// Indicadores DHO). Investimento = Σ (horas do participante × valor/hora) + inscrição + viagem. Valor/hora sugerido: custo-hora do consultor
+// (consultor_custo_hora) ou salário do HCM ÷ horas do mês; o DHO pode ajustar (valorHoraAjustado vale por cima).
+model TreinamentoCurso {
+  id             Int                       @id @default(autoincrement())
+  nome           String                    @db.VarChar(255)
+  /// "presencial" ou "online".
+  modalidade     String                    @db.VarChar(12)
+  /// Ano do treinamento: vale para o período quando não há data (a planilha 2026 não tinha datas).
+  ano            Int
+  inicio         DateTime?                 @db.Date
+  fim            DateTime?                 @db.Date
+  cargaHoraria   Decimal?                  @map("carga_horaria") @db.Decimal(7, 2)
+  valorInscricao Decimal                   @default(0) @map("valor_inscricao") @db.Decimal(12, 2)
+  valorViagem    Decimal                   @default(0) @map("valor_viagem") @db.Decimal(12, 2)
+  notaFiscal     String?                   @map("nota_fiscal") @db.VarChar(60)
+  observacao     String?                   @db.VarChar(1000)
+  /// "manual" (tela) ou "planilha_2026" (script de importação).
+  origem         String                    @default("manual") @db.VarChar(20)
+  criadoEm       DateTime                  @default(now()) @map("criado_em")
+  criadoPor      Int?                      @map("criado_por")
+  atualizadoEm   DateTime                  @updatedAt @map("atualizado_em")
+  atualizadoPor  Int?                      @map("atualizado_por")
+  participantes  TreinamentoParticipante[]
+
+  @@index([ano])
+  @@index([inicio])
+  @@map("treinamento_cursos")
+}
+
+model TreinamentoParticipante {
+  id                Int              @id @default(autoincrement())
+  cursoId           Int              @map("curso_id")
+  numemp            Int
+  tipcol            Int
+  numcad            Int
+  horas             Decimal?         @db.Decimal(7, 2)
+  /// Sugestão calculada ao gravar (consultor_custo_hora do mês ou salário do HCM ÷ horas do mês) e de onde veio.
+  valorHoraSugerido Decimal?         @map("valor_hora_sugerido") @db.Decimal(12, 4)
+  valorHoraOrigem   String?          @map("valor_hora_origem") @db.VarChar(200)
+  /// Valor informado pelo DHO: vale por cima do sugerido.
+  valorHoraAjustado Decimal?         @map("valor_hora_ajustado") @db.Decimal(12, 4)
+  concluido         Boolean          @default(true)
+  observacao        String?          @db.VarChar(500)
+  criadoEm          DateTime         @default(now()) @map("criado_em")
+  atualizadoEm      DateTime         @updatedAt @map("atualizado_em")
+  curso             TreinamentoCurso @relation(fields: [cursoId], references: [id], onDelete: Cascade)
+
+  @@unique([cursoId, numemp, tipcol, numcad])
+  @@index([numemp, tipcol, numcad])
+  @@map("treinamento_participantes")
+}

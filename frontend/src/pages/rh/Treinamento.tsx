@@ -1,14 +1,15 @@
 import { Link } from "react-router-dom";
 import { Aviso, GradeKpis, Kpi, PaginaRh, Painel, Tabela } from "../../components/rh/blocos";
 import { BarrasH, Colunas, GradeDePaineis, Rosca } from "../../components/rh/graficos";
-import { fmtData, fmtDataHora, fmtInt, fmtPct } from "../../components/rh/formato";
+import { fmtData, fmtDataHora, fmtHoras, fmtInt, fmtMoeda, fmtMoedaCentavos, fmtPct } from "../../components/rh/formato";
 import { ModalOrigemRh, usePedidoDeOrigem } from "../../components/rh/ModalOrigemRh";
 import { TIPOS_TREINAMENTO } from "../../components/rh/origem/treinamento";
 import { RespostaBase, useRh } from "../../components/rh/useRh";
 
 // Pessoas › Treinamento: indicadores de certificação da Universidade Corporativa Senior (relatório importado pelo DHO em Treinamento › Importar)
 // no lugar das abas Treinamento, Gráfico TR e Apresentação TR da planilha "Indicadores DHO". A situação é a de hoje; as provas contam pela data
-// no período. Cursos/custos e horas de PDI entram nas próximas fases. Os números abrem os dados de origem em modal.
+// no período. O bloco "Treinamentos e investimento" vem dos cursos cadastrados em Treinamento › Treinamentos (tabela "Custo Real" da planilha).
+// Horas de PDI entram na fase 3. Os números abrem os dados de origem em modal.
 
 interface Item {
   rotulo: string;
@@ -37,7 +38,18 @@ interface RespostaTreinamento extends RespostaBase {
     reprovadas: number;
     taxaAprovacao: number | null;
     semVinculo: number;
+    treinamentos: number;
+    presenciais: number;
+    online: number;
+    horasTreinamento: number;
+    valorCursos: number;
+    custoHoras: number;
+    investimento: number;
+    participacoesPendentes: number;
   };
+  porModalidade: Item[];
+  investimentoPorCurso: Item[];
+  horasPorPessoa: Item[];
   porSituacao: Item[];
   porMes: { mes: string; rotulo: string; aprovadas: number; reprovadas: number }[];
   vencimentosPorMes: { mes: string; rotulo: string; valor: number }[];
@@ -182,6 +194,50 @@ export function Treinamento() {
               ]}
             />
           </Painel>
+
+          <h2 className="mt-2 font-display text-lg font-semibold text-foreground">Treinamentos e investimento</h2>
+          {k.participacoesPendentes > 0 && (
+            <Aviso tom="alerta">
+              {k.participacoesPendentes === 1 ? "1 participação" : `${k.participacoesPendentes} participações`} sem horas ou sem valor/hora: entram com custo zero até completar.{" "}
+              <Link to="/treinamento/treinamentos" className="font-medium text-primary underline underline-offset-2">
+                Completar
+              </Link>
+            </Aviso>
+          )}
+          <GradeKpis colunas={4}>
+            <Kpi
+              rotulo="Treinamentos realizados"
+              valor={fmtInt(k.treinamentos)}
+              sub={`${fmtInt(k.presenciais)} presenciais · ${fmtInt(k.online)} online`}
+              onClick={abrir({ indicador: "treinamentos" })}
+              ajuda="Cursos cadastrados em Treinamento › Treinamentos com início no período (sem data, pelo ano do curso)."
+            />
+            <Kpi rotulo="Horas de treinamento" valor={fmtHoras(k.horasTreinamento)} onClick={abrir({ indicador: "horasTreinamento" })} ajuda="Soma das horas de cada participante nos cursos do período." />
+            <Kpi
+              rotulo="Investimento real"
+              valor={fmtMoeda(k.investimento)}
+              sub={`cursos ${fmtMoeda(k.valorCursos)} + horas ${fmtMoeda(k.custoHoras)}`}
+              onClick={abrir({ indicador: "investimento" })}
+              ajuda="Custo das horas + valor dos cursos, como a tabela Custo Real da planilha do DHO. Com filtro de pessoa, o valor do curso entra rateado entre os participantes."
+            />
+            <Kpi
+              rotulo="Custo das horas"
+              valor={fmtMoedaCentavos(k.custoHoras)}
+              onClick={abrir({ indicador: "custoHoras" })}
+              ajuda="Soma de horas × valor/hora de cada participante. O valor/hora informado pelo DHO vale por cima do sugerido (contrato PJ ou salário do HCM)."
+            />
+          </GradeKpis>
+          <GradeDePaineis colunas={2}>
+            <Painel titulo="Treinamentos por modalidade" descricao="Cursos do período · clique para ver">
+              <Rosca itens={d.porModalidade} aoClicar={porGrupo("modalidade")} vazio="Nenhum treinamento no período." />
+            </Painel>
+            <Painel titulo="Investimento por treinamento" descricao="Top 15 · custo das horas + valor do curso · clique para ver">
+              <BarrasH itens={d.investimentoPorCurso} formato={fmtMoeda} aoClicar={porGrupo("curso")} vazio="Nenhum investimento no período." />
+            </Painel>
+            <Painel titulo="Horas de treinamento por pessoa" descricao="Top 15 · clique para ver os cursos da pessoa">
+              <BarrasH itens={d.horasPorPessoa} formato={fmtHoras} aoClicar={porGrupo("pessoaTreinamento")} vazio="Ninguém com horas de treinamento no período." />
+            </Painel>
+          </GradeDePaineis>
 
           {pedido && <ModalOrigemRh tela="treinamento" pedido={pedido} tipos={TIPOS_TREINAMENTO} onClose={fechar} />}
         </>

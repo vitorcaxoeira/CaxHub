@@ -1,7 +1,8 @@
-import { data, inteiro, tabela, texto } from "./campos";
+import { data, horas, inteiro, moeda, simNao, tabela, texto } from "./campos";
 import { fmtDec } from "../formato";
 
-// Linhas do detalhe de origem do Treinamento (GET /rh/treinamento/detalhe): certificações (situação de hoje) e provas (tentativas do período).
+// Linhas do detalhe de origem do Treinamento (GET /rh/treinamento/detalhe): certificações (situação de hoje), provas (tentativas do período) e
+// participações nos treinamentos (cursos com início no período, com custo das horas e valor do curso rateado).
 
 export interface CertificacaoDeOrigem {
   aluno: string;
@@ -25,6 +26,19 @@ export interface ProvaDeOrigem {
   resultado: string;
 }
 
+export interface ParticipacaoDeOrigem {
+  id: number;
+  curso: string;
+  modalidade: string;
+  colaborador: string | null;
+  horas: number;
+  valorHora: number | null;
+  custoHoras: number;
+  valorCurso: number;
+  investimento: number;
+  pendente: boolean;
+}
+
 export const TIPOS_TREINAMENTO = {
   certificacoes: tabela<CertificacaoDeOrigem>("rh.treinamento.origem.certificacoes", [
     texto<CertificacaoDeOrigem>("aluno", "Aluno (Universidade)", 220, { fixa: true, resumos: ["contagem"] }),
@@ -45,5 +59,16 @@ export const TIPOS_TREINAMENTO = {
     texto<ProvaDeOrigem>("resultado", "Resultado", 120),
     texto<ProvaDeOrigem>("situacao", "Situação na Senior", 160, { ocultaPorPadrao: true }),
     texto<ProvaDeOrigem>("colaborador", "Colaborador (HCM)", 220, { ocultaPorPadrao: true }),
+  ]),
+  participacoes: tabela<ParticipacaoDeOrigem>("rh.treinamento.origem.participacoes", [
+    texto<ParticipacaoDeOrigem>("curso", "Treinamento", 280, { fixa: true, resumos: ["contagem"] }),
+    texto<ParticipacaoDeOrigem>("modalidade", "Modalidade", 110),
+    texto<ParticipacaoDeOrigem>("colaborador", "Participante", 220, { render: (l) => l.colaborador ?? "sem participante" }),
+    horas<ParticipacaoDeOrigem>("horas", "Horas", 90, { resumos: ["soma"] }),
+    moeda<ParticipacaoDeOrigem>("valorHora", "Valor/hora", 110),
+    moeda<ParticipacaoDeOrigem>("custoHoras", "Custo das horas", 140, { resumos: ["soma"] }),
+    moeda<ParticipacaoDeOrigem>("valorCurso", "Valor do curso (rateio)", 170, { resumos: ["soma"] }),
+    moeda<ParticipacaoDeOrigem>("investimento", "Investimento", 140, { resumos: ["soma"] }),
+    simNao<ParticipacaoDeOrigem>("pendente", "Falta preencher", 130, { dica: "Sem horas ou sem valor/hora: entra com custo zero até completar" }),
   ]),
 };

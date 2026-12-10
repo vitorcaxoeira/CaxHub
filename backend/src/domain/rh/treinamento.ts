@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { DIAS_VENCE_EM_BREVE, SITUACAO_CERTIFICACAO_ROTULO, SituacaoCertificacao } from "../treinamento/relatorioSenior";
-import { consulta, dataBr, exigirGrupo, exigirMes, OrigemDoIndicador, PedidoDeDetalhe, PedidoInvalido, periodoBr, respostaDeOrigem, rotuloMes } from "./comum";
+import { consulta, dataBr, exigirGrupo, exigirMes, numBr, OrigemDoIndicador, PedidoDeDetalhe, PedidoInvalido, periodoBr, respostaDeOrigem, rotuloMes } from "./comum";
 import { hojeIso } from "../eficienciaAcoes";
 import { condicoesColaborador, FiltroRh, somarMeses } from "./filtros";
+import { CUSTO_HORAS_SQL, cursoNoPeriodo, VALOR_HORA_SQL } from "../treinamento/cursosDados";
 
 // Painel "Treinamento" do RH (Pessoas › Treinamento). Fase 1: certificações da Universidade Corporativa Senior (importadas pelo DHO em
 // Treinamento › Importar). Indicadores da planilha "Indicadores DHO" (abas Treinamento, Gráfico TR e Apresentação TR): certificações
@@ -13,6 +14,9 @@ import { condicoesColaborador, FiltroRh, somarMeses } from "./filtros";
 // aluno; aluno sem vínculo só entra quando nenhum filtro de pessoa está ligado (aparece como "Sem vínculo").
 // Diferença conhecida com a planilha 2026 do DHO: a aba Treinamento listava 14 provas/9 aprovadas; a Senior registra 30 tentativas/16
 // aprovadas em 2026 (a planilha era preenchida à mão e ficou incompleta). O painel segue a Senior.
+// Fase 2: treinamentos e custos (Treinamento › Treinamentos). Mesmas contas da tabela "Custo Real" da planilha: custo das horas = horas ×
+// valor/hora; valor do curso = inscrição + viagem; investimento = soma dos dois. Período pela data de início do curso (sem data, pelo ano).
+// Com filtro de pessoa, o valor do curso entra RATEADO igual entre os participantes; sem filtro, inteiro (inclusive curso sem participante).
 
 export interface CertificacaoPainel {
   id: number;
@@ -37,6 +41,20 @@ export interface ProvaPainel {
   situacao: string;
   realizadaEm: string;
   resultado: "Aprovada" | "Reprovada" | "Outra";
+}
+
+export interface ParticipacaoPainel {
+  id: number;
+  cursoId: number;
+  curso: string;
+  modalidade: "Presencial" | "Online";
+  colaborador: string | null;
+  horas: number;
+  valorHora: number | null;
+  custoHoras: number;
+  valorCurso: number;
+  investimento: number;
+  pendente: boolean;
 }
 
 const VALIDAS: SituacaoCertificacao[] = ["vigente", "vencendo", "equivalencia"];
@@ -100,6 +118,48 @@ export async function provasDoFiltro(f: FiltroRh): Promise<ProvaPainel[]> {
   return linhas.map((l) => ({ ...l, resultado: resultadoDaTentativa(l.situacao) }));
 }
 
+/**
+ * Uma linha por participante dos cursos do período, com a parte do valor do curso que cabe a ele (rateio igual). Sem filtro de pessoa, curso
+ * sem participante entra como uma linha sem colaborador, com o valor inteiro (o investimento total bate com a soma dos cursos).
+ */
+export async function participacoesDoFiltro(f: FiltroRh): Promise<ParticipacaoPainel[]> {
+  const pessoa = filtraPessoa(f);
+  const linhas = await consulta<Omit<ParticipacaoPainel, "investimento" | "modalidade"> & { modalidade: string }>(Prisma.sql`
+    WITH cursos AS (
+      SELECT cu.*, (SELECT count(*) FROM treinamento_participantes x WHERE x.curso_id = cu.id)::int AS n FROM treinamento_cursos cu WHERE ${cursoNoPeriodo(f.de, f.ate)}
+    )
+    SELECT p.id, cu.id AS "cursoId", cu.nome AS curso, cu.modalidade, col.nomfun AS colaborador, COALESCE(p.horas, 0)::float8 AS horas,
+           ${VALOR_HORA_SQL}::float8 AS "valorHora", ${CUSTO_HORAS_SQL}::float8 AS "custoHoras",
+           (round((cu.valor_inscricao + cu.valor_viagem) / cu.n, 2) + CASE WHEN row_number() OVER (PARTITION BY cu.id ORDER BY p.id) = 1
+             THEN (cu.valor_inscricao + cu.valor_viagem) - round((cu.valor_inscricao + cu.valor_viagem) / cu.n, 2) * cu.n ELSE 0 END)::float8 AS "valorCurso",
+           (p.horas IS NULL OR ${VALOR_HORA_SQL} IS NULL) AS pendente
+    FROM cursos cu
+    JOIN treinamento_participantes p ON p.curso_id = cu.id
+    JOIN hcm_colaboradores col ON col.numemp = p.numemp AND col.tipcol = p.tipcol AND col.numcad = p.numcad
+    WHERE ${condicoesColaborador(f, "col")}
+    UNION ALL
+    SELECT -cu.id, cu.id, cu.nome, cu.modalidade, NULL, 0, NULL, 0, (cu.valor_inscricao + cu.valor_viagem)::float8, FALSE
+    FROM cursos cu WHERE cu.n = 0 AND ${pessoa ? Prisma.sql`FALSE` : Prisma.sql`TRUE`}
+    ORDER BY 3, 5 NULLS FIRST`);
+  return linhas.map((l) => ({
+    ...l,
+    modalidade: l.modalidade === "presencial" ? "Presencial" : "Online",
+    investimento: Math.round((l.custoHoras + l.valorCurso) * 100) / 100,
+  }));
+}
+
+const soma = (linhas: ParticipacaoPainel[], campo: "horas" | "custoHoras" | "valorCurso" | "investimento") =>
+  Math.round(linhas.reduce((s, l) => s + l[campo], 0) * 100) / 100;
+
+function somarPor(linhas: ParticipacaoPainel[], chave: (l: ParticipacaoPainel) => string, campo: "horas" | "investimento") {
+  const mapa = new Map<string, number>();
+  for (const l of linhas) mapa.set(chave(l), (mapa.get(chave(l)) ?? 0) + l[campo]);
+  return [...mapa.entries()]
+    .map(([rotulo, valor]) => ({ rotulo, valor: Math.round(valor * 100) / 100 }))
+    .filter((x) => x.valor > 0)
+    .sort((a, b) => b.valor - a.valor || a.rotulo.localeCompare(b.rotulo));
+}
+
 /** Provas "realizadas" como a planilha conta: aprovadas + reprovadas (não iniciado/pendente ficam de fora). */
 const realizadas = (p: ProvaPainel[]) => p.filter((x) => x.resultado !== "Outra");
 const taxa = (aprov: number, total: number) => (total ? Math.round((aprov / total) * 1000) / 10 : null);
@@ -123,11 +183,13 @@ function contarPor<T>(linhas: T[], chave: (l: T) => string, ordem?: string[]) {
 const pessoaDe = (l: { colaborador: string | null; aluno: string }) => l.colaborador ?? `${l.aluno} (sem vínculo)`;
 
 export async function treinamento(f: FiltroRh, _individual = true, hoje = hojeIso()) {
-  const [certs, provas, ultima] = await Promise.all([
+  const [certs, provas, ultima, part] = await Promise.all([
     certificacoesDoFiltro(f, hoje),
     provasDoFiltro(f),
     prisma.treinamentoImportacao.findFirst({ orderBy: { importadoEm: "desc" }, select: { importadoEm: true, emitidoEm: true } }),
+    participacoesDoFiltro(f),
   ]);
+  const cursos = new Map(part.map((p) => [p.cursoId, p.modalidade]));
   const validas = certs.filter((c) => VALIDAS.includes(c.situacaoCodigo));
   const feitas = realizadas(provas);
   const aprovadas = feitas.filter((p) => p.resultado === "Aprovada");
@@ -146,7 +208,18 @@ export async function treinamento(f: FiltroRh, _individual = true, hoje = hojeIs
       reprovadas: feitas.length - aprovadas.length,
       taxaAprovacao: taxa(aprovadas.length, feitas.length),
       semVinculo: new Set(certs.filter((c) => !c.colaborador).map((c) => c.aluno)).size,
+      treinamentos: cursos.size,
+      presenciais: [...cursos.values()].filter((m) => m === "Presencial").length,
+      online: [...cursos.values()].filter((m) => m === "Online").length,
+      horasTreinamento: soma(part, "horas"),
+      valorCursos: soma(part, "valorCurso"),
+      custoHoras: soma(part, "custoHoras"),
+      investimento: soma(part, "investimento"),
+      participacoesPendentes: part.filter((p) => p.pendente).length,
     },
+    porModalidade: contarPor([...cursos.values()], (m) => m, ["Presencial", "Online"]),
+    investimentoPorCurso: somarPor(part, (p) => p.curso, "investimento").slice(0, 15),
+    horasPorPessoa: somarPor(part.filter((p) => p.colaborador), (p) => p.colaborador!, "horas").slice(0, 15),
     porSituacao: contarPor(certs, (c) => c.situacao, ORDEM_SITUACOES.map((s) => SITUACAO_CERTIFICACAO_ROTULO[s])),
     porMes: mesesDoPeriodo(f).map((mes) => {
       const doMes = feitas.filter((p) => p.realizadaEm.startsWith(mes));
@@ -173,7 +246,11 @@ export async function treinamento(f: FiltroRh, _individual = true, hoje = hojeIs
 export const INDICADORES_TREINAMENTO = [
   "validas", "vencendo", "vencidas", "pessoas", "realizadas", "aprovadas", "taxa",
   "situacao", "mes", "vencimentoMes", "pessoa", "trilha",
+  "treinamentos", "modalidade", "horasTreinamento", "valorCursos", "custoHoras", "investimento", "curso", "pessoaTreinamento",
 ] as const;
+
+const NOTA_CURSO =
+  "Treinamentos cadastrados em Treinamento › Treinamentos com início no período (sem data, pelo ano). Custo das horas = horas × valor/hora (o informado pelo DHO vale por cima do sugerido); valor do curso = inscrição + viagem, rateado igual entre os participantes; investimento = custo das horas + valor do curso.";
 
 const NOTA_CERT =
   "Certificações da Universidade Corporativa Senior (relatório importado pelo DHO). A situação é a de hoje: válida = vigente, vence em até 60 dias ou liberada por equivalência; a validade é a maior entre as tentativas aprovadas.";
@@ -249,6 +326,45 @@ export async function detalheTreinamento(f: FiltroRh, p: PedidoDeDetalhe, indivi
       const g = p.grupo;
       const linhas = realizadas(await provasDoFiltro(f)).filter((x) => x.realizadaEm.startsWith(mes) && (!g || x.resultado === (g === "Aprovadas" ? "Aprovada" : "Reprovada")));
       return prova({ titulo: `Provas de ${rotuloMes(mes)}${g ? `: ${g.toLowerCase()}` : ""}`, subtitulo: periodo, valor: linhas.length, linhas, conta: [{ rotulo: "Provas", conta: `tentativas no mês = ${linhas.length}` }] });
+    }
+    case "treinamentos":
+    case "modalidade":
+    case "horasTreinamento":
+    case "valorCursos":
+    case "custoHoras":
+    case "investimento":
+    case "curso":
+    case "pessoaTreinamento": {
+      let linhas = await participacoesDoFiltro(f);
+      const g = p.indicador === "modalidade" || p.indicador === "curso" || p.indicador === "pessoaTreinamento" ? exigirGrupo(p) : null;
+      if (p.indicador === "modalidade") linhas = linhas.filter((l) => l.modalidade === g);
+      if (p.indicador === "curso") linhas = linhas.filter((l) => l.curso === g);
+      if (p.indicador === "pessoaTreinamento") linhas = linhas.filter((l) => l.colaborador === g);
+      const nCursos = new Set(linhas.map((l) => l.cursoId)).size;
+      const [titulo, formato, valor, conta] = (() => {
+        switch (p.indicador) {
+          case "horasTreinamento":
+            return ["Horas de treinamento", "horas" as const, soma(linhas, "horas"), `soma das horas dos participantes = ${numBr(soma(linhas, "horas"))} h`];
+          case "valorCursos":
+            return ["Valor dos cursos", "moeda" as const, soma(linhas, "valorCurso"), "inscrição + viagem de cada curso (rateado entre os participantes)"];
+          case "custoHoras":
+            return ["Custo das horas", "moeda" as const, soma(linhas, "custoHoras"), "Σ horas × valor/hora de cada participante"];
+          case "investimento":
+            return ["Investimento real", "moeda" as const, soma(linhas, "investimento"), `custo das horas R$ ${numBr(soma(linhas, "custoHoras"))} + valor dos cursos R$ ${numBr(soma(linhas, "valorCurso"))}`];
+          case "curso":
+            return [`Treinamento: ${g}`, "moeda" as const, soma(linhas, "investimento"), "investimento do curso no filtro"];
+          case "pessoaTreinamento":
+            return [`Treinamentos de ${g}`, "horas" as const, soma(linhas, "horas"), "horas de treinamento da pessoa no período"];
+          default:
+            return [p.indicador === "modalidade" ? `Treinamentos: ${g}` : "Treinamentos realizados", "int" as const, nCursos, `cursos distintos = ${nCursos}`];
+        }
+      })();
+      return respostaDeOrigem<ParticipacaoPainel>(
+        { tipoLinha: "participacoes", formato, titulo, subtitulo: periodo, valor, conta: [{ rotulo: titulo, conta }], nota: NOTA_CURSO, linhas },
+        individual,
+        "curso",
+        ["horas", "custoHoras", "valorCurso", "investimento"]
+      );
     }
     default:
       throw new PedidoInvalido("Indicador desconhecido");

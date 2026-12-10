@@ -86,6 +86,7 @@ import { Treinamento } from "./pages/rh/Treinamento";
 import { Certificacoes as TreinamentoCertificacoes } from "./pages/treinamento/Certificacoes";
 import { Badges as TreinamentoBadges } from "./pages/treinamento/Badges";
 import { Importar as TreinamentoImportar } from "./pages/treinamento/Importar";
+import { Treinamentos as TreinamentoCursos } from "./pages/treinamento/Treinamentos";
 import { SincronizacaoKyria } from "./pages/admin/SincronizacaoKyria";
 import { LeiturasKyria } from "./pages/admin/LeiturasKyria";
 import { MapeamentoKyria } from "./pages/admin/MapeamentoKyria";
@@ -356,6 +357,7 @@ export default function App() {
                 {/* Menu Treinamento (Fase 1, 10/12/2026): certificações, badges e importação do relatório da Senior são do DHO, mesma guarda de Pessoas. */}
                 <Route path="/treinamento/certificacoes" element={<TreinamentoCertificacoes />} />
                 <Route path="/treinamento/badges" element={<TreinamentoBadges />} />
+                <Route path="/treinamento/treinamentos" element={<TreinamentoCursos />} />
                 <Route path="/treinamento/importar" element={<TreinamentoImportar />} />
                 <Route path="/rh/dre" element={<DreRh />} />
                 <Route path="/rh/configuracao" element={<ConfiguracoesRh />} />
