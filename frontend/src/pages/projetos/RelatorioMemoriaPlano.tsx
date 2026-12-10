@@ -5,6 +5,7 @@ import { MemoriaCalculo } from "../../components/planoEvolucao/MemoriaCalculo";
 import { OrientacaoRelatorio, RelatorioShell, TemaRelatorio, baixarPdfDoServidor, usePreferencia } from "../../components/relatorio/relatorioComum";
 import { Spinner } from "../../components/ui/Spinner";
 import { MemoriaResposta, dataBr } from "../../lib/planoEvolucao";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const CHAVE_TEMA = "caxhub-plano-memoria-tema";
 const CHAVE_ORIENTACAO = "caxhub-plano-memoria-orientacao";
@@ -71,7 +72,7 @@ export function RelatorioMemoriaPlano() {
           <Spinner /> Carregando…
         </div>
       )}
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erro}</AvisoFechavel>}
       {dados && (
         <>
           <MemoriaCalculo memoria={dados.memoria} />

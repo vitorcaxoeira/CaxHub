@@ -1,6 +1,7 @@
 import { CAMPOS_BLOCO, DetalheAvaliacao5S, SENSOS, formatarDiaIso, formatarPerc } from "../../utils/gestao5s";
 import { GradeFotos } from "./ImagemRelatorio";
 import { Celula } from "./ResultadoSecoes";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 export interface FilhaDetalhe {
   id: number;
@@ -104,7 +105,7 @@ export function contarFotos(av: DetalheAvaliacao5S, filhas: FilhaDetalhe[]): num
 }
 
 function Falha({ id }: { id: number }) {
-  return <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">Não foi possível carregar a avaliação #{id}.</p>;
+  return <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">Não foi possível carregar a avaliação #{id}.</AvisoFechavel>;
 }
 
 // Detalhe completo de uma avaliação no relatório "Detalhado" — o PDF precisa se bastar, porque quem o

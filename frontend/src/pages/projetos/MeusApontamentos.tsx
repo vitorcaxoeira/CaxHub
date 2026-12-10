@@ -30,6 +30,7 @@ import { filtrarPorTipoDeProposta, TIPOS_DE_PROPOSTA, type TipoDeProposta } from
 import { SelectFiltro } from "../../components/ui/ControlesFiltro";
 import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
 import { formatHoraDoDia, LOCAIS_ATIVIDADES, lerAtividade, rotuloItem } from "./atividadesRat";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Pedido de correcao de horario aguardando o gestor. Enquanto existe, o envio do
 // apontamento ao Senior fica retido no servidor.
@@ -2261,9 +2262,9 @@ export function MeusApontamentos() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
 
@@ -2373,10 +2374,10 @@ export function MeusApontamentos() {
             </div>
           </div>
           {abaSessoes === "sessoes" && qtdMinhasSemDescricao > 0 && (
-            <p className="mb-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
+            <AvisoFechavel className="mb-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
               Você tem {qtdMinhasSemDescricao} {qtdMinhasSemDescricao === 1 ? "apontamento sem descrição" : "apontamentos sem descrição"}.
               Descreva o que foi realizado para poder iniciar outra atividade.
-            </p>
+            </AvisoFechavel>
           )}
           <div className={`overflow-hidden rounded-lg border border-border bg-surface ${abaSessoes === "sessoes" ? "" : "hidden"}`}>
             <div className="overflow-x-auto">
@@ -2863,7 +2864,7 @@ export function MeusApontamentos() {
             </div>
 
             {resultadoLote && resultadoLote.falhas.length > 0 && (
-              <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 <p className="mb-1 font-medium">
                   {resultadoLote.confirmados} confirmado{resultadoLote.confirmados === 1 ? "" : "s"}, {resultadoLote.falhas.length}{" "}
                   falhou{resultadoLote.falhas.length === 1 ? "" : "aram"}:
@@ -2875,7 +2876,7 @@ export function MeusApontamentos() {
                     </li>
                   ))}
                 </ul>
-              </div>
+              </AvisoFechavel>
             )}
 
             <div className="flex items-center justify-end gap-2">
@@ -2929,7 +2930,7 @@ export function MeusApontamentos() {
             )}
 
             {resultadoFechamentoLote && resultadoFechamentoLote.falhas.length > 0 && (
-              <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 <p className="mb-1 font-medium">
                   {resultadoFechamentoLote.solicitados} solicitado{resultadoFechamentoLote.solicitados === 1 ? "" : "s"} (o
                   fechamento em si acontece em segundo plano),{" "}
@@ -2942,7 +2943,7 @@ export function MeusApontamentos() {
                     </li>
                   ))}
                 </ul>
-              </div>
+              </AvisoFechavel>
             )}
 
             <div className="flex items-center justify-end gap-2">
@@ -3111,9 +3112,9 @@ export function MeusApontamentos() {
               </button>
             </div>
             {erroManual && (
-              <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <AvisoFechavel className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {erroManual}
-              </p>
+              </AvisoFechavel>
             )}
             <div className="space-y-3">
               {/* Só aparece pra quem pode lançar por mais de uma pessoa (gestor/admin) —

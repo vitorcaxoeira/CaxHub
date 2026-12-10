@@ -6,6 +6,7 @@ import { SelectBuscavel } from "../../components/ui/SelectBuscavel";
 import { useToast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { MESES } from "../../lib/feriasCalendario";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface ConsultorOpcao {
   codemp: number;
@@ -52,7 +53,7 @@ export function Calendario() {
         marcar ou remover uma folga.
       </p>
 
-      {erro && <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {(consultores.length > 1 || semConsultor) && (

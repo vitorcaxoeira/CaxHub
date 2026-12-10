@@ -20,6 +20,7 @@ import { EVENTO_SESSAO_ALTERADA, avisarSessaoAlterada } from "../../components/p
 import { EstrelaVisaoPadrao } from "../../components/projetos/EstrelaVisaoPadrao";
 import { useVisaoPadraoAtividades } from "../../hooks/useVisaoPadraoAtividades";
 import { VisaoAtividades, visaoInicial } from "../../lib/atividadesVisao";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 type Visao = VisaoAtividades;
 const SITUACOES_VALIDAS: SituacaoKpi[] = ["backlog", "atrasadas", "concluidas"];
@@ -777,9 +778,9 @@ export function Atividades() {
       <IndicadoresProjetos dados={indicadores} kpis={kpis} situacaoAtiva={situacao} onKpiClick={clicarKpi} loading={loading} />
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {visao === "lista" ? (

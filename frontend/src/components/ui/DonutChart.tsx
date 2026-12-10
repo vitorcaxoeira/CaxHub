@@ -40,9 +40,9 @@ export function DonutChart({ titulo, itens, formatarValor = formatarValorPadrao,
       <p className="mb-4 font-mono text-[10px] uppercase tracking-widest text-muted">{titulo}</p>
 
       {alerta && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11.5px] text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11.5px] text-destructive">
           {alerta}
-        </p>
+        </AvisoFechavel>
       )}
 
       {itens.length === 0 ? (
@@ -69,3 +69,5 @@ export function DonutChart({ titulo, itens, formatarValor = formatarValorPadrao,
     </section>
   );
 }
+
+import { AvisoFechavel } from "./AvisoFechavel";

@@ -27,6 +27,7 @@ import {
   somarOrcamentos,
 } from "../../lib/cronograma";
 import { EscalaPedida, montarEscalaGantt } from "../../lib/gantt";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Relatório impresso do Cronograma de uma proposta (botão "Imprimir" da tela do Cronograma). Mesmo
 // modelo do relatório do 5S: página própria fora do AppShell, aberta em aba nova, tema e orientação
@@ -200,7 +201,7 @@ export function RelatorioCronograma() {
           <Spinner />
         </div>
       )}
-      {!loading && erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive print:hidden">{erro}</p>}
+      {!loading && erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive print:hidden">{erro}</AvisoFechavel>}
       {semLinhas && <p className="rounded-md border border-border bg-surface p-4 text-sm text-muted print:hidden">Esta proposta ainda não tem estrutura no Cronograma.</p>}
 
       {dados && calc && !semLinhas && (

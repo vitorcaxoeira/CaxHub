@@ -1,6 +1,7 @@
 import axios from "axios";
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { cn } from "../../lib/cn";
@@ -36,7 +37,7 @@ export function Cabecalho({ titulo, descricao, children }: { titulo: string; des
 
 export function Aviso({ tom = "erro", children }: { tom?: "erro" | "info"; children: ReactNode }) {
   const cls = tom === "erro" ? "border-destructive/30 bg-destructive/10 text-destructive" : "border-border bg-surface-2 text-muted";
-  return <p className={`mb-4 rounded-md border px-4 py-2 text-sm ${cls}`}>{children}</p>;
+  return <AvisoFechavel className={`mb-4 rounded-md border px-4 py-2 text-sm ${cls}`}>{children}</AvisoFechavel>;
 }
 
 export function Vazio({ children }: { children: ReactNode }) {

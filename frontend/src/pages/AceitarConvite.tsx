@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { CartaoAcesso } from "../components/auth/CartaoAcesso";
+import { AvisoFechavel } from "../components/ui/AvisoFechavel";
 
 type Estado = "carregando" | "invalido" | "pronto";
 
@@ -67,9 +68,9 @@ export function AceitarConvite() {
       {estado === "carregando" && <p className="text-sm text-muted">Validando convite...</p>}
 
       {estado === "invalido" && (
-        <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           Convite inválido ou expirado. Peça pra quem te convidou gerar um novo link.
-        </p>
+        </AvisoFechavel>
       )}
 
       {estado === "pronto" && (

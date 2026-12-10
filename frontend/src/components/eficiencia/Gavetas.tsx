@@ -27,6 +27,7 @@ import {
 } from "../../lib/eficiencia";
 import { ApontamentosDoItem } from "./ApontamentosDoItem";
 import { BarraConsumo, Chip, Indicador, Vazio } from "./comum";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 function Moldura({ rotulo, titulo, subtitulo, selo, onFechar, children }: { rotulo: string; titulo: string; subtitulo?: string; selo?: ReactNode; onFechar: () => void; children: ReactNode }) {
   const fechar = useRef<HTMLButtonElement>(null);
@@ -98,7 +99,7 @@ const Carregando = () => (
     <Skeleton className="h-32 w-full" />
   </div>
 );
-const Falha = ({ texto }: { texto: string }) => <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{texto}</p>;
+const Falha = ({ texto }: { texto: string }) => <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{texto}</AvisoFechavel>;
 const Un = () => <small className="ml-0.5 text-[13px] font-medium text-muted">h</small>;
 
 // ---------------------------------------------------------------- proposta

@@ -17,6 +17,7 @@ import { IndicadorProgresso } from "../../components/cronograma/IndicadorProgres
 import { tomConsumo } from "../../lib/consumoHoras";
 import { formatHoras, horasParaMinutos, minutosParaInputHoras } from "../../utils/horas";
 import { paraInputData, paraInputHora } from "../../utils/inputsDataHora";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Cabeçalho da atividade devolvido por GET /atividades/:id/detalhe — os mesmos campos que
 // o painel consome, igual ao que Meus Apontamentos já faz pra abrir o drawer sem ter o
@@ -505,7 +506,7 @@ function ListaExcedentes({
 
   if (loading) return <p className="mt-6 text-sm text-muted">Carregando...</p>;
   if (erro)
-    return <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>;
+    return <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>;
 
   return (
     <div className="mt-4">
@@ -793,7 +794,7 @@ function ListaApontamentos({
 
   if (loading) return <p className="mt-6 text-sm text-muted">Carregando...</p>;
   if (erro)
-    return <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>;
+    return <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>;
 
   return (
     <div className="mt-4">
@@ -1118,7 +1119,7 @@ function ListaAjustes({
 
   if (loading) return <p className="mt-6 text-sm text-muted">Carregando...</p>;
   if (erro)
-    return <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>;
+    return <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>;
 
   return (
     <div className="mt-4">
@@ -1401,7 +1402,7 @@ function ListaConfigProposta({ status, onMudou }: { status: string; onMudou: () 
 
   if (loading) return <p className="mt-6 text-sm text-muted">Carregando...</p>;
   if (erro)
-    return <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>;
+    return <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>;
 
   return (
     <div className="mt-4">

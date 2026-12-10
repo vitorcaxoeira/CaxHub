@@ -1,6 +1,7 @@
 import axios from "axios";
 import { useMemo, useState } from "react";
 import { Modal } from "../../components/ui/Modal";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Ação em massa da coluna "Detecção de exclusão" (27/11/2026): escolher as tabelas que estão Desligadas ou Simulando e trocar o modo de todas
 // de uma vez. Mesma regra da troca individual: Desligada só vai para Simular; "Marcar" só a partir de Simulando (e com confirmação aqui).
@@ -201,7 +202,7 @@ export function ModalDeteccaoEmMassa<T extends TabelaDeteccao>({ api, jobs, onFe
       </div>
 
       {confirmandoMarcar && (
-        <p role="alert" className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground">
+        <AvisoFechavel className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground" role="alert">
           Em "Marcar", a próxima sincronização completa passa a marcar como removido o que sumiu do Senior em <b>{selecionadas.length} tabela(s)</b> (nada é apagado; as telas deixam de contar o que for
           marcado). Na última simulação, sumiriam <b>{numero.format(candidatos)}</b> registro(s)
           {semVarredura > 0 ? (
@@ -210,13 +211,13 @@ export function ModalDeteccaoEmMassa<T extends TabelaDeteccao>({ api, jobs, onFe
             </>
           ) : null}
           . Clique em "Confirmar Marcar" para aplicar.
-        </p>
+        </AvisoFechavel>
       )}
-      {erro && <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
       {resultado && (
-        <p role="status" className="mt-3 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-foreground">
+        <AvisoFechavel className="mt-3 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-foreground" role="status">
           {resultado}
-        </p>
+        </AvisoFechavel>
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">

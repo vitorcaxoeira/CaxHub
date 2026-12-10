@@ -9,6 +9,7 @@ import { Pagination } from "../../components/ui/Pagination";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { copiarParaAreaDeTransferencia } from "../../utils/clipboard";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Aba "Situação de proposta" de Exportados para o Senior (10/11/2026): a fila de saída das mudanças de situação pedidas na tela Gestão Propostas
 // (Finalizar / Em Execução), enviadas ao Senior pela operação `ManterSituacaoProposta`. Espelho das abas Atividades e Despesas de viagem, lendo
@@ -194,11 +195,11 @@ export function PainelSituacaoProposta() {
   return (
     <>
       {indicadores && !indicadores.envioLigado && (
-        <p className="mb-4 mt-4 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">
+        <AvisoFechavel className="mb-4 mt-4 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">
           <strong>O servidor está em somente leitura</strong> (<code>SENIOR_SOMENTE_LEITURA</code>): nada é gravado no Senior, então as pendências ficam em
           "pendente" sem gastar tentativa e a situação das propostas não muda. Ao desligar essa trava, a fila envia sozinha (a cada 15 minutos) ou pelo
           "Enviar para o Senior" de cada linha.
-        </p>
+        </AvisoFechavel>
       )}
 
       <div className="mb-6 mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -226,7 +227,7 @@ export function PainelSituacaoProposta() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>
       )}
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
@@ -375,7 +376,7 @@ export function PainelSituacaoProposta() {
             {previewCarregando ? (
               <Skeleton className="h-24 w-full" />
             ) : previewErro ? (
-              <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{previewErro}</p>
+              <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{previewErro}</AvisoFechavel>
             ) : preview ? (
               <>
                 <pre className="overflow-x-auto rounded-md bg-surface-2 p-3 text-[12px] text-foreground">{preview.envelopeXml}</pre>

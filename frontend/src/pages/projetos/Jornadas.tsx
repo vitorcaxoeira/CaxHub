@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import { SelectBuscavel } from "../../components/ui/SelectBuscavel";
 import { useToast } from "../../components/ui/Toast";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface ConsultorOpcao {
   codemp: number;
@@ -184,7 +185,7 @@ export function Jornadas() {
       </p>
 
       {erro && (
-        <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>
+        <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -222,9 +223,9 @@ export function Jornadas() {
       </div>
 
       {selecionado && semJornada && !carregandoDias && (
-        <p className="mt-4 rounded-md border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
+        <AvisoFechavel className="mt-4 rounded-md border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
           {selecionado.nome} ainda não tem jornada cadastrada — as atividades dele não são paradas por fim de expediente.
-        </p>
+        </AvisoFechavel>
       )}
 
       {selecionado && (

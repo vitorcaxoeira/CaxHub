@@ -1,6 +1,7 @@
 import axios from "axios";
 import { useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 // Peças comuns dos relatórios impressos do CaxHub (Resultado 5S, Cronograma): página própria fora do
 // AppShell, tema claro/escuro e orientação da folha escolhidos na barra (e lembrados neste
@@ -188,7 +189,7 @@ export function RelatorioShell({
       </div>
 
       <div className={cn("mx-auto", larguraMax)}>
-        {erroPdf && <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive print:hidden">{erroPdf}</p>}
+        {erroPdf && <AvisoFechavel className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive print:hidden">{erroPdf}</AvisoFechavel>}
         {children}
       </div>
     </div>

@@ -10,6 +10,7 @@ import { IndicadorProgresso } from "../cronograma/IndicadorProgresso";
 import { HierarquiaAtividadeTooltip } from "../cronograma/HierarquiaAtividadeTooltip";
 import { CampoDescricaoApontamento } from "./CampoDescricaoApontamento";
 import { erroDeDescricao } from "../../lib/descricao-apontamento";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface Comentario {
   id: number;
@@ -528,9 +529,9 @@ export function AtividadeDetalhe({
 
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {erro && (
-            <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {erro}
-            </p>
+            </AvisoFechavel>
           )}
 
           {loading ? (

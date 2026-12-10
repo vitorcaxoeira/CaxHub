@@ -9,6 +9,7 @@ import { TabelaLocal } from "../colunas/TabelaLocal";
 import type { ColunaLocal } from "../colunas/aplicarLocal";
 import type { DefColuna } from "../colunas/useColunasConfiguraveis";
 import { Comprovante, ComprovantesRat, JanelaComprovantesRat, OpcaoDespesaComprovante } from "./ComprovantesRat";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 export interface Opcao {
   value: number | string;
@@ -395,8 +396,8 @@ export function DespesasRatPainel({ ratId }: DespesasRatPainelProps) {
     // dobro do de baixo. `space-y-2` (8px) é a metade do `space-y-4` (16px) de antes, pro vão
     // abaixo do botão "Nova Despesa" ficar igual ao de cima (24px de Tabs - 16px do -mt-4 = 8px).
     <div className="-mt-4 space-y-2 pb-2">
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
-      {sucesso && <p role="status" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground">{sucesso}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
+      {sucesso && <AvisoFechavel className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground" role="status">{sucesso}</AvisoFechavel>}
 
       {dados && (
         <>

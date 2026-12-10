@@ -8,6 +8,7 @@ import { useToast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { mensagemDeErro } from "../../utils/gestao5s";
 import { TipoArea, formatarDiaIso, hojeIso } from "../../utils/gestao5s";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface Area {
   id: number;
@@ -122,7 +123,7 @@ export function NovaAvaliacao5S() {
       <h1 className="mb-1 font-display text-2xl font-bold text-foreground">Nova avaliação</h1>
       <p className="mb-6 text-sm text-muted">Escolha o setor ou ambiente que será avaliado.</p>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
       {!areas && !erro && <Skeleton className="h-40 w-full" />}
       {areas && areas.length === 0 && (
         <p className="rounded-lg border border-border bg-surface p-4 text-sm text-muted">

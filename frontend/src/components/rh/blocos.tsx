@@ -1,6 +1,7 @@
 import { ReactNode, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 import { Skeleton } from "../ui/Skeleton";
 import { TabelaLocal } from "../colunas/TabelaLocal";
 import type { ColunaLocal, LeitorDeValor } from "../colunas/aplicarLocal";
@@ -94,7 +95,7 @@ export function Aviso({ tom, children }: { tom: "info" | "erro" | "alerta"; chil
     erro: "border-destructive/40 bg-destructive/10 text-destructive",
     alerta: "border-warning/40 bg-warning/10 text-foreground",
   }[tom];
-  return <p className={cn("rounded-md border px-4 py-2 text-sm", cores)}>{children}</p>;
+  return <AvisoFechavel className={cn("rounded-md border px-4 py-2 text-sm", cores)}>{children}</AvisoFechavel>;
 }
 
 /** "Como calculamos": definição do número, recolhida por padrão. */

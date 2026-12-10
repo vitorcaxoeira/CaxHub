@@ -12,6 +12,7 @@ import {
   ehImagemExibivel,
   enviarComprovante,
 } from "./ComprovantesRat";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface ModalLancarDespesaProps {
   ratId: number;
@@ -380,8 +381,8 @@ export function ModalLancarDespesa({
       className="max-w-xl"
     >
       <div className="space-y-4">
-        {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
-        {sucesso && <p role="status" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground">{sucesso}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
+        {sucesso && <AvisoFechavel className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground" role="status">{sucesso}</AvisoFechavel>}
 
         <div className="flex w-full gap-1 rounded-md border border-border bg-surface-2 p-1" role="tablist" aria-label="Tipo de lançamento">
           <button type="button" role="tab" aria-selected={aba === "despesa"} onClick={() => trocarAba("despesa")} className={tabClass(aba === "despesa")}>

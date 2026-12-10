@@ -3,6 +3,7 @@ import { analisarFormula, type ColunaDisponivel, FUNCOES, type No } from "../../
 import { cn } from "../../lib/cn";
 import { Modal } from "../ui/Modal";
 import { type ColunaCalculadaNova, type ColunaCalculadaSalva, type FormatoCalculada, formatarCalculada, ROTULO_FORMATO } from "./colunasCalculadas";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 interface Props {
   aberto: boolean;
@@ -162,7 +163,7 @@ export function EditorColunaCalculada({ aberto, onFechar, inicial, disponiveis, 
           )}
         </div>
 
-        {erroServidor && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erroServidor}</p>}
+        {erroServidor && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erroServidor}</AvisoFechavel>}
       </div>
       <div className="mt-4 flex justify-end gap-2 border-t border-border pt-3">
         <button type="button" onClick={onFechar} className="rounded-md border border-border px-3 py-1.5 text-sm text-foreground transition hover:bg-surface-2">

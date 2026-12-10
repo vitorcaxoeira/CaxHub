@@ -5,6 +5,7 @@ import { OrientacaoRelatorio, RelatorioShell, TemaRelatorio, usePreferencia } fr
 import { Spinner } from "../../components/ui/Spinner";
 import { cn } from "../../lib/cn";
 import { MESES, dataBr, hhhmm, hhhmmDeHoras, moeda } from "../../lib/feriasCalendario";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const CHAVE_TEMA = "caxhub-aviso-ferias-tema";
 const CHAVE_ORIENTACAO = "caxhub-aviso-ferias-orientacao";
@@ -63,7 +64,7 @@ export function RelatorioAvisoFerias() {
           <Spinner /> Carregando o aviso de férias…
         </div>
       )}
-      {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erro}</AvisoFechavel>}
       {dados && <Folha d={dados} />}
     </RelatorioShell>
   );

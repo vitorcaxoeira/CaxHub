@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { AcaoDto, ResponsavelOpcao, SugestaoAcao } from "../../lib/eficiencia";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 const TITULO_MAX = 200;
 const OBSERVACAO_MAX = 1000;
@@ -142,7 +143,7 @@ export function ModalAcao({
         </div>
 
         {prazoMudou && prazo !== "" && prazo < hoje && <p className="text-[12.5px] text-destructive">O prazo não pode ser anterior a hoje.</p>}
-        {erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</p>}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
 
         <div className="flex justify-end gap-2">
           <button

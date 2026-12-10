@@ -28,6 +28,7 @@ import {
   tendenciaEntre,
   tomDaNota,
 } from "../../utils/gestao5s";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface AreaOpcao {
   id: number;
@@ -288,7 +289,7 @@ function ComparativoMensal({ areas }: { areas: AreaOpcao[] }) {
         })}
       </div>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
       {meses.length < 2 && <p className="text-sm text-muted">Selecione pelo menos dois meses.</p>}
 
       {dados && (

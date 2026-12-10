@@ -5,6 +5,7 @@ import { AnexosEvidencia } from "../../components/planoEvolucao/AnexosEvidencia"
 import { Cartao, Chip, Indicador, Vazio } from "../../components/eficiencia/comum";
 import { hn } from "../../lib/eficiencia";
 import { MeuPlanoResposta, ProjecaoDto, ROTULO_REQUISITO, ResultadoCicloDto, brl2, dataBr, pctBp, pctNum, rotuloSituacaoCiclo, tomDaMeta, tomDaSituacaoCiclo } from "../../lib/planoEvolucao";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 function Desfecho({ titulo, r }: { titulo: string; r: ResultadoCicloDto }) {
   const descumpriu = r.status === "descumprido";
@@ -65,7 +66,7 @@ export function MeuPlano() {
         <p className="mt-1 text-sm text-muted">O seu andamento no Plano de Evolução Profissional e Eficiência: como o ciclo está indo e quanto o valor hora vai ficar se você cumprir o que depende de você.</p>
       </div>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
       {naoParticipa && <Vazio>Você ainda não participa do Plano de Evolução. Se assinou o Termo de Ciência, peça ao administrador para registrar a sua adesão.</Vazio>}
       {!dados && !erro && !naoParticipa && (
         <div className="space-y-3" aria-busy="true">

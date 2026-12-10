@@ -13,6 +13,7 @@ import { usePadroesTela } from "../../components/ui/padroesFiltros/usePadroesTel
 import { campoEmpFil, campoPeriodo } from "../../components/ui/padroesFiltros/campos";
 import { regras } from "../../components/ui/padroesFiltros/regras";
 import { usePeriodo } from "../../utils/periodo";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const API_BASE = "/api/financeiro/recebimentos";
 
@@ -168,9 +169,9 @@ export function Recebimentos() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {loadingResumo ? (

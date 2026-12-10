@@ -4,6 +4,7 @@ import { Skeleton } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
 import { SelectBuscavel, OpcaoBuscavel } from "../../components/ui/SelectBuscavel";
 import { faltaPreencher, montarCaminho, queryDaPessoa, urlCompleta, type RecursoDoc } from "../../lib/kyriaCaminho";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Workflow de mapeamento/tipagem de campos (Administração > Integração Kyria > Mapeamento de
 // Campos, 18/09/2026, pedido do Vitor). Antes de qualquer endpoint Kyria virar model Prisma +
@@ -392,9 +393,9 @@ export function MapeamentoKyria() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       <div className="mb-6 rounded-lg border border-border bg-surface p-5">
@@ -492,9 +493,9 @@ export function MapeamentoKyria() {
           </p>
         )}
         {caminhoForaDaDoc && (
-          <p className="mb-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-[12px] text-muted">
+          <AvisoFechavel className="mb-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-[12px] text-muted">
             O caminho salvo <span className="font-mono">{caminhoForaDaDoc}</span> não está mais na documentação do Kyria. Dá para editar os campos, mas não pré-visualizar de novo.
-          </p>
+          </AvisoFechavel>
         )}
 
         {urlMostrada && (

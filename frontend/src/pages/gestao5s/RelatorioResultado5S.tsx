@@ -8,6 +8,7 @@ import { DashboardResultado, DesempenhoPorSenso, EvolucaoMensalTabela, KpisResul
 import { RelatorioShell, TemaRelatorio, OrientacaoRelatorio, baixarPdfDoServidor, usePreferencia } from "../../components/relatorio/relatorioComum";
 import { Spinner } from "../../components/ui/Spinner";
 import { DetalheAvaliacao5S, ModoImpressao5S, TipoArea, mensagemDeErro, rotuloMes } from "../../utils/gestao5s";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const dataHoraFormatter = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
@@ -219,7 +220,7 @@ export function RelatorioResultado5S() {
             <Spinner />
           </div>
         )}
-        {!loading && erro && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive print:hidden">{erro}</p>}
+        {!loading && erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive print:hidden">{erro}</AvisoFechavel>}
         {!loading && semDados && <p className="rounded-md border border-border bg-surface p-4 text-sm text-muted print:hidden">Nenhuma avaliação finalizada neste período.</p>}
 
         {dados && !semDados && (

@@ -16,6 +16,7 @@ import { DropdownMenu } from "../../components/ui/DropdownMenu";
 import { CaixaMarcacaoFiltro } from "../../components/ui/ControlesFiltro";
 import { regras } from "../../components/ui/padroesFiltros/regras";
 import { usePadroesTela } from "../../components/ui/padroesFiltros/usePadroesTela";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface OpcaoFiltro {
   value: number;
@@ -756,9 +757,9 @@ export function Alocacao() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {padroes.pronto && (

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Modal } from "../ui/Modal";
 import { Skeleton } from "../ui/Skeleton";
 import { toneBadge, type Tone } from "../ui/badges";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 // Detalhe dos descontos que saem da nota (aberto pelo link "Descontos" do card Valor-hora, na Home do consultor). Mostra, por competência, cada
 // parcela que pesa na nota: tipo, processo, parcela, valor, vencimento, situação e o saldo que ainda resta do processo.
@@ -70,10 +71,10 @@ export function ModalDescontosDoMes({ codfor, competencias, onFechar }: { codfor
               </p>
             </div>
             {c.parcial && (
-              <p className="mb-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-[12.5px] text-foreground">
+              <AvisoFechavel className="mb-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-[12.5px] text-foreground">
                 Desconto parcial: a nota desta competência não cobriu todos os descontos. O que sobrou segue para a competência seguinte (veja a coluna “Saldo do
                 processo”).
-              </p>
+              </AvisoFechavel>
             )}
             {c.itens.length === 0 ? (
               <p className="text-sm text-muted">Nenhum desconto nesta competência.</p>

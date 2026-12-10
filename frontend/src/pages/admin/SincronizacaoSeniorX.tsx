@@ -6,6 +6,7 @@ import { TabelaLocal } from "../../components/colunas/TabelaLocal";
 import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { formatarDuracao } from "../../utils/duracao";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Painel de administração dos jobs Senior X -> CaxHub (Recrutamento e Seleção). Mesmo kit e mesmo espírito de SincronizacaoKyria.tsx, com duas
 // diferenças: (1) cada job usa um LOGIN diferente (usuário de RH ou chave de aplicação) e a tela mostra e testa os dois; (2) não há leituras nem
@@ -386,9 +387,9 @@ export function SincronizacaoSeniorX() {
         </div>
       )}
       {conexao && !conexao.clientIdConfigurado && (
-        <p className="mb-4 rounded-md border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
+        <AvisoFechavel className="mb-4 rounded-md border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
           SENIORX_CLIENT_ID não está definido: o login vai direto pela ponte da plataforma, caminho que não foi validado com este tenant.
-        </p>
+        </AvisoFechavel>
       )}
       <p className="mb-6 text-[12px] text-muted">
         Depois de uma falha de login, o servidor não tenta de novo por 10 minutos: várias falhas seguidas bloqueiam o usuário na Senior X.
@@ -429,7 +430,7 @@ export function SincronizacaoSeniorX() {
         </div>
       )}
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       <TabelaLocal<JobSeniorX, AcoesJob>
         chave="admin.sincronizacao-seniorx"

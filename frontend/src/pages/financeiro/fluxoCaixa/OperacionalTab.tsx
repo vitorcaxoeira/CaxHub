@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import { OperacionalTitulosTable } from "../../../components/financeiro/OperacionalTitulosTable";
 import { Skeleton } from "../../../components/ui/Skeleton";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 const API_BASE = "/api/financeiro/fluxo-caixa";
 
@@ -62,9 +63,9 @@ export function OperacionalTab({ empFilIds, refreshKey }: OperacionalTabProps) {
   return (
     <div>
       {erroKpis && (
-        <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {erroKpis}
-        </div>
+        </AvisoFechavel>
       )}
       {loadingKpis ? (
         <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

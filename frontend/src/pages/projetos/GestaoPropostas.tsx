@@ -17,6 +17,7 @@ import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useSincronizarErp } from "../../hooks/useSincronizarErp";
 import { formatHoras } from "../../utils/horas";
 import { formatMoeda } from "../../utils/moeda";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Gestão Propostas (09/11/2026): gestão das propostas — o que foi vendido × o que as RATs executaram, o que é faturável, e as ações que mudam a
 // SITUAÇÃO da proposta (Finalizar: Em Execução -> Executada; Em Execução: Executada -> Em Execução). A mudança só vale quando o Senior confirma:
@@ -688,9 +689,9 @@ function ModalAcao({
         )}
         {erro && (
           // O servidor barrou o pedido (RAT Digitada/Fechada, sessão em curso, sessão pendente de RAT...): o motivo fica À VISTA, com as quebras de linha.
-          <div role="alert" className="whitespace-pre-line rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">
+          <AvisoFechavel className="whitespace-pre-line rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive" role="alert">
             {erro}
-          </div>
+          </AvisoFechavel>
         )}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onFechar} disabled={enviando} className={classeBotaoSecundario}>

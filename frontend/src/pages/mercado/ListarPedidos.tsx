@@ -11,6 +11,7 @@ import { TabelaPedidos } from "../../components/mercado/TabelaPedidos";
 import { DATA_EMBUTIDA, MolduraFiltro } from "../../components/ui/ControlesFiltro";
 import { campoListaFixa, campoParDatas } from "../../components/ui/padroesFiltros/campos";
 import { usePadroesTela } from "../../components/ui/padroesFiltros/usePadroesTela";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 type Visao = "lista" | "cliente" | "dash";
 
@@ -379,9 +380,9 @@ export function ListarPedidos() {
       </div>
 
       {erro && (
-        <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {erro}
-        </div>
+        </AvisoFechavel>
       )}
 
       {visao !== "dash" && (

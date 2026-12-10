@@ -23,6 +23,7 @@ import {
   formatarPerc,
   tomDaNota,
 } from "../../utils/gestao5s";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Questionário e detalhe de uma avaliação 5S. Mobile-first: um senso por vez, botões de nota
 // grandes, salvamento automático a cada resposta e barra de resultado fixa no rodapé. Sem permissão
@@ -141,7 +142,7 @@ export function Avaliacao5S() {
   if (erro) {
     return (
       <div>
-        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>
+        <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>
         <Link to="/5s/avaliacoes" className="mt-4 inline-block text-sm text-primary hover:underline">
           ← Voltar às avaliações
         </Link>

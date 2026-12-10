@@ -10,6 +10,7 @@ import { Tabs } from "../../components/ui/Tabs";
 import { ExecutivaTab } from "./fluxoCaixa/ExecutivaTab";
 import { RiscoTab } from "./fluxoCaixa/RiscoTab";
 import { OperacionalTab } from "./fluxoCaixa/OperacionalTab";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const API_BASE = "/api/financeiro/fluxo-caixa";
 
@@ -120,9 +121,9 @@ export function FluxoCaixa() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       <Tabs tabs={TABS} activeKey={activeTab} onChange={setActiveTab} />

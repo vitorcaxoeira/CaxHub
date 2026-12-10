@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { AgingBucketsChart, AgingBucket } from "../../../components/financeiro/AgingBucketsChart";
 import { DonutChart, DonutItem } from "../../../components/ui/DonutChart";
 import { ClientesRiscoTable } from "../../../components/financeiro/ClientesRiscoTable";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 const API_BASE = "/api/financeiro/fluxo-caixa";
 
@@ -64,7 +65,7 @@ export function RiscoTab({ empFilIds, refreshKey }: RiscoTabProps) {
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div>
           {erroAging ? (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">{erroAging}</div>
+            <AvisoFechavel className="rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">{erroAging}</AvisoFechavel>
           ) : loadingAging && buckets.length === 0 ? (
             <p className="text-sm text-muted">Carregando aging...</p>
           ) : (
@@ -74,9 +75,9 @@ export function RiscoTab({ empFilIds, refreshKey }: RiscoTabProps) {
 
         <div>
           {erroConcentracao ? (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
+            <AvisoFechavel className="rounded-lg border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
               {erroConcentracao}
-            </div>
+            </AvisoFechavel>
           ) : loadingConcentracao && !concentracao ? (
             <p className="text-sm text-muted">Carregando concentração...</p>
           ) : (

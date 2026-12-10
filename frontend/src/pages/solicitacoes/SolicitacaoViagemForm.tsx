@@ -24,6 +24,7 @@ import {
   type TipoItem,
   type Viajante,
 } from "../../utils/solicitacoesViagem";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface ClienteOpcao {
   codcli: number;
@@ -295,9 +296,9 @@ export function SolicitacaoViagemForm() {
       <p className="font-mono text-[10px] uppercase tracking-widest text-muted">Gestão de Solicitações</p>
       <h1 className="mt-1 font-display text-2xl font-bold text-foreground">{editando ? `Editar solicitação #${id}` : "Nova solicitação"}</h1>
       {modoAjuste && (
-        <p className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[12.5px] text-foreground">
+        <AvisoFechavel className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-[12.5px] text-foreground">
           Esta solicitação já foi aprovada: só é possível ajustar datas, horários e observações dos itens existentes. Para mudar quem viaja ou o tipo de serviço, cancele e abra uma nova.
-        </p>
+        </AvisoFechavel>
       )}
 
       {!modoAjuste && (

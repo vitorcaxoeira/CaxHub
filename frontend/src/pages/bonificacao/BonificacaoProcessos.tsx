@@ -8,6 +8,7 @@ import { EnquadrarConsultoresModal } from "./EnquadrarConsultoresModal";
 import { ImportarIndicadoresModal } from "./ImportarIndicadoresModal";
 import { RegraModal, type RegraDto } from "./RegraModal";
 import { classeFiltro, descreverFaixas, fmtCompetencia, fmtData, fmtMoeda, mensagemDe, Selo, useAcessoBonificacao, useProcessos, type DepartamentoAlvo } from "./comum";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Gestão de Bonificação › Processos: admin e administrativo editam; o gestor de um departamento-alvo só consulta os processos que gerencia. O cadastro do programa — dados e vigência, indicadores com suas regras por
 // vigência (faixas → pontos × valor base) e os consultores enquadrados (com os times Kyria que lideram/atendem, usados na apuração).
@@ -192,7 +193,7 @@ export function BonificacaoProcessos() {
         </p>
       )}
       {detalhe?.descricao && <p className="mb-3 text-[12.5px] text-muted">{detalhe.descricao}</p>}
-      {erro && <p className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       {!detalhe ? (
         selecionado != null && !erro ? <Skeleton className="h-40 w-full" /> : <p className="text-sm text-muted">Nenhum processo cadastrado.</p>
@@ -468,7 +469,7 @@ function sugestaoDeInicio(i: IndicadorDto): string {
 function Rodape({ erro, salvando, onFechar, onSalvar, rotulo = "Salvar", desabilitado = false }: { erro: string | null; salvando: boolean; onFechar: () => void; onSalvar: () => void; rotulo?: string; desabilitado?: boolean }) {
   return (
     <>
-      {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onFechar} disabled={salvando} className={classeBotaoSecundario}>
           Cancelar

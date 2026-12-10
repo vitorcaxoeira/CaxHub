@@ -1,3 +1,4 @@
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 import axios from "axios";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal } from "../../components/ui/Modal";
@@ -173,11 +174,11 @@ export function IndicadoresRentabilidade() {
       </p>
 
       {erro && (
-        <p className={cn(ERRO_BOX, "mb-4")} role="alert">
+        <AvisoFechavel className={cn(ERRO_BOX, "mb-4")} role="alert">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
-      {aviso && <p className="mb-4 rounded-md border border-border bg-surface-2 px-4 py-2.5 text-sm text-foreground">{aviso}</p>}
+      {aviso && <AvisoFechavel className="mb-4 rounded-md border border-border bg-surface-2 px-4 py-2.5 text-sm text-foreground">{aviso}</AvisoFechavel>}
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         <div className="overflow-x-auto">
@@ -491,9 +492,9 @@ function EditorIndicador({
         )}
 
         {erroServidor && (
-          <p className={ERRO_BOX} role="alert">
+          <AvisoFechavel className={ERRO_BOX} role="alert">
             {erroServidor}
-          </p>
+          </AvisoFechavel>
         )}
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs text-destructive">{problema && (d.codigo || d.rotulo || d.formulaTexto) ? problema : ""}</span>
@@ -597,9 +598,9 @@ function ModalImportar({ existentes, onFechar, onImportado }: { existentes: numb
           </label>
         </fieldset>
         {erro && (
-          <p className={ERRO_BOX} role="alert">
+          <AvisoFechavel className={ERRO_BOX} role="alert">
             {erro}
-          </p>
+          </AvisoFechavel>
         )}
         <div className="flex justify-end gap-2">
           <button type="button" className={BOTAO} onClick={onFechar}>
@@ -648,7 +649,7 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
         <Campo rotulo="Mês analisado">
           <input id="diag-mes" type="month" className={cn(CONTROLE, "w-44")} value={mes} onChange={(e) => setMes(e.target.value)} />
         </Campo>
-        {erro && <p className={ERRO_BOX}>{erro}</p>}
+        {erro && <AvisoFechavel className={ERRO_BOX}>{erro}</AvisoFechavel>}
         {carregando && <Skeleton className="h-24 w-full" />}
         {!carregando && dados && (
           <>

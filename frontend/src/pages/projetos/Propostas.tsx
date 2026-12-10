@@ -17,6 +17,7 @@ import { RankingRepresentantes } from "../../components/projetos/RankingRepresen
 import { TendenciaMensalPropostas, PontoTendenciaMensal } from "../../components/projetos/TendenciaMensalPropostas";
 import { AgingPipelineChart, AgingBucketPropostas } from "../../components/projetos/AgingPipelineChart";
 import { Skeleton } from "../../components/ui/Skeleton";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const API_BASE = "/api/projetos/propostas";
 
@@ -377,9 +378,9 @@ export function Propostas() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {loadingResumo ? (
@@ -423,7 +424,7 @@ export function Propostas() {
       )}
 
       {erroEficiencia ? (
-        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroEficiencia}</div>
+        <AvisoFechavel className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroEficiencia}</AvisoFechavel>
       ) : loadingEficiencia && !eficiencia ? (
         <p className="mb-6 text-sm text-muted">Carregando eficiência comercial...</p>
       ) : (
@@ -431,7 +432,7 @@ export function Propostas() {
       )}
 
       {erroAlertas ? (
-        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroAlertas}</div>
+        <AvisoFechavel className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroAlertas}</AvisoFechavel>
       ) : loadingAlertas && !alertasDados ? (
         <p className="mb-6 text-sm text-muted">Carregando alertas...</p>
       ) : (
@@ -447,7 +448,7 @@ export function Propostas() {
       )}
 
       {erroComposicao ? (
-        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroComposicao}</div>
+        <AvisoFechavel className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroComposicao}</AvisoFechavel>
       ) : loadingComposicao && !composicao ? (
         <p className="mb-6 text-sm text-muted">Carregando composição do pipeline...</p>
       ) : (
@@ -467,7 +468,7 @@ export function Propostas() {
 
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         {erroTendencia ? (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroTendencia}</div>
+          <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroTendencia}</AvisoFechavel>
         ) : loadingTendencia && tendenciaMensal.length === 0 ? (
           <p className="text-sm text-muted">Carregando evolução mensal...</p>
         ) : (
@@ -475,7 +476,7 @@ export function Propostas() {
         )}
 
         {erroAging ? (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroAging}</div>
+          <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erroAging}</AvisoFechavel>
         ) : loadingAging && agingBuckets.length === 0 ? (
           <p className="text-sm text-muted">Carregando aging do pipeline...</p>
         ) : (

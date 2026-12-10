@@ -5,6 +5,7 @@ import { Tabs } from "../../components/ui/Tabs";
 import { HistoricoContextual } from "../../components/auditoria/HistoricoContextual";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { toneBadge, type Tone } from "../../components/ui/badges";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface RatDetalhe {
   id: number;
@@ -137,9 +138,9 @@ export function RatVisualizacao() {
       {loading && <p className="mt-4 text-sm text-muted">Carregando RAT...</p>}
 
       {erro && (
-        <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {rat && (
@@ -156,11 +157,11 @@ export function RatVisualizacao() {
           </div>
 
           {rat.removidoEmSenior && (
-            <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-foreground">
+            <AvisoFechavel className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-foreground">
               <span className="font-semibold">Esta RAT não existe mais no Senior.</span> Ela sumiu da consulta ao
               ERP em {formatData(rat.removidoEmSenior)} — os dados abaixo são o último retrato que o CaxHub
               recebeu antes disso.
-            </div>
+            </AvisoFechavel>
           )}
 
           <Tabs

@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { MultiSelectDropdown, MultiSelectOption } from "../../components/ui/MultiSelectDropdown";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // ---------------------------------------------------------------------------
 // Tela de administração do Modo Painel/TV — molde de DepartamentoGrupoContabil.tsx (GET
@@ -365,7 +366,7 @@ function CartaoPainelTv({
         )}
       </div>
 
-      {erro && <p className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erro}</AvisoFechavel>}
     </div>
   );
 }
@@ -410,7 +411,7 @@ export function PaineisTv() {
         um fica no ar e se os dados são atualizados antes de aparecer. Crie a conta em Administração &gt; Usuários primeiro.
       </p>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       {loading && (
         <div className="space-y-3">

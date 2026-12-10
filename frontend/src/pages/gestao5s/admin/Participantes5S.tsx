@@ -9,6 +9,7 @@ import { Skeleton } from "../../../components/ui/Skeleton";
 import { useToast } from "../../../components/ui/Toast";
 import { mensagemDeErro } from "../../../utils/gestao5s";
 import { PAPEL_ROTULO, Papel5S } from "../../../utils/gestao5s";
+import { AvisoFechavel } from "../../../components/ui/AvisoFechavel";
 
 interface Participante {
   id: number;
@@ -133,7 +134,7 @@ export function Participantes5S() {
         </button>
       </div>
 
-      {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       <TabelaLocal<Participante, AcoesParticipante>
         chave="gestao5s.participantes"

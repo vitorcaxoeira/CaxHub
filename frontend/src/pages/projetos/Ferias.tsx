@@ -10,6 +10,7 @@ import { Modal } from "../../components/ui/Modal";
 import { useToast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { MESES, type Aquisitivo, type Gozo, type MesDaMedia, type Simulacao, dataBr, hhhmm, hhhmmDeHoras, lerHoras, mensagemDeErro, moeda } from "../../lib/feriasCalendario";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface LinhaResumo {
   codemp: number;
@@ -197,7 +198,7 @@ export function Ferias() {
         do consultor e saem da meta.
       </p>
 
-      {erro && <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
 
       <div className="mt-4">
         <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar consultor ou departamento…" aria-label="Buscar consultor" className={cn(campo, "max-w-sm")} />
@@ -272,7 +273,7 @@ function ModalConsultor({ linha, onFechar, onMudou }: { linha: LinhaResumo; onFe
 
   return (
     <Modal open onClose={onFechar} title={linha.nome} subtitulo={linha.departamento ?? undefined} className="max-w-3xl" fecharPorFora={vista.tipo === "detalhe"}>
-      {erro && <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
+      {erro && <AvisoFechavel className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</AvisoFechavel>}
       {!detalhe && !erro && <p className="text-sm text-muted">Carregando...</p>}
 
       {detalhe && vista.tipo === "detalhe" && (

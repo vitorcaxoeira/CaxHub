@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toneBadge, type Tone } from "../../components/ui/badges";
 import { ItensDoPedido, type ItemProdutoDto, type ItemServicoDto } from "./ItensDoPedido";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface PedidoDetalhe {
   codemp: number;
@@ -103,9 +104,9 @@ export function PedidoVisualizacao() {
       {loading && <p className="mt-4 text-sm text-muted">Carregando pedido...</p>}
 
       {erro && (
-        <p className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {pedido && (
@@ -121,11 +122,11 @@ export function PedidoVisualizacao() {
           </div>
 
           {pedido.removidoEmSenior && (
-            <div className="mb-6 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-foreground">
+            <AvisoFechavel className="mb-6 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-foreground">
               <span className="font-semibold">Este pedido não existe mais no Senior.</span> Ele sumiu da consulta ao
               ERP em {dateFormatter.format(new Date(pedido.removidoEmSenior))} e por isso não aparece mais nas
               listagens nem nos indicadores. Os dados abaixo são o último retrato que o CaxHub recebeu.
-            </div>
+            </AvisoFechavel>
           )}
 
           <div className="space-y-4">

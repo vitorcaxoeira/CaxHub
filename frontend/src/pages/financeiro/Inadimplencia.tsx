@@ -9,6 +9,7 @@ import { RankingBarra, RankingItem } from "../../components/ui/RankingBarra";
 import { CurvaABC, ClasseABC } from "../../components/financeiro/CurvaABC";
 import { InadimplenciaTable } from "../../components/financeiro/InadimplenciaTable";
 import { KpiTile, KpiTileSkeleton } from "../../components/ui/KpiTile";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 const API_BASE = "/api/financeiro/inadimplencia";
 
@@ -146,9 +147,9 @@ export function Inadimplencia() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       {loadingResumo ? (

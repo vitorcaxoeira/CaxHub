@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ListaComputadores, ComputadorConectado } from "../desktop/ListaComputadores";
 import { Modal } from "../ui/Modal";
 import { Skeleton } from "../ui/Skeleton";
+import { AvisoFechavel } from "../ui/AvisoFechavel";
 
 // Modal da tela de Usuários: os computadores com o CaxHub Desktop conectado de UM usuário, com a
 // mesma lista do Meu perfil. O administrador pode desconectar (PC perdido, colaborador que saiu):
@@ -54,9 +55,9 @@ export function ModalComputadoresUsuario({
     <Modal open onClose={onFechar} title="Computadores conectados" subtitulo={usuario.nome}>
       <div className="p-4">
         {erro && (
-          <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <AvisoFechavel className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {erro}
-          </p>
+          </AvisoFechavel>
         )}
         {computadores === null && !erro && <Skeleton className="h-14 w-full rounded-md" />}
         {computadores !== null && computadores.length > 0 && (

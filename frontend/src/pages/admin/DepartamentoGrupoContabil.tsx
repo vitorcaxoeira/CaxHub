@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import { MultiSelectDropdown, MultiSelectOption } from "../../components/ui/MultiSelectDropdown";
 import { Skeleton } from "../../components/ui/Skeleton";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface DepartamentoRow {
   codemp: number;
@@ -82,7 +83,7 @@ export function DepartamentoGrupoContabil() {
       </p>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</p>
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">{erro}</AvisoFechavel>
       )}
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">

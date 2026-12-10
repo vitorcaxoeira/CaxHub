@@ -5,6 +5,7 @@ import { Avatar } from "../../components/ui/Avatar";
 import { Modal } from "../../components/ui/Modal";
 import { Spinner } from "../../components/ui/Spinner";
 import { fmtData, mensagemDe } from "./comum";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 // Gestão de Bonificação › Processos › Enquadrar consultores: o mesmo método do modal "Alocar consultores" do cronograma. O seletor de Departamento começa nos alvos do
 // processo (mas aceita qualquer um com time), a lista mostra o time com avatar, e a seleção é ACUMULADA entre departamentos (monta-se um time misto). Vigência e times do
@@ -162,7 +163,7 @@ export function EnquadrarConsultoresModal({ processoId, processoNome, vigenciaIn
             <Spinner className="h-5 w-5" />
           </div>
         ) : departamentos.length === 0 ? (
-          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">Nenhum departamento com time cadastrado.</p>
+          <AvisoFechavel className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">Nenhum departamento com time cadastrado.</AvisoFechavel>
         ) : (
           <label className="block">
             <span className="mb-1 block text-[11.5px] font-medium text-muted">Departamento</span>
@@ -183,9 +184,9 @@ export function EnquadrarConsultoresModal({ processoId, processoNome, vigenciaIn
               <Spinner className="h-5 w-5" />
             </div>
           ) : erroLista ? (
-            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erroLista}</p>
+            <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{erroLista}</AvisoFechavel>
           ) : (consultores?.length ?? 0) === 0 ? (
-            <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">Nenhum consultor no time de {departamento.rotulo}: escolha outro departamento acima.</p>
+            <AvisoFechavel className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">Nenhum consultor no time de {departamento.rotulo}: escolha outro departamento acima.</AvisoFechavel>
           ) : (
             <div>
               <p className="mb-1.5 text-[11.5px] font-medium text-muted">
@@ -248,7 +249,7 @@ export function EnquadrarConsultoresModal({ processoId, processoNome, vigenciaIn
         </div>
 
         {erro && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive" role="alert">
+          <AvisoFechavel className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive" role="alert">
             <p>{erro}</p>
             {errosLote.length > 0 && (
               <ul className="mt-1 list-disc pl-5">
@@ -259,7 +260,7 @@ export function EnquadrarConsultoresModal({ processoId, processoNome, vigenciaIn
                 ))}
               </ul>
             )}
-          </div>
+          </AvisoFechavel>
         )}
 
         <div className="flex justify-end gap-3 border-t border-border pt-3">

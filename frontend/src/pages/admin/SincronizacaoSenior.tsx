@@ -11,6 +11,7 @@ import { Tabs } from "../../components/ui/Tabs";
 import { copiarParaAreaDeTransferencia } from "../../utils/clipboard";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { PainelSituacaoProposta } from "./PainelSituacaoProposta";
+import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
 
 interface ItemSincronizacao {
   id: number;
@@ -392,9 +393,9 @@ function PainelAtividades() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
@@ -608,9 +609,9 @@ function PainelAtividades() {
             {previewCarregando ? (
               <Skeleton className="h-24 w-full" />
             ) : previewErro ? (
-              <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
+              <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
                 {previewErro}
-              </p>
+              </AvisoFechavel>
             ) : preview ? (
               <>
                 <pre className="overflow-x-auto rounded-md bg-surface-2 p-3 text-[12px] text-foreground">
@@ -952,9 +953,9 @@ function PainelDespesas() {
       </div>
 
       {erro && (
-        <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <AvisoFechavel className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {erro}
-        </p>
+        </AvisoFechavel>
       )}
 
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
@@ -1134,9 +1135,9 @@ function PainelDespesas() {
             {previewCarregando ? (
               <Skeleton className="h-24 w-full" />
             ) : previewErro ? (
-              <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
+              <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
                 {previewErro}
-              </p>
+              </AvisoFechavel>
             ) : preview ? (
               <>
                 <pre className="overflow-x-auto rounded-md bg-surface-2 p-3 text-[12px] text-foreground">
