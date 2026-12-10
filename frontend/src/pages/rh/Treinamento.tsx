@@ -9,7 +9,8 @@ import { RespostaBase, useRh } from "../../components/rh/useRh";
 // Pessoas › Treinamento: indicadores de certificação da Universidade Corporativa Senior (relatório importado pelo DHO em Treinamento › Importar)
 // no lugar das abas Treinamento, Gráfico TR e Apresentação TR da planilha "Indicadores DHO". A situação é a de hoje; as provas contam pela data
 // no período. O bloco "Treinamentos e investimento" vem dos cursos cadastrados em Treinamento › Treinamentos (tabela "Custo Real" da planilha).
-// Horas de PDI entram na fase 3. Os números abrem os dados de origem em modal.
+// O bloco "PDI" vem do PDI da Senior X (espelho diário) e das horas de estudo do Start/Stop de Treinamento › Meu PDI. Os números abrem os dados de
+// origem em modal.
 
 interface Item {
   rotulo: string;
@@ -47,6 +48,17 @@ interface RespostaTreinamento extends RespostaBase {
     investimento: number;
     participacoesPendentes: number;
   };
+  pdi: {
+    horas: number;
+    sessoes: number;
+    pessoasEstudaram: number;
+    pessoasComPdi: number;
+    acoesAbertas: number;
+    acoesAtrasadas: number;
+    acoesConcluidas: number;
+  };
+  horasPdiPorMes: { mes: string; rotulo: string; valor: number }[];
+  horasPdiPorPessoa: Item[];
   porModalidade: Item[];
   investimentoPorCurso: Item[];
   horasPorPessoa: Item[];
@@ -236,6 +248,52 @@ export function Treinamento() {
             </Painel>
             <Painel titulo="Horas de treinamento por pessoa" descricao="Top 15 · clique para ver os cursos da pessoa">
               <BarrasH itens={d.horasPorPessoa} formato={fmtHoras} aoClicar={porGrupo("pessoaTreinamento")} vazio="Ninguém com horas de treinamento no período." />
+            </Painel>
+          </GradeDePaineis>
+
+          <h2 className="mt-2 font-display text-lg font-semibold text-foreground">PDI e horas de estudo</h2>
+          <GradeKpis colunas={4}>
+            <Kpi
+              rotulo="Horas de estudo do PDI"
+              valor={fmtHoras(d.pdi.horas)}
+              sub={`${fmtInt(d.pdi.sessoes)} sessões · ${fmtInt(d.pdi.pessoasEstudaram)} pessoas`}
+              onClick={abrir({ indicador: "horasPdi" })}
+              bomQuando="subir"
+              ajuda="Soma das sessões de estudo (Start/Stop em Treinamento › Meu PDI) que começaram no período, pelo dia de Brasília."
+            />
+            <Kpi
+              rotulo="Pessoas com PDI em aberto"
+              valor={fmtInt(d.pdi.pessoasComPdi)}
+              sub={`${fmtInt(d.pdi.acoesAbertas)} ações abertas`}
+              onClick={abrir({ indicador: "pessoasComPdi" })}
+              ajuda="Pessoas com ao menos uma ação do PDI não iniciada ou em andamento hoje, na Senior X."
+            />
+            <Kpi
+              rotulo="Ações do PDI atrasadas"
+              valor={fmtInt(d.pdi.acoesAtrasadas)}
+              tom={d.pdi.acoesAtrasadas ? "atencao" : "neutro"}
+              onClick={abrir({ indicador: "acoesPdiAtrasadas" })}
+              ajuda="Ações abertas com prazo antes de hoje."
+            />
+            <Kpi
+              rotulo="Ações do PDI concluídas"
+              valor={fmtInt(d.pdi.acoesConcluidas)}
+              onClick={abrir({ indicador: "acoesPdiConcluidas" })}
+              bomQuando="subir"
+              ajuda="Ações concluídas na Senior X com a última atualização no período (a Senior X não informa a data de conclusão)."
+            />
+          </GradeKpis>
+          <GradeDePaineis colunas={2}>
+            <Painel titulo="Horas de estudo do PDI por mês" descricao="Sessões do Start/Stop · clique no mês para ver">
+              <Colunas
+                pontos={d.horasPdiPorMes.map((m) => ({ rotulo: m.rotulo, valores: [m.valor] }))}
+                series={[{ nome: "Horas", cor: "primary" }]}
+                formato={fmtHoras}
+                aoClicar={(i) => (d.horasPdiPorMes[i].valor ? abrir({ indicador: "mesPdi", mes: d.horasPdiPorMes[i].mes }) : undefined)}
+              />
+            </Painel>
+            <Painel titulo="Horas de estudo do PDI por pessoa" descricao="Top 15 no período · clique para ver as sessões">
+              <BarrasH itens={d.horasPdiPorPessoa} formato={fmtHoras} aoClicar={porGrupo("pessoaPdi")} vazio="Ninguém registrou estudo do PDI no período." />
             </Painel>
           </GradeDePaineis>
 

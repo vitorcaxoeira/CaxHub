@@ -1,4 +1,4 @@
-import { data, horas, inteiro, moeda, simNao, tabela, texto } from "./campos";
+import { data, horas, inteiro, moeda, percentual, simNao, tabela, texto } from "./campos";
 import { fmtDec } from "../formato";
 
 // Linhas do detalhe de origem do Treinamento (GET /rh/treinamento/detalhe): certificações (situação de hoje), provas (tentativas do período) e
@@ -39,6 +39,30 @@ export interface ParticipacaoDeOrigem {
   pendente: boolean;
 }
 
+export interface SessaoPdiDeOrigem {
+  id: number;
+  colaborador: string | null;
+  objetivo: string;
+  acao: string;
+  inicio: string;
+  mes: string;
+  horas: number;
+  motivoParada: string | null;
+}
+
+export interface AcaoPdiDeOrigem {
+  id: string;
+  colaborador: string | null;
+  objetivo: string;
+  acao: string;
+  prazo: string | null;
+  situacao: string;
+  percentual: number | null;
+  atualizadaEm: string | null;
+  atrasada: boolean;
+  horas: number;
+}
+
 export const TIPOS_TREINAMENTO = {
   certificacoes: tabela<CertificacaoDeOrigem>("rh.treinamento.origem.certificacoes", [
     texto<CertificacaoDeOrigem>("aluno", "Aluno (Universidade)", 220, { fixa: true, resumos: ["contagem"] }),
@@ -59,6 +83,25 @@ export const TIPOS_TREINAMENTO = {
     texto<ProvaDeOrigem>("resultado", "Resultado", 120),
     texto<ProvaDeOrigem>("situacao", "Situação na Senior", 160, { ocultaPorPadrao: true }),
     texto<ProvaDeOrigem>("colaborador", "Colaborador (HCM)", 220, { ocultaPorPadrao: true }),
+  ]),
+  sessoesPdi: tabela<SessaoPdiDeOrigem>("rh.treinamento.origem.sessoes-pdi", [
+    data<SessaoPdiDeOrigem>("inicio", "Dia"),
+    texto<SessaoPdiDeOrigem>("colaborador", "Colaborador", 220, { fixa: true, resumos: ["contagem"] }),
+    horas<SessaoPdiDeOrigem>("horas", "Horas", 90, { resumos: ["soma"] }),
+    texto<SessaoPdiDeOrigem>("acao", "Ação do PDI", 280),
+    texto<SessaoPdiDeOrigem>("objetivo", "Objetivo", 260),
+    texto<SessaoPdiDeOrigem>("motivoParada", "Como terminou", 150, { ocultaPorPadrao: true }),
+  ]),
+  acoesPdi: tabela<AcaoPdiDeOrigem>("rh.treinamento.origem.acoes-pdi", [
+    texto<AcaoPdiDeOrigem>("colaborador", "Colaborador", 220, { fixa: true, resumos: ["contagem"] }),
+    texto<AcaoPdiDeOrigem>("acao", "Ação", 280),
+    texto<AcaoPdiDeOrigem>("objetivo", "Objetivo", 260),
+    data<AcaoPdiDeOrigem>("prazo", "Prazo"),
+    texto<AcaoPdiDeOrigem>("situacao", "Situação", 130),
+    percentual<AcaoPdiDeOrigem>("percentual", "Andamento"),
+    horas<AcaoPdiDeOrigem>("horas", "Horas de estudo", 120, { resumos: ["soma"] }),
+    simNao<AcaoPdiDeOrigem>("atrasada", "Atrasada", 100),
+    data<AcaoPdiDeOrigem>("atualizadaEm", "Atualizada na Senior X", 170, { ocultaPorPadrao: true }),
   ]),
   participacoes: tabela<ParticipacaoDeOrigem>("rh.treinamento.origem.participacoes", [
     texto<ParticipacaoDeOrigem>("curso", "Treinamento", 280, { fixa: true, resumos: ["contagem"] }),

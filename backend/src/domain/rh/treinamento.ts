@@ -17,6 +17,8 @@ import { CUSTO_HORAS_SQL, cursoNoPeriodo, VALOR_HORA_SQL } from "../treinamento/
 // Fase 2: treinamentos e custos (Treinamento › Treinamentos). Mesmas contas da tabela "Custo Real" da planilha: custo das horas = horas ×
 // valor/hora; valor do curso = inscrição + viagem; investimento = soma dos dois. Período pela data de início do curso (sem data, pelo ano).
 // Com filtro de pessoa, o valor do curso entra RATEADO igual entre os participantes; sem filtro, inteiro (inclusive curso sem participante).
+// Fase 3: PDI da Senior X (espelho seniorx_pdi_*) e horas de estudo do Start/Stop (treinamento_pdi_sessoes). Hora conta pelo dia de Brasília do
+// início da sessão; ação concluída conta pela última atualização na Senior X (a API não traz a data de conclusão); atrasada = aberta com prazo vencido hoje.
 
 export interface CertificacaoPainel {
   id: number;
@@ -56,6 +58,70 @@ export interface ParticipacaoPainel {
   investimento: number;
   pendente: boolean;
 }
+
+export interface SessaoPdiPainel {
+  id: number;
+  colaborador: string | null;
+  objetivo: string;
+  acao: string;
+  inicio: string;
+  mes: string;
+  horas: number;
+  motivoParada: string | null;
+}
+
+export interface AcaoPdiPainel {
+  id: string;
+  colaborador: string | null;
+  objetivo: string;
+  acao: string;
+  prazo: string | null;
+  situacao: string;
+  percentual: number | null;
+  atualizadaEm: string | null;
+  atrasada: boolean;
+  horas: number;
+}
+
+const SITUACAO_PDI: Record<string, string> = { NOT_STARTED: "Não iniciada", IN_PROGRESS: "Em andamento", DONE: "Concluída", CANCELLED: "Cancelada" };
+const MOTIVO_PARADA_PDI: Record<string, string> = { manual: "Parada pela pessoa", pagina_fechada: "Página fechada", fim_do_dia: "Virada do dia", ajuste: "Ajustada" };
+
+/** Sessões de estudo do PDI encerradas no período (dia de Brasília do início), de quem passa no filtro de pessoa. */
+export async function sessoesPdiDoFiltro(f: FiltroRh): Promise<SessaoPdiPainel[]> {
+  const linhas = await consulta<SessaoPdiPainel>(Prisma.sql`
+    SELECT s.id, col.nomfun AS colaborador, o.descricao AS objetivo, a.descricao AS acao, to_char(s.inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS inicio,
+           to_char(s.inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS mes,
+           round((extract(epoch FROM s.fim - s.inicio) / 3600)::numeric, 4)::float8 AS horas, s.motivo_parada AS "motivoParada"
+    FROM treinamento_pdi_sessoes s
+    JOIN seniorx_pdi_acoes a ON a.id = s.acao_id
+    JOIN seniorx_pdi_objetivos o ON o.id = a.objetivo_id
+    JOIN hcm_colaboradores col ON col.numemp = s.numemp AND col.tipcol = s.tipcol AND col.numcad = s.numcad
+    WHERE s.excluida_em IS NULL AND s.fim IS NOT NULL
+      AND (s.inicio AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN ${f.de}::date AND ${f.ate}::date
+      AND ${condicoesColaborador(f, "col")}
+    ORDER BY s.inicio`);
+  return linhas.map((l) => ({ ...l, motivoParada: l.motivoParada ? MOTIVO_PARADA_PDI[l.motivoParada] ?? l.motivoParada : null }));
+}
+
+/** Ações do PDI (sem removidas e sem objetivo cancelado) de quem passa no filtro de pessoa, com as horas de estudo de todo o histórico. */
+export async function acoesPdiDoFiltro(f: FiltroRh, hoje: string): Promise<AcaoPdiPainel[]> {
+  const linhas = await consulta<AcaoPdiPainel>(Prisma.sql`
+    SELECT a.id, col.nomfun AS colaborador, o.descricao AS objetivo, a.descricao AS acao, a.prazo::text AS prazo, a.situacao,
+           a.percentual::float8 AS percentual, a.atualizado_em_senior::text AS "atualizadaEm",
+           (a.situacao IN ('NOT_STARTED','IN_PROGRESS') AND a.prazo < ${hoje}::date) AS atrasada,
+           COALESCE((SELECT sum(extract(epoch FROM s.fim - s.inicio)) / 3600 FROM treinamento_pdi_sessoes s
+                     WHERE s.acao_id = a.id AND s.excluida_em IS NULL AND s.fim IS NOT NULL), 0)::float8 AS horas
+    FROM seniorx_pdi_acoes a
+    JOIN seniorx_pdi_objetivos o ON o.id = a.objetivo_id
+    JOIN hcm_colaboradores col ON col.numemp = o.numemp AND col.tipcol = o.tipcol AND col.numcad = o.numcad
+    WHERE a.removido_em_senior IS NULL AND o.removido_em_senior IS NULL AND o.situacao <> 'CANCELLED' AND ${condicoesColaborador(f, "col")}
+    ORDER BY col.nomfun, a.prazo NULLS LAST`);
+  return linhas.map((l) => ({ ...l, situacao: SITUACAO_PDI[l.situacao] ?? l.situacao, horas: Math.round(l.horas * 100) / 100 }));
+}
+
+const ABERTA_PDI = (a: AcaoPdiPainel) => a.situacao === "Não iniciada" || a.situacao === "Em andamento";
+const concluidaNoPeriodo = (a: AcaoPdiPainel, f: FiltroRh) => a.situacao === "Concluída" && !!a.atualizadaEm && a.atualizadaEm.slice(0, 10) >= f.de && a.atualizadaEm.slice(0, 10) <= f.ate;
+const horasDe = (linhas: { horas: number }[]) => Math.round(linhas.reduce((t, l) => t + l.horas, 0) * 100) / 100;
 
 const VALIDAS: SituacaoCertificacao[] = ["vigente", "vencendo", "equivalencia"];
 const ORDEM_SITUACOES = Object.keys(SITUACAO_CERTIFICACAO_ROTULO) as SituacaoCertificacao[];
@@ -160,6 +226,15 @@ function somarPor(linhas: ParticipacaoPainel[], chave: (l: ParticipacaoPainel) =
     .sort((a, b) => b.valor - a.valor || a.rotulo.localeCompare(b.rotulo));
 }
 
+function somarPorHoras(linhas: SessaoPdiPainel[]) {
+  const mapa = new Map<string, number>();
+  for (const l of linhas) if (l.colaborador) mapa.set(l.colaborador, (mapa.get(l.colaborador) ?? 0) + l.horas);
+  return [...mapa.entries()]
+    .map(([rotulo, valor]) => ({ rotulo, valor: Math.round(valor * 100) / 100 }))
+    .sort((a, b) => b.valor - a.valor || a.rotulo.localeCompare(b.rotulo))
+    .slice(0, 15);
+}
+
 /** Provas "realizadas" como a planilha conta: aprovadas + reprovadas (não iniciado/pendente ficam de fora). */
 const realizadas = (p: ProvaPainel[]) => p.filter((x) => x.resultado !== "Outra");
 const taxa = (aprov: number, total: number) => (total ? Math.round((aprov / total) * 1000) / 10 : null);
@@ -183,11 +258,13 @@ function contarPor<T>(linhas: T[], chave: (l: T) => string, ordem?: string[]) {
 const pessoaDe = (l: { colaborador: string | null; aluno: string }) => l.colaborador ?? `${l.aluno} (sem vínculo)`;
 
 export async function treinamento(f: FiltroRh, _individual = true, hoje = hojeIso()) {
-  const [certs, provas, ultima, part] = await Promise.all([
+  const [certs, provas, ultima, part, sessoesPdi, acoesPdi] = await Promise.all([
     certificacoesDoFiltro(f, hoje),
     provasDoFiltro(f),
     prisma.treinamentoImportacao.findFirst({ orderBy: { importadoEm: "desc" }, select: { importadoEm: true, emitidoEm: true } }),
     participacoesDoFiltro(f),
+    sessoesPdiDoFiltro(f),
+    acoesPdiDoFiltro(f, hoje),
   ]);
   const cursos = new Map(part.map((p) => [p.cursoId, p.modalidade]));
   const validas = certs.filter((c) => VALIDAS.includes(c.situacaoCodigo));
@@ -217,6 +294,17 @@ export async function treinamento(f: FiltroRh, _individual = true, hoje = hojeIs
       investimento: soma(part, "investimento"),
       participacoesPendentes: part.filter((p) => p.pendente).length,
     },
+    pdi: {
+      horas: horasDe(sessoesPdi),
+      sessoes: sessoesPdi.length,
+      pessoasEstudaram: new Set(sessoesPdi.map((x) => x.colaborador)).size,
+      pessoasComPdi: new Set(acoesPdi.filter(ABERTA_PDI).map((x) => x.colaborador)).size,
+      acoesAbertas: acoesPdi.filter(ABERTA_PDI).length,
+      acoesAtrasadas: acoesPdi.filter((x) => x.atrasada).length,
+      acoesConcluidas: acoesPdi.filter((x) => concluidaNoPeriodo(x, f)).length,
+    },
+    horasPdiPorMes: mesesDoPeriodo(f).map((mes) => ({ mes, rotulo: rotuloMes(mes), valor: horasDe(sessoesPdi.filter((x) => x.mes === mes)) })),
+    horasPdiPorPessoa: somarPorHoras(sessoesPdi),
     porModalidade: contarPor([...cursos.values()], (m) => m, ["Presencial", "Online"]),
     investimentoPorCurso: somarPor(part, (p) => p.curso, "investimento").slice(0, 15),
     horasPorPessoa: somarPor(part.filter((p) => p.colaborador), (p) => p.colaborador!, "horas").slice(0, 15),
@@ -247,7 +335,11 @@ export const INDICADORES_TREINAMENTO = [
   "validas", "vencendo", "vencidas", "pessoas", "realizadas", "aprovadas", "taxa",
   "situacao", "mes", "vencimentoMes", "pessoa", "trilha",
   "treinamentos", "modalidade", "horasTreinamento", "valorCursos", "custoHoras", "investimento", "curso", "pessoaTreinamento",
+  "horasPdi", "mesPdi", "pessoaPdi", "pessoasComPdi", "acoesPdiAbertas", "acoesPdiAtrasadas", "acoesPdiConcluidas",
 ] as const;
+
+const NOTA_PDI =
+  "PDI da Senior X (objetivos e ações importados todo dia, só leitura) e horas de estudo registradas no Start/Stop de Treinamento › Meu PDI. A hora conta no dia de Brasília em que a sessão começou; sessão excluída pelo gestor não conta. A Senior X não informa a data de conclusão da ação: \"concluída no período\" usa a última atualização dela na Senior X.";
 
 const NOTA_CURSO =
   "Treinamentos cadastrados em Treinamento › Treinamentos com início no período (sem data, pelo ano). Custo das horas = horas × valor/hora (o informado pelo DHO vale por cima do sugerido); valor do curso = inscrição + viagem, rateado igual entre os participantes; investimento = custo das horas + valor do curso.";
@@ -364,6 +456,51 @@ export async function detalheTreinamento(f: FiltroRh, p: PedidoDeDetalhe, indivi
         individual,
         "curso",
         ["horas", "custoHoras", "valorCurso", "investimento"]
+      );
+    }
+    case "horasPdi":
+    case "mesPdi":
+    case "pessoaPdi": {
+      let linhas = await sessoesPdiDoFiltro(f);
+      let titulo = "Horas de estudo do PDI";
+      if (p.indicador === "mesPdi") {
+        const mes = exigirMes(p);
+        linhas = linhas.filter((x) => x.mes === mes);
+        titulo = `Horas de estudo do PDI em ${rotuloMes(mes)}`;
+      }
+      if (p.indicador === "pessoaPdi") {
+        const g = exigirGrupo(p);
+        linhas = linhas.filter((x) => x.colaborador === g);
+        titulo = `Horas de estudo do PDI: ${g}`;
+      }
+      const valor = horasDe(linhas);
+      return respostaDeOrigem<SessaoPdiPainel>(
+        {
+          tipoLinha: "sessoesPdi", formato: "horas", titulo, subtitulo: periodo, valor,
+          conta: [{ rotulo: titulo, conta: `soma de ${linhas.length} sessões de estudo (Start/Stop) = ${numBr(valor)} h` }],
+          nota: NOTA_PDI, linhas,
+        },
+        individual, "colaborador", ["horas"]
+      );
+    }
+    case "pessoasComPdi":
+    case "acoesPdiAbertas":
+    case "acoesPdiAtrasadas":
+    case "acoesPdiConcluidas": {
+      const todas = await acoesPdiDoFiltro(f, hoje);
+      const linhas =
+        p.indicador === "acoesPdiAtrasadas" ? todas.filter((x) => x.atrasada)
+        : p.indicador === "acoesPdiConcluidas" ? todas.filter((x) => concluidaNoPeriodo(x, f))
+        : todas.filter(ABERTA_PDI);
+      const pessoas = new Set(linhas.map((x) => x.colaborador)).size;
+      const [titulo, valor, conta] =
+        p.indicador === "pessoasComPdi" ? ["Pessoas com PDI em aberto", pessoas, `pessoas com ação não iniciada ou em andamento = ${pessoas}`]
+        : p.indicador === "acoesPdiAtrasadas" ? ["Ações do PDI atrasadas", linhas.length, `ações abertas com prazo antes de hoje = ${linhas.length}`]
+        : p.indicador === "acoesPdiConcluidas" ? ["Ações do PDI concluídas no período", linhas.length, `ações concluídas com última atualização na Senior X no período = ${linhas.length}`]
+        : ["Ações do PDI em aberto", linhas.length, `ações não iniciadas ou em andamento = ${linhas.length}`];
+      return respostaDeOrigem<AcaoPdiPainel>(
+        { tipoLinha: "acoesPdi", formato: "int", titulo, subtitulo: p.indicador === "acoesPdiConcluidas" ? periodo : "situação de hoje", valor, conta: [{ rotulo: titulo, conta }], nota: NOTA_PDI, linhas },
+        individual, "colaborador", ["horas"]
       );
     }
     default:

@@ -87,6 +87,8 @@ import { Certificacoes as TreinamentoCertificacoes } from "./pages/treinamento/C
 import { Badges as TreinamentoBadges } from "./pages/treinamento/Badges";
 import { Importar as TreinamentoImportar } from "./pages/treinamento/Importar";
 import { Treinamentos as TreinamentoCursos } from "./pages/treinamento/Treinamentos";
+import { MeuPdi } from "./pages/treinamento/MeuPdi";
+import { PdiEquipe } from "./pages/treinamento/PdiEquipe";
 import { SincronizacaoKyria } from "./pages/admin/SincronizacaoKyria";
 import { LeiturasKyria } from "./pages/admin/LeiturasKyria";
 import { MapeamentoKyria } from "./pages/admin/MapeamentoKyria";
@@ -265,6 +267,8 @@ export default function App() {
               {/* Minhas ações: o responsável de uma ação do Plano de ação é consultor do time (não gestor), então a rota fica
                   fora do RequireGestorOuAdmin; o backend só devolve as ações dele. */}
               <Route path="/eficiencia/minhas-acoes" element={<MinhasAcoes />} />
+              {/* Meu PDI: qualquer usuário vê o próprio PDI (o backend resolve pelo vínculo consultor -> HCM; sem vínculo, a tela explica). */}
+              <Route path="/treinamento/meu-pdi" element={<MeuPdi />} />
               {/* Meu plano (Plano de Evolução dos consultores PJ): o consultor vê só o PRÓPRIO andamento, então fica fora do
                   RequireGestorOuAdmin; o backend devolve 404 a quem não participa do plano. */}
               <Route path="/eficiencia/meu-plano" element={<MeuPlano />} />
@@ -307,6 +311,8 @@ export default function App() {
                   das solicitações. Em sincronia com o item do menu (`gestorOuAdmin`) e o
                   exigirAdminOuGestor de routes/eficiencia.ts no backend. */}
               <Route element={<RequireGestorOuAdmin />}>
+                {/* PDIs da equipe: gestor vê o time; DHO/admin, todos (escopo no backend, routes/treinamentoPdi.ts). */}
+                <Route path="/treinamento/pdi-equipe" element={<PdiEquipe />} />
                 <Route path="/eficiencia" element={<Eficiencia />} />
                 <Route path="/solicitacoes/nova" element={<SolicitacaoViagemForm />} />
                 <Route path="/solicitacoes/aprovacoes" element={<SolicitacoesViagem escopo="aprovacao" />} />

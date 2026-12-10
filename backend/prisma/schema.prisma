@@ -6119,3 +6119,83 @@ model TreinamentoParticipante {
   @@index([numemp, tipcol, numcad])
   @@map("treinamento_participantes")
 }
+
+// ─── PDI da Senior X (Treinamento › Meu PDI / PDIs da equipe) ───────────────────────────────────────────────────────────────────
+// Espelho SÓ LEITURA do PDI da Gestão de Desempenho da Senior X (API interna hcm-api.../frontend-api, consentida pelo Vitor em 10/12/2026:
+// só GET + o POST de filtro). Sync em seniorx/pdiSync.ts; nunca apaga: o que some da Senior fica com removido_em_senior.
+// A sessão de estudo (Start/Stop) é dado NOSSO e exige uma ação do PDI; não vira RAT nem hora paga (regulamento 6.1.2).
+
+// Objetivo do PDI de um colaborador (id da Senior). O colaborador casa com o HCM pela `registration` "numemp/tipcol/numcad".
+model SeniorxPdiObjetivo {
+  id                 String    @id @db.VarChar(64)
+  employeeId         String    @map("employee_id") @db.VarChar(64)
+  numemp             Int?
+  tipcol             Int?
+  numcad             Int?
+  colaboradorNome    String?   @map("colaborador_nome") @db.VarChar(200)
+  descricao          String    @db.Text
+  criterioSucesso    String?   @map("criterio_sucesso") @db.Text
+  competencia        String?   @db.VarChar(255)
+  prazo              DateTime? @db.Date
+  situacao           String    @db.VarChar(20) // NOT_STARTED | IN_PROGRESS | DONE | CANCELLED
+  percentual         Decimal?  @db.Decimal(5, 2)
+  criadoPorNome      String?   @map("criado_por_nome") @db.VarChar(200)
+  atualizadoEmSenior DateTime? @map("atualizado_em_senior")
+  vistoEmSync        DateTime  @map("visto_em_sync")
+  removidoEmSenior   DateTime? @map("removido_em_senior")
+  acoes              SeniorxPdiAcao[]
+
+  @@index([numemp, tipcol, numcad])
+  @@index([employeeId])
+  @@map("seniorx_pdi_objetivos")
+}
+
+// Ação de desenvolvimento de um objetivo (o "módulo" do cronograma de estudo). É nela que o Start/Stop conta as horas.
+model SeniorxPdiAcao {
+  id                 String               @id @db.VarChar(64)
+  objetivoId         String               @map("objetivo_id") @db.VarChar(64)
+  descricao          String               @db.Text
+  prazo              DateTime?            @db.Date
+  situacao           String               @db.VarChar(20)
+  percentual         Decimal?             @db.Decimal(5, 2)
+  criadoPorNome      String?              @map("criado_por_nome") @db.VarChar(200)
+  atualizadoEmSenior DateTime?            @map("atualizado_em_senior")
+  vistoEmSync        DateTime             @map("visto_em_sync")
+  removidoEmSenior   DateTime?            @map("removido_em_senior")
+  objetivo           SeniorxPdiObjetivo   @relation(fields: [objetivoId], references: [id], onDelete: Cascade)
+  sessoes            TreinamentoPdiSessao[]
+
+  @@index([objetivoId])
+  @@map("seniorx_pdi_acoes")
+}
+
+// Sessão de estudo do PDI (Start/Stop). Uma aberta por usuário (índice único parcial na migration). Nunca é apagada: exclusão é lógica.
+model TreinamentoPdiSessao {
+  id                     Int            @id @default(autoincrement())
+  usuarioId              Int            @map("usuario_id")
+  codemp                 Int?
+  codfor                 Int?
+  numemp                 Int
+  tipcol                 Int
+  numcad                 Int
+  acaoId                 String         @map("acao_id") @db.VarChar(64)
+  inicio                 DateTime       @db.Timestamptz(6)
+  fim                    DateTime?      @db.Timestamptz(6)
+  /// manual | pagina_fechada | fim_do_dia | ajuste (gestor corrigiu)
+  motivoParada           String?        @map("motivo_parada") @db.VarChar(20)
+  observacao             String?        @db.VarChar(1000)
+  /// O `pagehide` avisou que a página pode estar fechando; a varredura fecha neste instante se o app não voltar em 90 s.
+  fechamentoSolicitadoEm DateTime?      @map("fechamento_solicitado_em") @db.Timestamptz(6)
+  excluidaEm             DateTime?      @map("excluida_em") @db.Timestamptz(6)
+  excluidaPor            Int?           @map("excluida_por")
+  ajustadaPor            Int?           @map("ajustada_por")
+  ajustadaEm             DateTime?      @map("ajustada_em") @db.Timestamptz(6)
+  criadoEm               DateTime       @default(now()) @map("criado_em") @db.Timestamptz(6)
+  acao                   SeniorxPdiAcao @relation(fields: [acaoId], references: [id])
+
+  @@index([usuarioId, fim])
+  @@index([numemp, tipcol, numcad, inicio])
+  @@index([codemp, codfor, fim])
+  @@index([acaoId])
+  @@map("treinamento_pdi_sessoes")
+}

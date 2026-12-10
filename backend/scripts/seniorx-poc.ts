@@ -115,7 +115,9 @@ function itens(d: any): any[] {
     if (Array.isArray(d?.[k])) return d[k];
     if (Array.isArray(d?.[k]?.content)) return d[k].content;
   }
-  return [];
+  // Resposta com uma única lista em chave desconhecida (ex.: busca de colaborador do HCM): usa ela.
+  const listas = d && typeof d === "object" ? Object.values(d).filter(Array.isArray) : [];
+  return listas.length === 1 ? (listas[0] as any[]) : [];
 }
 
 async function main() {
@@ -194,15 +196,19 @@ const HCM_API = (process.env.SENIORX_HCM_API_URL || "https://hcm-api.senior.com.
 const PM = "performance-management/individual-development-goal";
 
 async function chamarHcm(token: string, metodo: "GET" | "POST", rotulo: string, rota: string, corpo?: unknown, mostrarValores = false): Promise<Resultado> {
-  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" };
+  // GET sem Content-Type: com ele e sem corpo, o gateway do HCM responde 400 "missing Content-Length" (o app da Senior não manda no GET).
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+  if (metodo === "POST") headers["Content-Type"] = "application/json";
+  // No console a rota sai sem ids (32 hex) e sem o texto da busca (?q=nome).
+  const rotaLog = rota.replace(/[0-9A-F]{32}/gi, "<id>").replace(/([?&]q=)[^&]*/, "$1<nome>");
   try {
     const r = metodo === "GET" ? await axios.get(`${HCM_API}/${rota}`, { headers, timeout: 60000 }) : await axios.post(`${HCM_API}/${rota}`, corpo ?? {}, { headers, timeout: 60000 });
-    console.log(`\n[${rotulo}] OK ${r.status} ${metodo} ${rota.replace(/[0-9A-F]{32}/g, "<id>")}`);
+    console.log(`\n[${rotulo}] OK ${r.status} ${metodo} ${rotaLog}`);
     console.log(JSON.stringify(mostrarValores ? r.data : estrutura(r.data), null, 2));
     salvar(rotulo, r.data);
     return { ok: true, dados: r.data };
   } catch (e) {
-    console.log(`\n[${rotulo}] FALHOU ${metodo} ${rota.replace(/[0-9A-F]{32}/g, "<id>")}: ${falha(e)}`);
+    console.log(`\n[${rotulo}] FALHOU ${metodo} ${rotaLog}: ${falha(e)}`);
     return { ok: false };
   }
 }
@@ -237,10 +243,29 @@ async function sondarPdi() {
     if (id) colaboradores.add(id);
   }
   console.log(`\n[pdi] objetivos: ${lista.length} | por situação: ${JSON.stringify(porSituacao)} | colaboradores distintos achados: ${colaboradores.size}`);
-  const alvo = [...colaboradores][0];
+  let alvo = [...colaboradores][0];
   if (!alvo) {
-    console.log("[pdi] não achei o id do colaborador nos objetivos (veja a estrutura acima). Parei aqui.");
-    return;
+    // O filtro só traz o nome (employeeName). A busca de colaborador da própria tela (autocomplete do filtro) é GET employee/search-sumary?q=<nome>:
+    // pega o 1º colaborador com objetivo em andamento e procura o id dele por ali (só estrutura no console, sem nomes).
+    const comAndamento = lista.find((o: any) => o?.situation === "IN_PROGRESS" && typeof o?.employeeName === "string") ?? lista.find((o: any) => typeof o?.employeeName === "string");
+    const nome: string | undefined = comAndamento?.employeeName;
+    console.log(`\n[pdi] o filtro não traz o id do colaborador; nomes distintos no filtro: ${new Set(lista.map((o: any) => o?.employeeName)).size}. Buscando o id pelo nome (search-sumary)...`);
+    if (!nome) {
+      console.log("[pdi] nenhum objetivo com employeeName. Parei aqui.");
+      return;
+    }
+    const busca = await chamarHcm(token, "GET", "colaborador-busca", `employee/search-sumary?q=${encodeURIComponent(nome)}`);
+    const achados = busca.ok ? itens(busca.dados) : [];
+    const normal = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+    const mesmoNome = achados.filter((e: any) => [e?.name, e?.fullName, e?.employeeName, e?.person?.name].some((n) => normal(n) === normal(nome)));
+    console.log(`[pdi] busca: ${achados.length} resultado(s), ${mesmoNome.length} com o nome idêntico`);
+    const escolhido = mesmoNome[0] ?? (achados.length === 1 ? achados[0] : undefined);
+    const id = escolhido?.id ?? escolhido?.employeeId;
+    if (typeof id !== "string") {
+      console.log("[pdi] não achei o id na busca (veja a estrutura de colaborador-busca acima). Parei aqui.");
+      return;
+    }
+    alvo = id;
   }
   // 2) Objetivos e ações de 1 colaborador (pendentes e concluídos) e o resumo dele (para casar com a matrícula do HCM).
   const pend = await chamarHcm(token, "GET", "pdi-colaborador-pending", `${PM}/${alvo}/pending`);

@@ -3,6 +3,7 @@ import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { VigiaFimDeJornada } from "../components/projetos/VigiaFimDeJornada";
+import { VigiaPdi } from "../components/treinamento/VigiaPdi";
 import { useMenuLateralPadrao } from "../hooks/useMenuLateralPadrao";
 
 export function AppShell() {
@@ -73,6 +74,8 @@ export function AppShell() {
       {/* Fora do <main> de proposito: e um vigia de fundo que acompanha o consultor em
           qualquer rota, nao conteudo de tela. Ver VigiaFimDeJornada. */}
       <VigiaFimDeJornada />
+      {/* Relógio do estudo do PDI (Treinamento › Meu PDI), mesmo papel do vigia acima. */}
+      <VigiaPdi />
     </div>
   );
 }
