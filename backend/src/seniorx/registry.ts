@@ -5,6 +5,7 @@ import type { ModoSeniorX } from "./client";
 import { JOB_NAME as VAGAS_JOB, CRON_EXPR as VAGAS_CRON, runSeniorxVagasSync } from "./vagasSync";
 import { JOB_NAME as REQUISICOES_JOB, CRON_EXPR as REQUISICOES_CRON, runSeniorxRequisicoesSync } from "./requisicoesSync";
 import { JOB_NAME as INDICADORES_JOB, CRON_EXPR as INDICADORES_CRON, runSeniorxIndicadoresSync } from "./indicadoresSync";
+import { JOB_NAME as PDI_JOB, CRON_EXPR as PDI_CRON, runSeniorxPdiSync } from "./pdiSync";
 
 export interface SeniorxSyncJobDescriptor {
   jobName: string;
@@ -50,6 +51,16 @@ export const SENIORX_SYNC_JOBS: SeniorxSyncJobDescriptor[] = [
     tabelaLocal: "seniorx_indicadores_mes",
     run: runSeniorxIndicadoresSync,
     contarRegistros: () => prisma.seniorxIndicadorMes.count(),
+  },
+  {
+    jobName: PDI_JOB,
+    displayName: "PDI (Gestão de Desempenho)",
+    cronExpr: PDI_CRON,
+    path: "hcm-api frontend-api (só leitura): maintenance-of-pdi-filter, employee/search-sumary, valids-manager, pending",
+    modo: "usuario",
+    tabelaLocal: "seniorx_pdi_objetivos",
+    run: runSeniorxPdiSync,
+    contarRegistros: () => prisma.seniorxPdiObjetivo.count(),
   },
 ];
 

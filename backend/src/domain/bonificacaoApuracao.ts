@@ -147,6 +147,41 @@ async function apurarPctPonto(ctx: ContextoApuracao): Promise<Apurado> {
   return { valor: mes.percentual, detalhe };
 }
 
+/**
+ * Horas de estudo do PDI (fase 4 do Treinamento): soma das sessões de Start/Stop do Meu PDI ENCERRADAS e não excluídas, do consultor
+ * (codemp + codfor gravados no Start), cujo início cai no mês de Brasília (a sessão nunca passa da meia-noite: a varredura fecha às 23:59:59).
+ * Sem sessão no mês = 0 h (não estudou), não "sem dado": quem não tem PDI na Senior X recebe 0 e o gestor informa por cima se for o caso.
+ */
+async function apurarHorasPdi(ctx: ContextoApuracao): Promise<Apurado> {
+  const ini = iso(ctx.competencia);
+  const fim = iso(mesSeguinte(ctx.competencia));
+  const NO_MES = Prisma.sql`${LOCAL_COM_FUSO("s.inicio")} >= ${ini}::date AND ${LOCAL_COM_FUSO("s.inicio")} < ${fim}::date`;
+  const porAcao = await prisma.$queryRaw<{ acao: string; objetivo: string; sessoes: number; horas: number }[]>`
+    SELECT a.descricao AS acao, o.descricao AS objetivo, count(*)::int AS sessoes,
+           round((sum(extract(epoch FROM s.fim - s.inicio)) / 3600)::numeric, 2)::float8 AS horas
+    FROM treinamento_pdi_sessoes s
+    JOIN seniorx_pdi_acoes a ON a.id = s.acao_id
+    JOIN seniorx_pdi_objetivos o ON o.id = a.objetivo_id
+    WHERE s.codemp = ${ctx.codemp} AND s.codfor = ${ctx.codfor} AND s.excluida_em IS NULL AND s.fim IS NOT NULL AND ${NO_MES}
+    GROUP BY a.descricao, o.descricao
+    ORDER BY horas DESC, acao`;
+  const [abertas] = await prisma.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM treinamento_pdi_sessoes s
+    WHERE s.codemp = ${ctx.codemp} AND s.codfor = ${ctx.codfor} AND s.excluida_em IS NULL AND s.fim IS NULL AND ${NO_MES}`;
+  const [total] = await prisma.$queryRaw<{ horas: number }[]>`
+    SELECT COALESCE(sum(extract(epoch FROM s.fim - s.inicio)) / 3600, 0)::float8 AS horas FROM treinamento_pdi_sessoes s
+    WHERE s.codemp = ${ctx.codemp} AND s.codfor = ${ctx.codfor} AND s.excluida_em IS NULL AND s.fim IS NOT NULL AND ${NO_MES}`;
+  const horas = arredondar(total.horas, 2);
+  const detalhe: Record<string, unknown> = {
+    horasEstudo: horas,
+    sessoesEstudo: porAcao.reduce((s, a) => s + a.sessoes, 0),
+    porAcao,
+  };
+  if (porAcao.length === 0) detalhe.observacao = "Nenhuma sessão de estudo do PDI encerrada neste mês (Treinamento › Meu PDI)";
+  if (abertas.n > 0) detalhe.sessoesEmAndamento = abertas.n;
+  return { valor: horas, detalhe };
+}
+
 /** Apura um indicador automático. Fonte manual não passa por aqui (valor nulo, a pessoa informa). */
 export async function apurarIndicador(fonte: FonteIndicador, ctx: ContextoApuracao): Promise<Apurado> {
   switch (fonte) {
@@ -158,6 +193,8 @@ export async function apurarIndicador(fonte: FonteIndicador, ctx: ContextoApurac
       return apurarChamadosAntigos(ctx);
     case "kyria_pct_ponto":
       return apurarPctPonto(ctx);
+    case "treinamento_pdi_horas":
+      return apurarHorasPdi(ctx);
     case "manual":
       return { valor: null, detalhe: {} };
   }

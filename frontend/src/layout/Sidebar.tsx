@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   Award,
+  BadgeCheck,
+  GraduationCap,
+  Medal,
   Palmtree,
   BadgePercent,
   BookOpen,
@@ -237,6 +240,21 @@ const groups: NavGroup[] = [
     roles: "*",
   },
   {
+    // Treinamento (11/12/2026): certificações da Universidade Corporativa Senior (relatório importado pelo DHO), badges, cursos com custo e o PDI da Senior X
+    // com Start/Stop (Meu PDI: quem tem consultor; PDIs da equipe: gestor/admin). O resto é só gestão: admin e gestor do DHO (mesma regra de Pessoas; backend routes/treinamento.ts).
+    // O painel de indicadores fica em Pessoas › Treinamento.
+    label: "Treinamento",
+    items: [
+      { to: "/treinamento/meu-pdi", label: "Meu PDI", souConsultor: true },
+      { to: "/treinamento/pdi-equipe", label: "PDIs da equipe", gestorOuAdmin: true },
+      { to: "/treinamento/certificacoes", label: "Certificações", gestorDho: true },
+      { to: "/treinamento/badges", label: "Badges", gestorDho: true },
+      { to: "/treinamento/treinamentos", label: "Treinamentos", gestorDho: true },
+      { to: "/treinamento/importar", label: "Importar da Senior", gestorDho: true },
+    ],
+    roles: "*",
+  },
+  {
     label: "Gestão de Solicitações",
     items: [
       { to: "/solicitacoes/nova", label: "Nova Solicitação", gestorOuAdmin: true },
@@ -334,6 +352,7 @@ const groups: NavGroup[] = [
       },
       { to: "/rh/ferias", label: "Férias", gestorDho: true },
       { to: "/rh/recrutamento", label: "Recrutamento", gestorDho: true },
+      { to: "/rh/treinamento", label: "Treinamento", gestorDho: true },
       { to: "/rh/dre", label: "DRE de RH", gestorDho: true },
       { to: "/rh/configuracao", label: "Configurações", gestorDho: true },
     ],
@@ -429,6 +448,13 @@ const ICONE_DA_ROTA: Record<string, LucideIcon> = {
   "/rh/jornada": ShieldCheck,
   "/rh/ferias": TreePalm,
   "/rh/recrutamento": UserSearch,
+  "/rh/treinamento": GraduationCap,
+  "/treinamento/certificacoes": BadgeCheck,
+  "/treinamento/badges": Medal,
+  "/treinamento/treinamentos": BookOpen,
+  "/treinamento/meu-pdi": Timer,
+  "/treinamento/pdi-equipe": UsersRound,
+  "/treinamento/importar": Upload,
   "/rh/dre": Sheet,
   "/rh/configuracao": Settings2,
   "/admin/usuarios": Users,
@@ -452,6 +478,7 @@ const ICONE_DO_GRUPO: Record<string, LucideIcon> = {
   "Gestão de Descontos": BadgePercent,
   "Gestão de Bonificação": Award,
   "Análises Kyria": Timer,
+  Treinamento: GraduationCap,
   "Gestão de Solicitações": Plane,
   "Gestão 5S": Sparkles,
   "Cadastros 5S": Settings2,

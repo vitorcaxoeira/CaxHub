@@ -18,6 +18,8 @@ import axios, { AxiosRequestConfig } from "axios";
 export type ModoSeniorX = "usuario" | "chave";
 
 const BASE_PADRAO = "https://platform.senior.com.br/t/senior.com.br/bridge/1.0/rest";
+/** API interna do app HCM (PDI da Gestão de Desempenho), mesmo token da plataforma. Sem documentação; ver ROTAS_HCM_PERMITIDAS. */
+const HCM_API_PADRAO = "https://hcm-api.senior.com.br/frontend-api";
 const GATEWAY_PADRAO = "https://api.senior.com.br";
 /** Depois de uma falha de login, quanto tempo sem tentar de novo (evita bloquear a conta). */
 export const BLOQUEIO_LOGIN_MS = 10 * 60 * 1000;
@@ -32,6 +34,7 @@ type Env = Record<string, string | undefined>;
 
 export interface SeniorXConfig {
   baseUrl: string;
+  hcmApiUrl: string;
   gatewayUrl: string;
   clientId: string;
   usuario: { username: string; password: string } | null;
@@ -47,6 +50,7 @@ export function seniorxConfig(env: Env = process.env): SeniorXConfig {
   const secret = t("SENIORX_SECRET");
   return {
     baseUrl: (t("SENIORX_BASE_URL") || BASE_PADRAO).replace(/\/+$/, ""),
+    hcmApiUrl: (t("SENIORX_HCM_API_URL") || HCM_API_PADRAO).replace(/\/+$/, ""),
     gatewayUrl: (t("SENIORX_GATEWAY_URL") || GATEWAY_PADRAO).replace(/\/+$/, ""),
     clientId: t("SENIORX_CLIENT_ID"),
     usuario: username && password ? { username, password } : null,
@@ -215,19 +219,26 @@ export function criarClienteSeniorX(deps: DependenciasSeniorX = {}) {
     delete sessoes[modo];
   }
 
-  /** Chamada autenticada à ponte, com 1 relogin em 401 e espera/retentativa em 429 e 5xx transitórios. */
-  async function chamar(modo: ModoSeniorX, metodo: "GET" | "POST", rota: string, opcoes: { params?: Record<string, unknown>; body?: unknown; operacao: string }): Promise<any> {
+  /** Chamada autenticada à ponte (ou, com `hcm`, à API interna do HCM), com 1 relogin em 401 e espera/retentativa em 429 e 5xx transitórios. */
+  async function chamar(
+    modo: ModoSeniorX,
+    metodo: "GET" | "POST",
+    rota: string,
+    opcoes: { params?: Record<string, unknown>; body?: unknown; operacao: string; hcm?: boolean }
+  ): Promise<any> {
     const cfg = seniorxConfig(lerEnv());
+    const base = opcoes.hcm ? cfg.hcmApiUrl : cfg.baseUrl;
     let reloginFeito = false;
     for (let tentativa = 1; ; tentativa++) {
       const token = await obterToken(modo);
       try {
         const r = await http.request({
           method: metodo,
-          url: `${cfg.baseUrl}/${rota}`,
+          url: `${base}/${rota}`,
           params: opcoes.params,
           data: opcoes.body,
-          headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+          // GET sem Content-Type: o gateway do HCM responde 400 "missing Content-Length" a um GET que declara corpo JSON sem mandar corpo.
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(metodo === "POST" ? { "Content-Type": "application/json" } : {}) },
           timeout: TIMEOUT_MS,
         });
         return r.data;
@@ -247,6 +258,12 @@ export function criarClienteSeniorX(deps: DependenciasSeniorX = {}) {
         throw new ErroSeniorX(mensagemDeFalhaSeniorX(erro, opcoes.operacao), status ?? null);
       }
     }
+  }
+
+  /** API interna do HCM: SÓ as rotas de leitura desta lista (consentimento do Vitor, 10/12/2026). Rota de escrita nunca passa daqui. */
+  async function lerHcm(metodo: "GET" | "POST", rota: string, operacao: string, extras: { params?: Record<string, unknown>; body?: unknown } = {}): Promise<any> {
+    if (!ROTAS_HCM_PERMITIDAS.some((p) => p.metodo === metodo && p.rota.test(rota))) throw new ErroSeniorX(`Rota do HCM fora da lista de leitura: ${metodo} ${rota}`, null);
+    return chamar("usuario", metodo, rota, { ...extras, operacao, hcm: true });
   }
 
   const VM = "hcm/vacancymanagement/queries";
@@ -311,6 +328,30 @@ export function criarClienteSeniorX(deps: DependenciasSeniorX = {}) {
       return Array.isArray(d?.vacancyInterruptions) ? d.vacancyInterruptions : [];
     },
 
+    // --- modo usuário, API interna do HCM (PDI; só leitura) ---
+    /** Todos os objetivos de PDI da organização (só id, nome do colaborador, quem criou, situação e descrição), sem demitidos. */
+    async listarObjetivosPdi(): Promise<any[]> {
+      const d = await lerHcm("POST", `${PDI}/maintenance-of-pdi-filter`, "PDI: filtro da manutenção", {
+        body: { searchAsDismissal: false, searchAsEvaluated: true, searchAsEvaluator: true },
+      });
+      return Array.isArray(d) ? d : [];
+    },
+    /** Busca de colaborador do HCM (o autocomplete da própria tela): devolve id, `registration` "numemp/tipcol/numcad", nome... */
+    async buscarColaboradorHcm(nome: string): Promise<any[]> {
+      const d = await lerHcm("GET", "employee/search-sumary", "HCM: busca de colaborador", { params: { q: nome } });
+      return Array.isArray(d) ? d : [];
+    },
+    /** Objetivos válidos do colaborador com as ações (todas as situações exceto canceladas), numa lista sem paginação. */
+    async objetivosPdiDoColaborador(employeeId: string): Promise<any[]> {
+      const d = await lerHcm("GET", `${PDI}/${encodeURIComponent(employeeId)}/valids-manager`, "PDI: objetivos do colaborador");
+      return Array.isArray(d) ? d : [];
+    },
+    /** Objetivos pendentes do colaborador (complementa o valids-manager, caso ele não traga algum não iniciado). */
+    async objetivosPdiPendentes(employeeId: string): Promise<any[]> {
+      const d = await lerHcm("GET", `${PDI}/${encodeURIComponent(employeeId)}/pending`, "PDI: objetivos pendentes");
+      return Array.isArray(d) ? d : [];
+    },
+
     // --- modo chave (agregados, indicadores, requisições) ---
     async totaisDeVagasAbertas(): Promise<any> {
       return chamar("chave", "GET", `${VM}/openVacanciesTotals`, { operacao: "openVacanciesTotals", params: { context: "HR" } });
@@ -341,6 +382,15 @@ export function criarClienteSeniorX(deps: DependenciasSeniorX = {}) {
     },
   };
 }
+
+const PDI = "performance-management/individual-development-goal";
+const ID = "[0-9A-Fa-f]{32}";
+/** As ÚNICAS rotas que o CaxHub chama na API interna do HCM. Escrita (update-maintenance-of-pdi, reopen, sendtoapproval, approve, done) não entra. */
+export const ROTAS_HCM_PERMITIDAS: { metodo: "GET" | "POST"; rota: RegExp }[] = [
+  { metodo: "POST", rota: new RegExp(`^${PDI}/maintenance-of-pdi-filter$`) },
+  { metodo: "GET", rota: /^employee\/search-sumary$/ },
+  { metodo: "GET", rota: new RegExp(`^${PDI}/${ID}/(valids-manager|pending)$`) },
+];
 
 export type SituacaoVaga = "IN_PROGRESS" | "SUSPENDED" | "FINALIZED" | "CANCELED";
 export const SITUACOES_VAGA: SituacaoVaga[] = ["IN_PROGRESS", "SUSPENDED", "FINALIZED", "CANCELED"];

@@ -51,6 +51,7 @@ import { seniorxChaveConfigurada, seniorxUsuarioConfigurado } from "./seniorx/cl
 import { JOB_NAME as SENIORX_VAGAS_JOB, scheduleSeniorxVagasSync } from "./seniorx/vagasSync";
 import { JOB_NAME as SENIORX_REQUISICOES_JOB, scheduleSeniorxRequisicoesSync } from "./seniorx/requisicoesSync";
 import { JOB_NAME as SENIORX_INDICADORES_JOB, scheduleSeniorxIndicadoresSync } from "./seniorx/indicadoresSync";
+import { JOB_NAME as SENIORX_PDI_JOB, scheduleSeniorxPdiSync } from "./seniorx/pdiSync";
 import { alocacaoRouter } from "./routes/alocacao";
 import { planoAvaliacaoPublicaRouter } from "./routes/planoAvaliacaoPublica";
 import { eficienciaRouter } from "./routes/eficiencia";
@@ -140,6 +141,10 @@ import { scheduleFilaSemanalSync } from "./kyria/filaSemanalSync";
 import { agendarRegistroDeLeituras } from "./kyria/registroLeitura";
 import { descontosRouter } from "./routes/descontos";
 import { bonificacaoRouter } from "./routes/bonificacao";
+import { treinamentoRouter } from "./routes/treinamento";
+import { agendarAvisosDeVencimento } from "./sync/treinamentoVencimentos";
+import { treinamentoPdiRouter } from "./routes/treinamentoPdi";
+import { agendarParadaSessoesPdi } from "./sync/pararSessoesPdi";
 import { analisesKyriaRouter } from "./routes/analisesKyria";
 import { carregarFiltrosAtivos } from "./sync/filtrosAtivos";
 import { carregarModosVarreduraAtivos } from "./sync/politicaVarredura";
@@ -236,6 +241,9 @@ app.use("/5s", gestao5sRouter);
 app.use("/metas-comercial", metasComercialRouter);
 app.use("/descontos", descontosRouter);
 app.use("/bonificacao", bonificacaoRouter);
+// O do PDI antes: é o acesso de qualquer usuário ao próprio PDI (o /treinamento é só da gestão).
+app.use("/treinamento/pdi", treinamentoPdiRouter);
+app.use("/treinamento", treinamentoRouter);
 app.use("/analises-kyria", analisesKyriaRouter);
 
 const port = process.env.PORT ? Number(process.env.PORT) : 3001;
@@ -363,6 +371,9 @@ async function iniciar() {
     // Plano de ação do Painel de Eficiência: avisa pelo sino a ação que passou do prazo (de hora em hora, dias úteis).
     agendarAcoesVencidas();
     agendarPrazosDeContestacao();
+    // Treinamento: avisa pelo sino as certificações da Universidade Corporativa a 60/30/0 dias do vencimento (agrupado, de hora em hora em dias úteis).
+    agendarAvisosDeVencimento();
+    agendarParadaSessoesPdi();
     // Gestão de Descontos: fecha a competência que acabou (reparte a nota do consultor entre as parcelas), todo dia 03:10, idempotente.
     agendarFechamentoDescontos();
     // Kyria — segunda origem de dados, ao lado do Senior (ver src/kyria/).
@@ -386,6 +397,7 @@ async function iniciar() {
         [SENIORX_VAGAS_JOB]: scheduleSeniorxVagasSync,
         [SENIORX_REQUISICOES_JOB]: scheduleSeniorxRequisicoesSync,
         [SENIORX_INDICADORES_JOB]: scheduleSeniorxIndicadoresSync,
+        [SENIORX_PDI_JOB]: scheduleSeniorxPdiSync,
       },
     });
     scheduleFilaSemanalSync();

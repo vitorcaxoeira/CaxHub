@@ -70,6 +70,8 @@ model User {
   comprovantesRat           ComprovanteRat[]
   categoriasEsocialIgnoradas RhCategoriaEsocialIgnorada[]
   complementosVagaSeniorx    SeniorxVagaComplemento[]
+  importacoesTreinamento     TreinamentoImportacao[]
+  alunosTreinamentoVinculados TreinamentoAluno[]
 }
 
 // Limiar mínimo de caixa configurado por usuário na Curva de Caixa Projetada (Fluxo de Caixa).
@@ -5542,7 +5544,7 @@ model BonificacaoIndicador {
   chave      String  @db.VarChar(60)
   nome       String  @db.VarChar(120)
   descricao  String? @db.VarChar(500)
-  /// manual | kyria_capacidade | kyria_eficiencia | kyria_pct_ponto | kyria_chamados_antigos
+  /// manual | kyria_capacidade | kyria_eficiencia | kyria_pct_ponto | kyria_chamados_antigos | treinamento_pdi_horas
   fonte      String  @db.VarChar(30)
   /// quantidade | percentual | horas (percentual é de 0 a 100)
   unidade    String  @db.VarChar(15)
@@ -5912,4 +5914,288 @@ model SeniorxSyncConfig {
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
   @@map("seniorx_sync_config")
+}
+
+// ─── Treinamento (menu de topo Treinamento + Pessoas › Treinamento) ─────────────────────────────────────────────────────────────
+// Certificações da Universidade Corporativa Senior: o DHO sobe o relatório "Certificações na Trilha por Aluno" (xlsx) em
+// Treinamento › Importar. Reimportar é idempotente (assinatura por certificação): nunca apaga, o que some do relatório é marcado.
+// Regras em domain/treinamento/; nota do vault "caxhub-modulo-treinamento".
+
+// Uma importação do relatório (quem, quando, o que mudou). O arquivo não é guardado: só as contagens e os avisos.
+model TreinamentoImportacao {
+  id           Int      @id @default(autoincrement())
+  arquivo      String   @db.VarChar(255)
+  unidade      String?  @db.VarChar(500)
+  /// Data e hora de emissão do relatório, lida do nome do arquivo (…-DDMMAAAAhhmmss.xlsx), quando houver.
+  emitidoEm    DateTime? @map("emitido_em")
+  importadoEm  DateTime @default(now()) @map("importado_em")
+  importadoPor Int?     @map("importado_por")
+  alunos       Int      @default(0)
+  certificacoes Int     @default(0)
+  novas        Int      @default(0)
+  alteradas    Int      @default(0)
+  inalteradas  Int      @default(0)
+  removidas    Int      @default(0)
+  avisos       Json?
+  usuario      User?    @relation(fields: [importadoPor], references: [id], onDelete: SetNull)
+
+  @@map("treinamento_importacoes")
+}
+
+// Trilha da Universidade Corporativa (ex.: "ERP Senior XT Estoques"), casada pelo nome normalizado.
+model TreinamentoTrilha {
+  id              Int    @id @default(autoincrement())
+  nome            String @db.VarChar(255)
+  nomeNormalizado String @unique @map("nome_normalizado") @db.VarChar(255)
+  criadoEm        DateTime @default(now()) @map("criado_em")
+  certificacoes   TreinamentoCertificacao[]
+  badgeProvas     TreinamentoBadgeProva[]
+
+  @@map("treinamento_trilhas")
+}
+
+// Aluno como vem no relatório (nome completo) + o vínculo com o colaborador do HCM (sugerido pelo nome; o DHO confirma ou troca).
+model TreinamentoAluno {
+  id              Int       @id @default(autoincrement())
+  nome            String    @db.VarChar(255)
+  nomeNormalizado String    @unique @map("nome_normalizado") @db.VarChar(255)
+  numemp          Int?
+  tipcol          Int?
+  numcad          Int?
+  /// "automatico" (sugestão aceita na importação) ou "manual" (escolhido pelo DHO). Nulo = sem vínculo.
+  vinculoOrigem   String?   @map("vinculo_origem") @db.VarChar(20)
+  vinculadoEm     DateTime? @map("vinculado_em")
+  vinculadoPor    Int?      @map("vinculado_por")
+  criadoEm        DateTime  @default(now()) @map("criado_em")
+  usuario         User?     @relation(fields: [vinculadoPor], references: [id], onDelete: SetNull)
+  certificacoes   TreinamentoCertificacao[]
+
+  @@index([numemp, tipcol, numcad])
+  @@map("treinamento_alunos")
+}
+
+// Aluno × trilha: a linha de trilha do relatório. `validade` = maior validade das tentativas aprovadas (a coluna "Validade da Trilha"
+// vem vazia no relatório; guardada em validadeTrilha caso a Senior passe a preencher).
+model TreinamentoCertificacao {
+  id                  Int       @id @default(autoincrement())
+  alunoId             Int       @map("aluno_id")
+  trilhaId            Int       @map("trilha_id")
+  certificado         Boolean   @default(false)
+  aproveitamento      Decimal?  @db.Decimal(7, 2)
+  forma               String?   @db.VarChar(100)
+  validadeTrilha      DateTime? @map("validade_trilha") @db.Date
+  validade            DateTime? @db.Date
+  equivalencia        Boolean   @default(false)
+  ultimaTentativaEm   DateTime? @map("ultima_tentativa_em") @db.Date
+  /// Hash do conteúdo normalizado (trilha + recursos + tentativas): reimportar o mesmo arquivo não muda nada.
+  assinatura          String    @db.VarChar(64)
+  removidaNoRelatorio Boolean   @default(false) @map("removida_no_relatorio")
+  importacaoId        Int?      @map("importacao_id")
+  /// Marco do último aviso de vencimento enviado (60, 30 ou 0 dias) para a validade em `alertaValidade`; validade nova recomeça.
+  alertaDias          Int?      @map("alerta_dias")
+  alertaValidade      DateTime? @map("alerta_validade") @db.Date
+  criadoEm            DateTime  @default(now()) @map("criado_em")
+  atualizadoEm        DateTime  @updatedAt @map("atualizado_em")
+  aluno               TreinamentoAluno  @relation(fields: [alunoId], references: [id], onDelete: Cascade)
+  trilha              TreinamentoTrilha @relation(fields: [trilhaId], references: [id], onDelete: Cascade)
+  recursos            TreinamentoRecurso[]
+
+  @@unique([alunoId, trilhaId])
+  @@index([validade])
+  @@map("treinamento_certificacoes")
+}
+
+// Recurso de aprendizagem da trilha (em geral a prova). Regravado junto com a certificação quando a assinatura muda.
+model TreinamentoRecurso {
+  id              Int       @id @default(autoincrement())
+  certificacaoId  Int       @map("certificacao_id")
+  ordem           Int
+  nome            String    @db.VarChar(255)
+  tipo            String?   @db.VarChar(50)
+  nota            Decimal?  @db.Decimal(7, 2)
+  situacao        String?   @db.VarChar(60)
+  validade        DateTime? @db.Date
+  certificacao    TreinamentoCertificacao @relation(fields: [certificacaoId], references: [id], onDelete: Cascade)
+  tentativas      TreinamentoTentativa[]
+
+  @@unique([certificacaoId, ordem])
+  @@map("treinamento_recursos")
+}
+
+// Tentativa de prova. O número se repete (a Senior reabre a tentativa 1 em reciclagem), por isso a chave é a ordem no relatório.
+model TreinamentoTentativa {
+  id          Int       @id @default(autoincrement())
+  recursoId   Int       @map("recurso_id")
+  ordem       Int
+  numero      Int?
+  nota        Decimal?  @db.Decimal(7, 2)
+  situacao    String?   @db.VarChar(60)
+  realizadaEm DateTime? @map("realizada_em") @db.Date
+  validade    DateTime? @db.Date
+  recurso     TreinamentoRecurso @relation(fields: [recursoId], references: [id], onDelete: Cascade)
+
+  @@unique([recursoId, ordem])
+  @@index([realizadaEm])
+  @@map("treinamento_tentativas")
+}
+
+// Catálogo de badges (matriz Certificações.xlsx do DHO): bloco → badge → módulo → prova, cada prova casada com uma trilha.
+model TreinamentoBadge {
+  id     Int    @id @default(autoincrement())
+  bloco  String @db.VarChar(120)
+  nome   String @db.VarChar(200)
+  ordem  Int    @default(0)
+  provas TreinamentoBadgeProva[]
+
+  @@unique([bloco, nome])
+  @@map("treinamento_badges")
+}
+
+model TreinamentoBadgeProva {
+  id           Int     @id @default(autoincrement())
+  badgeId      Int     @map("badge_id")
+  modulo       String  @db.VarChar(200)
+  prova        String  @db.VarChar(255)
+  ordem        Int     @default(0)
+  /// Prova marcada "(Não há liberação)" na matriz: não existe prova liberada, fica fora da cobertura do badge.
+  semLiberacao Boolean @default(false) @map("sem_liberacao")
+  trilhaId     Int?    @map("trilha_id")
+  badge        TreinamentoBadge   @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  trilha       TreinamentoTrilha? @relation(fields: [trilhaId], references: [id], onDelete: SetNull)
+
+  @@unique([badgeId, modulo, prova])
+  @@map("treinamento_badge_provas")
+}
+
+// Treinamento (fase 2, 10/12/2026): cursos e treinamentos com custo (substitui a tabela "Treinamentos/Custo Real" da aba Treinamento da planilha
+// Indicadores DHO). Investimento = Σ (horas do participante × valor/hora) + inscrição + viagem. Valor/hora sugerido: custo-hora do consultor
+// (consultor_custo_hora) ou salário do HCM ÷ horas do mês; o DHO pode ajustar (valorHoraAjustado vale por cima).
+model TreinamentoCurso {
+  id             Int                       @id @default(autoincrement())
+  nome           String                    @db.VarChar(255)
+  /// "presencial" ou "online".
+  modalidade     String                    @db.VarChar(12)
+  /// Ano do treinamento: vale para o período quando não há data (a planilha 2026 não tinha datas).
+  ano            Int
+  inicio         DateTime?                 @db.Date
+  fim            DateTime?                 @db.Date
+  cargaHoraria   Decimal?                  @map("carga_horaria") @db.Decimal(7, 2)
+  valorInscricao Decimal                   @default(0) @map("valor_inscricao") @db.Decimal(12, 2)
+  valorViagem    Decimal                   @default(0) @map("valor_viagem") @db.Decimal(12, 2)
+  notaFiscal     String?                   @map("nota_fiscal") @db.VarChar(60)
+  observacao     String?                   @db.VarChar(1000)
+  /// "manual" (tela) ou "planilha_2026" (script de importação).
+  origem         String                    @default("manual") @db.VarChar(20)
+  criadoEm       DateTime                  @default(now()) @map("criado_em")
+  criadoPor      Int?                      @map("criado_por")
+  atualizadoEm   DateTime                  @updatedAt @map("atualizado_em")
+  atualizadoPor  Int?                      @map("atualizado_por")
+  participantes  TreinamentoParticipante[]
+
+  @@index([ano])
+  @@index([inicio])
+  @@map("treinamento_cursos")
+}
+
+model TreinamentoParticipante {
+  id                Int              @id @default(autoincrement())
+  cursoId           Int              @map("curso_id")
+  numemp            Int
+  tipcol            Int
+  numcad            Int
+  horas             Decimal?         @db.Decimal(7, 2)
+  /// Sugestão calculada ao gravar (consultor_custo_hora do mês ou salário do HCM ÷ horas do mês) e de onde veio.
+  valorHoraSugerido Decimal?         @map("valor_hora_sugerido") @db.Decimal(12, 4)
+  valorHoraOrigem   String?          @map("valor_hora_origem") @db.VarChar(200)
+  /// Valor informado pelo DHO: vale por cima do sugerido.
+  valorHoraAjustado Decimal?         @map("valor_hora_ajustado") @db.Decimal(12, 4)
+  concluido         Boolean          @default(true)
+  observacao        String?          @db.VarChar(500)
+  criadoEm          DateTime         @default(now()) @map("criado_em")
+  atualizadoEm      DateTime         @updatedAt @map("atualizado_em")
+  curso             TreinamentoCurso @relation(fields: [cursoId], references: [id], onDelete: Cascade)
+
+  @@unique([cursoId, numemp, tipcol, numcad])
+  @@index([numemp, tipcol, numcad])
+  @@map("treinamento_participantes")
+}
+
+// ─── PDI da Senior X (Treinamento › Meu PDI / PDIs da equipe) ───────────────────────────────────────────────────────────────────
+// Espelho SÓ LEITURA do PDI da Gestão de Desempenho da Senior X (API interna hcm-api.../frontend-api, consentida pelo Vitor em 10/12/2026:
+// só GET + o POST de filtro). Sync em seniorx/pdiSync.ts; nunca apaga: o que some da Senior fica com removido_em_senior.
+// A sessão de estudo (Start/Stop) é dado NOSSO e exige uma ação do PDI; não vira RAT nem hora paga (regulamento 6.1.2).
+
+// Objetivo do PDI de um colaborador (id da Senior). O colaborador casa com o HCM pela `registration` "numemp/tipcol/numcad".
+model SeniorxPdiObjetivo {
+  id                 String    @id @db.VarChar(64)
+  employeeId         String    @map("employee_id") @db.VarChar(64)
+  numemp             Int?
+  tipcol             Int?
+  numcad             Int?
+  colaboradorNome    String?   @map("colaborador_nome") @db.VarChar(200)
+  descricao          String    @db.Text
+  criterioSucesso    String?   @map("criterio_sucesso") @db.Text
+  competencia        String?   @db.VarChar(255)
+  prazo              DateTime? @db.Date
+  situacao           String    @db.VarChar(20) // NOT_STARTED | IN_PROGRESS | DONE | CANCELLED
+  percentual         Decimal?  @db.Decimal(5, 2)
+  criadoPorNome      String?   @map("criado_por_nome") @db.VarChar(200)
+  atualizadoEmSenior DateTime? @map("atualizado_em_senior")
+  vistoEmSync        DateTime  @map("visto_em_sync")
+  removidoEmSenior   DateTime? @map("removido_em_senior")
+  acoes              SeniorxPdiAcao[]
+
+  @@index([numemp, tipcol, numcad])
+  @@index([employeeId])
+  @@map("seniorx_pdi_objetivos")
+}
+
+// Ação de desenvolvimento de um objetivo (o "módulo" do cronograma de estudo). É nela que o Start/Stop conta as horas.
+model SeniorxPdiAcao {
+  id                 String               @id @db.VarChar(64)
+  objetivoId         String               @map("objetivo_id") @db.VarChar(64)
+  descricao          String               @db.Text
+  prazo              DateTime?            @db.Date
+  situacao           String               @db.VarChar(20)
+  percentual         Decimal?             @db.Decimal(5, 2)
+  criadoPorNome      String?              @map("criado_por_nome") @db.VarChar(200)
+  atualizadoEmSenior DateTime?            @map("atualizado_em_senior")
+  vistoEmSync        DateTime             @map("visto_em_sync")
+  removidoEmSenior   DateTime?            @map("removido_em_senior")
+  objetivo           SeniorxPdiObjetivo   @relation(fields: [objetivoId], references: [id], onDelete: Cascade)
+  sessoes            TreinamentoPdiSessao[]
+
+  @@index([objetivoId])
+  @@map("seniorx_pdi_acoes")
+}
+
+// Sessão de estudo do PDI (Start/Stop). Uma aberta por usuário (índice único parcial na migration). Nunca é apagada: exclusão é lógica.
+model TreinamentoPdiSessao {
+  id                     Int            @id @default(autoincrement())
+  usuarioId              Int            @map("usuario_id")
+  codemp                 Int?
+  codfor                 Int?
+  numemp                 Int
+  tipcol                 Int
+  numcad                 Int
+  acaoId                 String         @map("acao_id") @db.VarChar(64)
+  inicio                 DateTime       @db.Timestamptz(6)
+  fim                    DateTime?      @db.Timestamptz(6)
+  /// manual | pagina_fechada | fim_do_dia | ajuste (gestor corrigiu)
+  motivoParada           String?        @map("motivo_parada") @db.VarChar(20)
+  observacao             String?        @db.VarChar(1000)
+  /// O `pagehide` avisou que a página pode estar fechando; a varredura fecha neste instante se o app não voltar em 90 s.
+  fechamentoSolicitadoEm DateTime?      @map("fechamento_solicitado_em") @db.Timestamptz(6)
+  excluidaEm             DateTime?      @map("excluida_em") @db.Timestamptz(6)
+  excluidaPor            Int?           @map("excluida_por")
+  ajustadaPor            Int?           @map("ajustada_por")
+  ajustadaEm             DateTime?      @map("ajustada_em") @db.Timestamptz(6)
+  criadoEm               DateTime       @default(now()) @map("criado_em") @db.Timestamptz(6)
+  acao                   SeniorxPdiAcao @relation(fields: [acaoId], references: [id])
+
+  @@index([usuarioId, fim])
+  @@index([numemp, tipcol, numcad, inicio])
+  @@index([codemp, codfor, fim])
+  @@index([acaoId])
+  @@map("treinamento_pdi_sessoes")
 }

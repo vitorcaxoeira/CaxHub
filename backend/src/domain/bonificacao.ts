@@ -5,14 +5,15 @@ import { competenciaDe, emCentavos, emReais, somarMeses } from "./descontos";
 
 export { competenciaDe, emCentavos, emReais, somarMeses };
 
-export type FonteIndicador = "manual" | "kyria_capacidade" | "kyria_eficiencia" | "kyria_pct_ponto" | "kyria_chamados_antigos";
-export const FONTES_INDICADOR: readonly FonteIndicador[] = ["manual", "kyria_capacidade", "kyria_eficiencia", "kyria_pct_ponto", "kyria_chamados_antigos"];
+export type FonteIndicador = "manual" | "kyria_capacidade" | "kyria_eficiencia" | "kyria_pct_ponto" | "kyria_chamados_antigos" | "treinamento_pdi_horas";
+export const FONTES_INDICADOR: readonly FonteIndicador[] = ["manual", "kyria_capacidade", "kyria_eficiencia", "kyria_pct_ponto", "kyria_chamados_antigos", "treinamento_pdi_horas"];
 export const FONTE_ROTULO: Record<FonteIndicador, string> = {
   manual: "Lançamento manual",
   kyria_capacidade: "Kyria · fila das sextas",
   kyria_eficiencia: "Kyria · abertos x fechados",
   kyria_pct_ponto: "Kyria + ponto HCM · % apontado",
   kyria_chamados_antigos: "Kyria · chamados antigos",
+  treinamento_pdi_horas: "Treinamento · horas de estudo do PDI",
 };
 
 export type UnidadeIndicador = "quantidade" | "percentual" | "horas";
@@ -98,6 +99,18 @@ export function ultimoDiaDoMes(competencia: Date): Date {
 /** A regra vigora na competência (dia 1) quando começou até ela e não terminou antes dela. */
 export function vigenteEm(v: Vigencia, competencia: Date): boolean {
   return v.inicio.getTime() <= competencia.getTime() && (v.fim == null || v.fim.getTime() >= competencia.getTime());
+}
+
+/**
+ * O indicador fica FORA da competência quando todas as regras dele começam depois dela (ainda não vale) ou todas já terminaram antes dela
+ * (encerrado): nesse caso ele nem entra no fechamento. Sem regra nenhuma, ou num buraco entre duas regras, ele entra e fica pendente
+ * ("cadastre a regra"), como sempre foi. Caso de uso (fase 4 do Treinamento): o PDI manual termina em 12/2026 e o automático começa em 01/2027.
+ */
+export function indicadorForaDaVigencia<T extends { vigenciaInicio: Date; vigenciaFim: Date | null }>(regras: T[], competencia: Date): boolean {
+  if (regras.length === 0) return false;
+  const c = competencia.getTime();
+  if (regras.every((r) => r.vigenciaInicio.getTime() > c)) return true;
+  return regras.every((r) => r.vigenciaFim != null && r.vigenciaFim.getTime() < c);
 }
 
 /** A pessoa está enquadrada na competência se a vigência toca qualquer dia do mês. */

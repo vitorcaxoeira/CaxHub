@@ -7,6 +7,7 @@ import net from "net";
 import multer from "multer";
 import { requireAuth, AuthenticatedRequest } from "../auth/middleware";
 import { prisma } from "../db/prisma";
+import { temSessaoPdiAberta } from "../domain/treinamento/pdiDados";
 import { CODCLI_EMPRESA_PROPRIA,
   depexeLabel,
   modproLabel,
@@ -1162,6 +1163,12 @@ atividadesRouter.patch("/:id/mover", async (req: AuthenticatedRequest, res) => {
       }
     }
 
+    // Estudo do PDI em andamento (Treinamento › Meu PDI): hora de estudo não pode ser também hora de projeto. Pare o estudo antes.
+    if (colunaNova.contaComoExecucao && (await temSessaoPdiAberta(atividade.codemp, atividade.codfor))) {
+      res.status(409).json({ error: "Há um estudo do PDI em andamento para este consultor. Pare o estudo em Treinamento › Meu PDI antes de iniciar a atividade." });
+      return;
+    }
+
     // Mesma regra de teto do botão Iniciar, e pelo mesmo motivo: arrastar o card pra uma
     // raia que conta como execução abre sessão igual. Sem isto o bloqueio do Iniciar teria
     // uma porta dos fundos a um arrasto de distância.
@@ -1305,6 +1312,12 @@ atividadesRouter.post("/:id/start", async (req: AuthenticatedRequest, res) => {
             ? "Apontamento bloqueado nesta proposta pelo gestor."
             : "Apontamento bloqueado nesta atividade pelo gestor.",
       });
+      return;
+    }
+
+    // Estudo do PDI em andamento (mesma regra do PATCH /:id/mover).
+    if (await temSessaoPdiAberta(atividade.codemp, atividade.codfor)) {
+      res.status(409).json({ error: "Há um estudo do PDI em andamento para este consultor. Pare o estudo em Treinamento › Meu PDI antes de iniciar a atividade." });
       return;
     }
 
