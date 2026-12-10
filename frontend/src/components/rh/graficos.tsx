@@ -254,6 +254,19 @@ function escalaBonita(max: number): number {
   return n * p;
 }
 
+const FATORES_DO_PASSO = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
+
+/** Topo do eixo para CONTAGENS (só inteiros): o eixo tem 4 faixas (marcas em 0, 25, 50, 75 e 100% do topo), então o topo é
+ * 4 × um passo inteiro e "redondo". Com a escala comum, máximo 5 virava topo 5 e marcas em 1,25 / 2,5 / 3,75, que a tela arredondava
+ * (0, 1, 3, 4, 5) e faziam uma barra de 2 parecer 1,6 (Recrutamento, 10/12/2026). Agora: máximo 5 → 0, 2, 4, 6, 8. */
+export function escalaInteira(max: number): number {
+  const minimo = Math.max(Math.ceil(max / 4), 1);
+  for (let p = 1; ; p *= 10) {
+    const passo = FATORES_DO_PASSO.map((f) => f * p).find((v) => Number.isInteger(v) && v >= minimo);
+    if (passo) return passo * 4;
+  }
+}
+
 export function Colunas({
   pontos,
   series,
@@ -288,7 +301,10 @@ export function Colunas({
   const passo = larg / pontos.length;
 
   const somaPorPonto = (p: PontoColuna) => colunas.reduce((s, { i }) => s + Math.max(p.valores[i] ?? 0, 0), 0);
-  const maxEsq = escalaBonita(Math.max(...pontos.map((p) => (empilhado ? somaPorPonto(p) : Math.max(...colunas.map(({ i }) => p.valores[i] ?? 0), 0))), 0.0001));
+  const maiorEsq = Math.max(...pontos.map((p) => (empilhado ? somaPorPonto(p) : Math.max(...colunas.map(({ i }) => p.valores[i] ?? 0), 0))), 0.0001);
+  // Colunas só com inteiros (contagens) usam um topo em que as 4 marcas do eixo também são inteiras.
+  const soInteiros = pontos.every((p) => colunas.every(({ i }) => p.valores[i] == null || Number.isInteger(p.valores[i])));
+  const maxEsq = soInteiros ? escalaInteira(maiorEsq) : escalaBonita(maiorEsq);
   const valoresDir = linhas.filter(({ s }) => s.eixoDireito).flatMap(({ i }) => pontos.map((p) => p.valores[i]).filter((v): v is number => v != null));
   // O eixo direito aceita valores negativos (variação % pode ser negativa): vai de -N a +M, e a linha de
   // zero dele é desenhada à parte quando fica acima da base do gráfico.
