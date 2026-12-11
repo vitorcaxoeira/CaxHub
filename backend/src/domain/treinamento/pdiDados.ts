@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
+import { categoriaNaoIgnoradaSql } from "../hcmCategoriasIgnoradas";
 import { codforsDoTime, resolverContextoConsultor, type ContextoConsultor } from "../contextoProjeto";
 import { podeAcessarRh } from "../rh/acesso";
 import { SITUACAO_PDI_ROTULO, type SituacaoPdi } from "../../seniorx/pdiMapeamento";
@@ -234,7 +235,8 @@ export async function resumoDaEquipe(escopo: { todos: boolean; chaves: Set<strin
       (SELECT max(s.inicio) FROM treinamento_pdi_sessoes s WHERE s.numemp = x.numemp AND s.tipcol = x.tipcol AND s.numcad = x.numcad AND s.excluida_em IS NULL) AS ult
     FROM pessoas x
     LEFT JOIN hcm_colaboradores c ON c.numemp = x.numemp AND c.tipcol = x.tipcol AND c.numcad = x.numcad
-    WHERE ${filtro}
+    -- Categoria eSocial ignorada fica fora do painel, como nos demais dashboards de Pessoas (sem cadastro no HCM, entra).
+    WHERE ${filtro} AND (c.numcad IS NULL OR ${categoriaNaoIgnoradaSql("c")})
     ORDER BY c.nomfun NULLS LAST`);
   const arred = (h: number) => Math.round(h * 100) / 100;
   return linhas.map((l) => ({

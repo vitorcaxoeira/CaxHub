@@ -3,6 +3,7 @@ import multer from "multer";
 import { Prisma } from "@prisma/client";
 import { AuthenticatedRequest, requireAuth } from "../auth/middleware";
 import { prisma } from "../db/prisma";
+import { categoriaNaoIgnoradaSql } from "../domain/hcmCategoriasIgnoradas";
 import { podeAcessarRh } from "../domain/rh/acesso";
 import { ImportacaoInvalida, importarRelatorio } from "../domain/treinamento/importacao";
 import { DIAS_VENCE_EM_BREVE, lerRelatorioSenior, RelatorioInvalido, SITUACAO_CERTIFICACAO_ROTULO, SituacaoCertificacao } from "../domain/treinamento/relatorioSenior";
@@ -282,9 +283,11 @@ treinamentoRouter.get("/alunos", exigirGestao, async (_req, res) => {
 // GET /colaboradores: matrículas do HCM para o seletor de vínculo.
 treinamentoRouter.get("/colaboradores", exigirGestao, async (_req, res) => {
   try {
-    const lista = await prisma.$queryRaw<{ numemp: number; tipcol: number; numcad: number; nomfun: string | null; sitafa: number | null }[]>(Prisma.sql`
-      SELECT numemp, tipcol, numcad, nomfun, sitafa FROM hcm_colaboradores WHERE removido_em_senior IS NULL ORDER BY nomfun, numcad`);
-    res.json(lista.map((c) => ({ chave: chaveColaborador(c), nome: c.nomfun ?? `#${c.numcad}`, demitido: c.sitafa === 7 })));
+    // Categoria eSocial ignorada: marcada no seletor, não escondida (mesmo critério do Vínculo de Consultores).
+    const lista = await prisma.$queryRaw<{ numemp: number; tipcol: number; numcad: number; nomfun: string | null; sitafa: number | null; ignorado: boolean }[]>(Prisma.sql`
+      SELECT c.numemp, c.tipcol, c.numcad, c.nomfun, c.sitafa, NOT ${categoriaNaoIgnoradaSql("c")} AS ignorado
+      FROM hcm_colaboradores c WHERE c.removido_em_senior IS NULL ORDER BY c.nomfun, c.numcad`);
+    res.json(lista.map((c) => ({ chave: chaveColaborador(c), nome: c.nomfun ?? `#${c.numcad}`, demitido: c.sitafa === 7, ignorado: c.ignorado })));
   } catch (error) {
     handleError(res, error, "colaboradores");
   }

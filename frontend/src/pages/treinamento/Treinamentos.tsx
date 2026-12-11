@@ -6,7 +6,7 @@ import { classeBotaoPerigo, classeBotaoPrimario, classeBotaoSecundario, classeCa
 import { Modal } from "../../components/ui/Modal";
 import { SelectBuscavel, type OpcaoBuscavel } from "../../components/ui/SelectBuscavel";
 import { useToast } from "../../components/ui/Toast";
-import { Cabecalho, classeFiltro, fmtData, mensagemDe, Selo, useLista } from "./comum";
+import { Cabecalho, classeFiltro, fmtData, marcaCategoriaIgnorada, mensagemDe, Selo, useLista } from "./comum";
 
 // Treinamento › Treinamentos: cadastro dos cursos (presencial/online, datas, carga horária, inscrição, viagem, NF) e de quem participou, com o
 // custo das horas (horas × valor/hora). O valor/hora é sugerido pelo backend (custo-hora do contrato PJ do consultor ou salário do HCM ÷ horas
@@ -63,6 +63,7 @@ interface Colaborador {
   chave: string;
   nome: string;
   demitido: boolean;
+  ignorado?: boolean;
 }
 
 const moeda = (v: number | null | undefined, casas = 2) =>
@@ -273,7 +274,7 @@ function ModalCurso({ id, onFechar, onMudou }: { id: number | null; onFechar: ()
       colaboradores
         .filter((c) => !jaNoCurso.has(c.chave) || c.chave === participante?.colaborador)
         .sort((a, b) => Number(a.demitido) - Number(b.demitido))
-        .map((c) => ({ value: c.chave, grupo: c.demitido ? "Desligados" : "Ativos", rotulo: `${c.nome} (${c.chave.split(":")[2]})` })),
+        .map((c) => ({ value: c.chave, grupo: c.demitido ? "Desligados" : "Ativos", rotulo: `${c.nome} (${c.chave.split(":")[2]})${marcaCategoriaIgnorada(c.ignorado)}` })),
     [colaboradores, jaNoCurso, participante]
   );
 

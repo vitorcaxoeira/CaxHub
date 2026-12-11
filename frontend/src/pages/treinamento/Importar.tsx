@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { classeBotaoPrimario, classeBotaoSecundario } from "../../components/gestao5s/campos";
 import { SelectBuscavel, type OpcaoBuscavel } from "../../components/ui/SelectBuscavel";
 import { useToast } from "../../components/ui/Toast";
-import { Cabecalho, fmtDataHora, mensagemDe, Selo, useLista } from "./comum";
+import { Cabecalho, fmtDataHora, marcaCategoriaIgnorada, mensagemDe, Selo, useLista } from "./comum";
 
 // Treinamento › Importar da Senior: o DHO sobe o relatório "Certificações na Trilha por Aluno" (.xlsx) da Universidade Corporativa. A cada arquivo
 // ou troca de vínculo o servidor SIMULA (simular=1) e a tela mostra o que vai mudar e com quem cada aluno casou no HCM; nada é gravado até
@@ -36,7 +36,7 @@ interface Plano {
   alunos: AlunoDoPlano[];
   contagens: { alunos: number; certificacoes: number; novas: number; alteradas: number; inalteradas: number; removidas: number; semVinculo: number };
   avisos: string[];
-  colaboradores: { chave: string; nome: string; demitido: boolean }[];
+  colaboradores: { chave: string; nome: string; demitido: boolean; ignorado?: boolean }[];
   importacaoId?: number;
 }
 interface Importacao {
@@ -71,10 +71,10 @@ const SELO_VINCULO: Record<SituacaoVinculo, { texto: string; tone: "success" | "
 };
 const SEM_VINCULO = "__sem__";
 
-function opcoesDeColaborador(lista: { chave: string; nome: string | null; demitido: boolean }[]): OpcaoBuscavel<string>[] {
+function opcoesDeColaborador(lista: { chave: string; nome: string | null; demitido: boolean; ignorado?: boolean }[]): OpcaoBuscavel<string>[] {
   return [
     { value: SEM_VINCULO, grupo: "Opções", rotulo: "Deixar sem vínculo" },
-    ...lista.map((c) => ({ value: c.chave, grupo: c.demitido ? "Desligados" : "Ativos", rotulo: `${c.nome ?? "?"} (${c.chave.split(":")[2]})` })),
+    ...lista.map((c) => ({ value: c.chave, grupo: c.demitido ? "Desligados" : "Ativos", rotulo: `${c.nome ?? "?"} (${c.chave.split(":")[2]})${marcaCategoriaIgnorada(c.ignorado)}` })),
   ];
 }
 
@@ -98,7 +98,7 @@ export function Importar() {
   const [recarga, setRecarga] = useState(0);
   const historico = useLista<Importacao>("/api/treinamento/importacoes", recarga);
   const alunos = useLista<AlunoGravado>("/api/treinamento/alunos", recarga);
-  const colaboradores = useLista<{ chave: string; nome: string; demitido: boolean }>("/api/treinamento/colaboradores");
+  const colaboradores = useLista<{ chave: string; nome: string; demitido: boolean; ignorado?: boolean }>("/api/treinamento/colaboradores");
   const opcoesHcm = useMemo(() => opcoesDeColaborador(colaboradores), [colaboradores]);
   const opcoesPlano = useMemo(() => opcoesDeColaborador(plano?.colaboradores ?? []), [plano]);
 

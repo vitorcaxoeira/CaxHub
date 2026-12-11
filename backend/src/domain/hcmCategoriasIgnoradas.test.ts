@@ -48,11 +48,15 @@ const DECLARADAS: Record<string, { leituras: number; nota: string }> = {
   "domain/bonificacaoHoras.ts": { leituras: 1, nota: "bancoDoMesSql usa filtroBancoDoMesSql" },
   "domain/custoHoraJob.ts": { leituras: 1, nota: "contabilização da folha" },
   "domain/hcmCategoriasIgnoradas.ts": { leituras: 2, nota: "a própria regra e a contagem da tela de configuração, que mostra todos" },
+  "domain/treinamento/importacao.ts": { leituras: 1, nota: "seletor de vínculo do aluno: marcado, não escondido, e nunca sugerido" },
+  "domain/treinamento/pdiDados.ts": { leituras: 1, nota: "PDIs da equipe: categoria ignorada fica fora do painel" },
   "routes/analisesKyria.ts": { leituras: 2, nota: "vínculo CLT e ponto" },
   "routes/bonificacao.ts": { leituras: 1, nota: "filtroPontoTrabalhadoSql" },
   "routes/consultoresVinculos.ts": { leituras: 1, nota: "lista marcada, não escondida" },
   // Sem a regra: max(datlan) e contagem de linhas importadas (situação da carga) e a origem de um custo já gravado.
   "routes/custoHora.ts": { leituras: 5, nota: "usadas e movimento aplicam; carga, último mês e origem não" },
+  // Seletor de colaboradores marcado; as outras 3 só dão o nome de quem já está num registro do Treinamento (aluno, certificação, participante).
+  "routes/treinamento.ts": { leituras: 4, nota: "seletor marca a categoria ignorada; nomes de registros do Treinamento não" },
 };
 
 function fontes(dir: string): string[] {

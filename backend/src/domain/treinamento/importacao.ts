@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
+import { categoriaNaoIgnoradaSql } from "../hcmCategoriasIgnoradas";
 import { normalizarNome } from "../vinculoConsultor";
 import {
   assinaturaDaTrilha,
@@ -43,8 +44,8 @@ export interface PlanoDeImportacao {
   alunos: AlunoDoPlano[];
   contagens: { alunos: number; certificacoes: number; novas: number; alteradas: number; inalteradas: number; removidas: number; semVinculo: number };
   avisos: string[];
-  /** Colaboradores do HCM para o seletor de vínculo da prévia. */
-  colaboradores: { chave: string; nome: string; demitido: boolean }[];
+  /** Colaboradores do HCM para o seletor de vínculo da prévia (`ignorado`: categoria eSocial ignorada; aparece marcado, não escondido). */
+  colaboradores: { chave: string; nome: string; demitido: boolean; ignorado: boolean }[];
 }
 
 export class ImportacaoInvalida extends Error {}
@@ -56,17 +57,22 @@ interface CertificacaoGravada {
   removidaNoRelatorio: boolean;
 }
 
-async function carregarColaboradores(): Promise<ColaboradorCandidato[]> {
-  return prisma.$queryRaw<ColaboradorCandidato[]>(Prisma.sql`
-    SELECT numemp, tipcol, numcad, nomfun, sitafa FROM hcm_colaboradores WHERE removido_em_senior IS NULL ORDER BY nomfun`);
+type Candidato = ColaboradorCandidato & { ignorado: boolean };
+
+// Categoria eSocial ignorada (Pessoas › Configurações): como no Vínculo de Consultores, a pessoa aparece marcada no seletor, mas nunca é
+// sugerida sozinha.
+async function carregarColaboradores(): Promise<Candidato[]> {
+  return prisma.$queryRaw<Candidato[]>(Prisma.sql`
+    SELECT c.numemp, c.tipcol, c.numcad, c.nomfun, c.sitafa, NOT ${categoriaNaoIgnoradaSql("c")} AS ignorado
+    FROM hcm_colaboradores c WHERE c.removido_em_senior IS NULL ORDER BY c.nomfun`);
 }
 
 function decidirVinculo(
   nome: string,
   gravado: { numemp: number | null; tipcol: number | null; numcad: number | null } | undefined,
   escolhido: string | undefined,
-  colaboradores: ColaboradorCandidato[],
-  porChave: Map<string, ColaboradorCandidato>
+  colaboradores: Candidato[],
+  porChave: Map<string, Candidato>
 ): Pick<AlunoDoPlano, "vinculo" | "colaborador" | "confianca" | "motivo"> {
   const dto = (c: ColaboradorCandidato) => ({ chave: chaveColaborador(c), nome: c.nomfun, demitido: c.sitafa === 7 });
   if (escolhido !== undefined) {
@@ -85,7 +91,7 @@ function decidirVinculo(
       motivo: "vínculo já gravado",
     };
   }
-  const s = sugerirColaboradorDoAluno(nome, colaboradores);
+  const s = sugerirColaboradorDoAluno(nome, colaboradores.filter((c) => !c.ignorado));
   if (!s) return { vinculo: "sem_vinculo", colaborador: null, confianca: null, motivo: "nenhum colaborador do HCM com nome parecido (ou mais de um)" };
   return { vinculo: "sugerido", colaborador: dto(s.item), confianca: s.confianca, motivo: s.motivo };
 }
@@ -149,7 +155,7 @@ export async function importarRelatorio(
     alunos: alunosPlano,
     contagens,
     avisos,
-    colaboradores: colaboradores.map((c) => ({ chave: chaveColaborador(c), nome: c.nomfun ?? `#${c.numcad}`, demitido: c.sitafa === 7 })),
+    colaboradores: colaboradores.map((c) => ({ chave: chaveColaborador(c), nome: c.nomfun ?? `#${c.numcad}`, demitido: c.sitafa === 7, ignorado: c.ignorado })),
   };
   if (!opcoes.gravar) return plano;
 
