@@ -107,6 +107,25 @@ export async function rodarEtapas(estado: EstadoAtualizacaoBase, passos: { etapa
   }
 }
 
+// --- "Atualizar automaticamente" (trazido do Dash com o painel, 11/12/2026): a tela aberta repete o lote; o servidor protege a origem ---
+
+/** Mesmo valor de MINIMO_MS na tela (components/ui/atualizacaoAutomatica). */
+export const INTERVALO_MINIMO_AUTOMATICO_MS = 10 * 60 * 1000;
+
+/** Fim do último lote de cada chave neste processo, com ou sem sucesso: com a origem fora, cada tela aberta não vira uma nova tentativa. */
+const fimDoUltimoLote = new Map<string, number>();
+
+export function registrarFimDoLote(chaveLote: string, estado: EstadoAtualizacaoBase): void {
+  fimDoUltimoLote.set(chaveLote, estado.terminouEm ? Date.parse(estado.terminouEm) : Date.now());
+}
+
+/** Quanto falta (ms) para a chave aceitar outra rodada automática; 0 = liberada. Vale o que terminou por último. */
+export async function esperaDoAutomatico(chaveLote: string, ultimaAtualizacao: () => Promise<string | null>, agora: () => number = Date.now): Promise<number> {
+  const gravada = await ultimaAtualizacao();
+  const ultima = Math.max(gravada ? Date.parse(gravada) : 0, fimDoUltimoLote.get(chaveLote) ?? 0);
+  return Math.max(0, ultima + INTERVALO_MINIMO_AUTOMATICO_MS - agora());
+}
+
 /** Dispara `executar` em segundo plano. Falha inesperada vira `estado.erro`; ao fim fecha o estado e chama `aoTerminar`. */
 export function executarEmSegundoPlano(estado: EstadoAtualizacaoBase, rotulo: string, executar: () => Promise<void>, aoTerminar: () => void = () => {}): void {
   executar()

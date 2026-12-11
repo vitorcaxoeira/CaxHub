@@ -4,6 +4,9 @@ import type { ColunaLocal } from "../../components/colunas/aplicarLocal";
 import { TabelaLocal } from "../../components/colunas/TabelaLocal";
 import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
 import { classeBotaoPerigo, classeBotaoPrimario, classeBotaoSecundario, classeCampo, classeRotulo } from "../../components/gestao5s/campos";
+import { BotaoAtualizarPdi, PainelAtualizacaoPdi } from "../../components/treinamento/AtualizacaoPdi";
+import { useAtualizacaoPdi } from "../../components/treinamento/useAtualizacaoPdi";
+import { useAtualizacaoAutomatica } from "../../components/ui/atualizacaoAutomatica/useAtualizacaoAutomatica";
 import { Modal } from "../../components/ui/Modal";
 import { useToast } from "../../components/ui/Toast";
 import { Cabecalho, fmtDataHora, mensagemDe } from "./comum";
@@ -12,6 +15,8 @@ import { ABERTA, CartaoObjetivo, fmtHorasDec, TabelaSessoes, type ObjetivoPdi, t
 // Treinamento › PDIs da equipe: para o gestor, o time (consultores dos departamentos que ele gerencia); para o DHO e o admin, todo mundo com PDI.
 // Uma linha por pessoa com objetivos/ações em aberto, atrasadas, concluídas no ano e as horas de estudo (mês e ano); a linha abre o PDI e as
 // sessões, onde o gestor corrige o horário ou exclui uma sessão (fica registrado quem e quando). Backend: routes/treinamentoPdi.ts.
+// "Atualizar da Senior X" (11/12/2026): no cabeçalho o lote da equipe (uma etapa por pessoa com PDI, com o "Atualizar automaticamente"); no
+// modal, só a pessoa aberta. Backend: seniorx/pdiSyncEquipe.ts e seniorx/pdiSyncColaborador.ts.
 
 interface LinhaEquipe {
   chave: string;
@@ -85,6 +90,18 @@ function ModalPessoa({ chave, onFechar, onMudou }: { chave: string; onFechar: ()
   }, [chave]);
   useEffect(carregar, [carregar]);
 
+  const atualizacao = useAtualizacaoPdi(
+    `/api/treinamento/pdi/equipe/${encodeURIComponent(chave)}/atualizar`,
+    d != null,
+    (e) => {
+      carregar();
+      onMudou();
+      if (e.erro) mostrar(`A atualização do PDI falhou: ${e.erro}`, "destructive");
+      else if (!e.parando) mostrar("PDI atualizado da Senior X.", "success");
+    },
+    (m) => mostrar(m, "destructive")
+  );
+
   async function salvarAjuste() {
     if (!editando) return;
     setOcupado(true);
@@ -128,10 +145,19 @@ function ModalPessoa({ chave, onFechar, onMudou }: { chave: string; onFechar: ()
       {!d && !erro && <p className="text-sm text-muted">Carregando…</p>}
       {d && (
         <div className="space-y-4">
-          <label className="flex items-center gap-2 text-sm text-muted">
-            <input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />
-            Mostrar também os objetivos concluídos
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-sm text-muted">
+              <input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />
+              Mostrar também os objetivos concluídos
+            </label>
+            <BotaoAtualizarPdi
+              ultimaAtualizacao={atualizacao.ultimaAtualizacao}
+              ocupado={atualizacao.ocupado}
+              onClick={() => void atualizacao.disparar()}
+              titulo="Busca agora na Senior X os objetivos e ações desta pessoa"
+            />
+          </div>
+          {atualizacao.painel && <PainelAtualizacaoPdi {...atualizacao.painel} titulo="Atualizando o PDI da Senior X" origem="só leitura, só esta pessoa" />}
           {objetivos.length === 0 && <p className="text-sm text-muted">Nenhum objetivo em aberto.</p>}
           {objetivos.map((o) => (
             <CartaoObjetivo key={o.id} o={o} />
@@ -211,6 +237,7 @@ function ModalPessoa({ chave, onFechar, onMudou }: { chave: string; onFechar: ()
 }
 
 export function PdiEquipe() {
+  const { mostrar } = useToast();
   const [d, setD] = useState<{ pessoas: LinhaEquipe[]; todos: boolean; sincronizadoEm: string | null } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
@@ -223,13 +250,51 @@ export function PdiEquipe() {
   }, []);
   useEffect(carregar, [carregar]);
 
+  // O lote só existe para quem vê a tela (o servidor confere a mesma regra: gestor, DHO ou admin).
+  const lote = useAtualizacaoPdi(
+    "/api/treinamento/pdi/equipe/atualizar",
+    d != null,
+    (e, { automatico }) => {
+      carregar();
+      if (e.erro) mostrar(`A atualização dos PDIs falhou: ${e.erro}`, "destructive");
+      else if (!e.parando && !automatico) mostrar("PDIs da equipe atualizados da Senior X.", "success");
+    },
+    (m) => mostrar(m, "destructive")
+  );
+  const automatico = useAtualizacaoAutomatica({
+    tela: "treinamento.pdi-equipe",
+    pode: d != null,
+    loteRodando: lote.rodando,
+    rodar: lote.dispararAutomatico,
+    aoHaverDadosNovos: carregar,
+  });
+
   return (
     <div>
-      <Cabecalho titulo="PDIs da equipe">
+      <Cabecalho
+        titulo="PDIs da equipe"
+        acoes={
+          d && (
+            <BotaoAtualizarPdi
+              ultimaAtualizacao={lote.ultimaAtualizacao}
+              ocupado={lote.ocupado}
+              onClick={() => void lote.disparar()}
+              titulo={d.todos ? "Busca agora na Senior X o PDI de todos os colaboradores" : "Busca agora na Senior X o PDI das pessoas do seu time"}
+              automatico={automatico}
+            />
+          )
+        }
+      >
         {d?.todos ? "Todos os colaboradores com PDI na Senior X" : "Os PDIs do seu time"} e as horas de estudo registradas no Start/Stop do CaxHub. "Atrasadas" são ações abertas com
-        prazo vencido. Clique numa pessoa para ver o PDI e as sessões.
-        {d?.sincronizadoEm && <> PDI atualizado da Senior X em {fmtDataHora(d.sincronizadoEm)}.</>}
+        prazo vencido. Clique numa pessoa para ver o PDI e as sessões. O CaxHub busca o PDI todo dia cedo; o <strong>Atualizar da Senior X</strong> busca na hora.
       </Cabecalho>
+      {lote.painel && (
+        <PainelAtualizacaoPdi
+          {...lote.painel}
+          titulo={d?.todos ? "Atualizando os PDIs de todos da Senior X" : "Atualizando os PDIs do seu time da Senior X"}
+          origem="só leitura; uma etapa por pessoa com PDI"
+        />
+      )}
       {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erro}</p>}
       <TabelaLocal<LinhaEquipe, undefined>
         chave="treinamento.pdi.equipe"

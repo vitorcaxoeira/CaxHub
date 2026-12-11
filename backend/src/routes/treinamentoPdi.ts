@@ -15,6 +15,8 @@ import {
 import { fimDoDiaDaSessao, lerAjusteDeSessao, motivoParaNaoIniciar, SessaoPdiInvalida } from "../domain/treinamento/pdiSessoes";
 import { chaveColaborador, lerChaveColaborador } from "../domain/treinamento/vinculo";
 import { AtualizacaoPdiRecusada, dispararPdiPessoal, pararPdiPessoal, statusPdiPessoal } from "../seniorx/pdiSyncColaborador";
+import { chaveDoLote, dispararPdiDaEquipe, pararPdiDaEquipe, statusPdiDaEquipe, ultimaAtualizacaoDoLote, type EscopoLote } from "../seniorx/pdiSyncEquipe";
+import { guardaAutomatico } from "./guardaAutomatico";
 
 // Treinamento › Meu PDI e PDIs da equipe (fase 3, 11/12/2026). O PDI vem da Senior X (espelho só leitura, seniorx/pdiSync.ts); aqui só se
 // registra o TEMPO de estudo de cada ação (Start/Stop), que alimenta o painel de Pessoas e, na fase 4, a Bonificação.
@@ -222,6 +224,85 @@ treinamentoPdiRouter.get("/equipe", async (req: AuthenticatedRequest, res) => {
     res.json({ pessoas: await resumoDaEquipe(escopo, new Date()), todos: escopo.todos, sincronizadoEm: await pdiSincronizadoEm() });
   } catch (error) {
     handleError(res, error, "equipe");
+  }
+});
+
+// "Atualizar da Senior X" de PDIs da equipe (11/12/2026). Mesma permissão da tela (escopo.gestor): o gestor atualiza o time; DHO/admin, todos.
+// Lote do cabeçalho: GET status, POST (com o "Atualizar automaticamente": `automatico: true` cedo demais volta "recente"), POST /parar.
+async function loteDaEquipe(req: AuthenticatedRequest): Promise<{ chave: string; escopo: EscopoLote }> {
+  const e = await eu(req);
+  const escopo = await escopoDaEquipe(e);
+  if (!escopo.gestor) throw new SessaoPdiInvalida("Só gestor, DHO e admin atualizam os PDIs da equipe.", 403);
+  const chave = chaveDoLote(escopo.todos, e.usuarioId);
+  if (escopo.todos) return { chave, escopo: { todos: true, pessoas: [] } };
+  const chaves = [...escopo.chaves].map(lerChaveColaborador).filter((k): k is NonNullable<typeof k> => k != null);
+  const nomes = chaves.length
+    ? await prisma.hcmColaborador.findMany({ where: { OR: chaves.map((k) => ({ ...k })) }, select: { numemp: true, tipcol: true, numcad: true, nomfun: true } })
+    : [];
+  const nomeDe = new Map(nomes.map((n) => [chaveColaborador(n), n.nomfun]));
+  return { chave, escopo: { todos: false, pessoas: chaves.map((k) => ({ chave: k, nome: nomeDe.get(chaveColaborador(k)) ?? null })) } };
+}
+
+treinamentoPdiRouter.get("/equipe/atualizar/status", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json(await statusPdiDaEquipe((await loteDaEquipe(req)).chave));
+  } catch (error) {
+    handleError(res, error, "equipe-atualizar-status");
+  }
+});
+
+treinamentoPdiRouter.post(
+  "/equipe/atualizar",
+  guardaAutomatico<AuthenticatedRequest>(async (req) => (await loteDaEquipe(req)).chave, ultimaAtualizacaoDoLote),
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const { chave, escopo } = await loteDaEquipe(req);
+      res.status(202).json({ estado: await dispararPdiDaEquipe(chave, escopo) });
+    } catch (error) {
+      handleError(res, error, "equipe-atualizar");
+    }
+  }
+);
+
+treinamentoPdiRouter.post("/equipe/atualizar/parar", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json({ parando: pararPdiDaEquipe((await loteDaEquipe(req)).chave) });
+  } catch (error) {
+    handleError(res, error, "equipe-atualizar-parar");
+  }
+});
+
+// Uma pessoa da equipe (o botão do modal): as mesmas etapas do Meu PDI, com a trava da pessoa (se ela própria estiver atualizando, 409).
+async function pessoaDaEquipe(req: AuthenticatedRequest) {
+  const k = lerChaveColaborador(req.params.colaborador);
+  if (!k) throw new SessaoPdiInvalida("Colaborador inválido (numemp:tipcol:numcad).");
+  const escopo = await escopoDaEquipe(await eu(req));
+  if (!podeVerColaborador(escopo, chaveColaborador(k))) throw new SessaoPdiInvalida("Essa pessoa não está na sua equipe.", 403);
+  const c = await prisma.hcmColaborador.findFirst({ where: k, select: { nomfun: true } });
+  return { chave: k, nome: c?.nomfun ?? null };
+}
+
+treinamentoPdiRouter.get("/equipe/:colaborador/atualizar/status", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json(await statusPdiPessoal((await pessoaDaEquipe(req)).chave));
+  } catch (error) {
+    handleError(res, error, "pessoa-atualizar-status");
+  }
+});
+
+treinamentoPdiRouter.post("/equipe/:colaborador/atualizar", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.status(202).json({ estado: await dispararPdiPessoal(await pessoaDaEquipe(req), false) });
+  } catch (error) {
+    handleError(res, error, "pessoa-atualizar");
+  }
+});
+
+treinamentoPdiRouter.post("/equipe/:colaborador/atualizar/parar", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json({ parando: pararPdiPessoal((await pessoaDaEquipe(req)).chave) });
+  } catch (error) {
+    handleError(res, error, "pessoa-atualizar-parar");
   }
 });
 

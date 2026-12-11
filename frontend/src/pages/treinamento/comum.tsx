@@ -66,6 +66,9 @@ export function useLista<T>(url: string, recarga = 0): T[] {
   return lista;
 }
 
+/** Marca de quem é de categoria eSocial ignorada (Pessoas › Configurações) nos seletores de colaborador: aparece, mas marcado. */
+export const marcaCategoriaIgnorada = (ignorado?: boolean) => (ignorado ? " · categoria ignorada" : "");
+
 /** `acoes`: à direita da linha "Treinamento" (ex.: o botão de atualizar, como no Contas a Receber). */
 export function Cabecalho({ titulo, children, acoes }: { titulo: string; children: React.ReactNode; acoes?: React.ReactNode }) {
   return (

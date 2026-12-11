@@ -23,6 +23,13 @@ export async function gravarObjetivoCompleto(db: Db, o: any, c: ColaboradorSenio
   return { id, acoes: linhas.length };
 }
 
+/** Objetivo que só veio no filtro da organização (cancelado, por exemplo): atualiza situação/descrição sem mexer no detalhe gravado antes. */
+export async function gravarObjetivoDoFiltro(db: Db, f: any, c: ColaboradorSenior | null, inicio: Date): Promise<void> {
+  const linha = mapearObjetivoDoFiltro(f, c, inicio);
+  const { id, employeeId, numemp, tipcol, numcad, ...resto } = linha;
+  await db.seniorxPdiObjetivo.upsert({ where: { id }, create: linha, update: { ...resto, removidoEmSenior: null } });
+}
+
 /** Ação some quando o objetivo dela veio completo nesta rodada e ela não estava lá. */
 export async function marcarAcoesRemovidas(db: Db, objetivos: string[], inicio: Date): Promise<number> {
   if (objetivos.length === 0) return 0;
@@ -84,9 +91,7 @@ export async function executarPdi(cliente: Cliente = seniorx, db: Db = prisma, a
   let soDoFiltro = 0;
   for (const f of filtro) {
     if (detalhados.has(f.id)) continue;
-    const linha = mapearObjetivoDoFiltro(f, colaboradorDoObjetivo.get(f.id) ?? null, inicio);
-    const { id, employeeId, numemp, tipcol, numcad, ...resto } = linha;
-    await db.seniorxPdiObjetivo.upsert({ where: { id }, create: linha, update: { ...resto, removidoEmSenior: null } });
+    await gravarObjetivoDoFiltro(db, f, colaboradorDoObjetivo.get(f.id) ?? null, inicio);
     soDoFiltro++;
   }
 
