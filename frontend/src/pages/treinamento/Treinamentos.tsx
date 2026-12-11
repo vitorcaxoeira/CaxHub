@@ -148,6 +148,9 @@ interface FormParticipante {
   observacao: string;
 }
 
+/** No seletor de participante, "Ativos" já vem aberto e "Desligados" contraído (abre com um clique ou pela busca). */
+const GRUPOS_ABERTOS = ["Ativos"];
+
 function EditorParticipante({
   curso,
   inicial,
@@ -196,6 +199,8 @@ function EditorParticipante({
             textoVazio="Nenhum colaborador encontrado"
             placeholderBusca="Buscar por nome..."
             desabilitado={ocupado || f.id != null}
+            gruposRecolhiveis
+            gruposAbertosIniciais={GRUPOS_ABERTOS}
           />
         </div>
         <Campo rotulo="Horas">
@@ -264,8 +269,10 @@ function ModalCurso({ id, onFechar, onMudou }: { id: number | null; onFechar: ()
   const jaNoCurso = useMemo(() => new Set(curso?.participantes.map((p) => p.chaveColaborador) ?? []), [curso]);
   const opcoes = useMemo<OpcaoBuscavel<string>[]>(
     () =>
+      // Ativos primeiro (o componente mostra os grupos na ordem de chegada); dentro do grupo, a ordem do backend (nome).
       colaboradores
         .filter((c) => !jaNoCurso.has(c.chave) || c.chave === participante?.colaborador)
+        .sort((a, b) => Number(a.demitido) - Number(b.demitido))
         .map((c) => ({ value: c.chave, grupo: c.demitido ? "Desligados" : "Ativos", rotulo: `${c.nome} (${c.chave.split(":")[2]})` })),
     [colaboradores, jaNoCurso, participante]
   );

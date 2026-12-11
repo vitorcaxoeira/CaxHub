@@ -26,6 +26,8 @@ interface SelectBuscavelProps<T extends string | number> {
    * que achou). Desligado por padrão: as demais telas continuam com os grupos sempre abertos.
    */
   gruposRecolhiveis?: boolean;
+  /** Com `gruposRecolhiveis`: grupos que já vêm abertos a cada abertura da lista (ex.: "Ativos" aberto, "Desligados" contraído). */
+  gruposAbertosIniciais?: string[];
 }
 
 // Normaliza pra busca: sem acento e sem diferença de maiúscula. Sem isso, procurar por
@@ -56,6 +58,7 @@ export function SelectBuscavel<T extends string | number>({
   desabilitado = false,
   className = "",
   gruposRecolhiveis = false,
+  gruposAbertosIniciais,
 }: SelectBuscavelProps<T>) {
   const [open, setOpen] = useState(false);
   const [busca, setBusca] = useState("");
@@ -79,9 +82,10 @@ export function SelectBuscavel<T extends string | number>({
     if (open) {
       setBusca("");
       setIndiceAtivo(0);
-      setAbertos(new Set());
+      setAbertos(new Set(gruposAbertosIniciais ?? []));
       buscaRef.current?.focus();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na abertura; a lista de grupos iniciais não muda com a lista aberta
   }, [open]);
 
   const filtradas = useMemo(() => {
@@ -194,7 +198,8 @@ export function SelectBuscavel<T extends string | number>({
             />
           </div>
 
-          <div ref={listaRef} className="max-h-64 overflow-y-auto py-1">
+          {/* Sem respiro no topo: com padding em cima, o cabeçalho sticky para alguns px abaixo da borda e o que rola aparece pela fresta. */}
+          <div ref={listaRef} className="max-h-64 overflow-y-auto pb-1">
             {opcoes.length === 0 && <p className="px-3 py-3 text-center text-[12.5px] text-muted">{textoVazio}</p>}
             {opcoes.length > 0 && filtradas.length === 0 && (
               <p className="px-3 py-3 text-center text-[12.5px] text-muted">Nenhum resultado para "{busca}".</p>
