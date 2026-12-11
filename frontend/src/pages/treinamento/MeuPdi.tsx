@@ -94,7 +94,7 @@ export function MeuPdi() {
   }
 
   return (
-    <div className="max-w-6xl">
+    <div>
       <Cabecalho titulo="Meu PDI">
         Seu Plano de Desenvolvimento Individual, como está na Senior X. Clique em <strong>Iniciar</strong> na ação que vai estudar e em <strong>Parar</strong> ao terminar: o tempo
         fica registrado aqui. O andamento (%) e a conclusão você atualiza na Senior X.
