@@ -1,4 +1,7 @@
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 import type { Tone } from "../../components/ui/badges";
+import { cn } from "../../lib/cn";
 import { fmtData, fmtDataHora, Selo } from "./comum";
 
 // Peças do PDI compartilhadas por Meu PDI e PDIs da equipe. Backend: routes/treinamentoPdi.ts (dados em domain/treinamento/pdiDados.ts).
@@ -65,14 +68,17 @@ export const MOTIVO_PARADA: Record<string, string> = {
   ajuste: "Ajustada",
 };
 
-function Progresso({ valor }: { valor: number | null }) {
+/** Barra de andamento (% da Senior X). `grande` para o objetivo; a ação usa a pequena. */
+function Progresso({ valor, grande = false }: { valor: number | null; grande?: boolean }) {
   const v = Math.max(0, Math.min(100, valor ?? 0));
   return (
     <div className="flex items-center gap-2" title={`${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% na Senior X`}>
-      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-surface-2">
-        <div className="h-full rounded-full bg-primary" style={{ width: `${v}%` }} />
+      <div className={cn("overflow-hidden rounded-full", grande ? "h-2 w-40 bg-border" : "h-1.5 w-24 bg-surface-2")}>
+        <div className={cn("h-full rounded-full", v >= 100 ? "bg-success" : "bg-primary")} style={{ width: `${v}%` }} />
       </div>
-      <span className="w-10 text-right font-mono text-[11px] tabular-nums text-muted">{valor == null ? "—" : `${Math.round(v)}%`}</span>
+      <span className={cn("w-10 text-right font-mono tabular-nums", grande ? "text-sm font-semibold text-foreground" : "text-[11px] text-muted")}>
+        {valor == null ? "—" : `${Math.round(v)}%`}
+      </span>
     </div>
   );
 }
@@ -82,57 +88,155 @@ function Prazo({ prazo, situacao }: { prazo: string | null; situacao: PrazoSitua
   return <span className={situacao === "atrasada" ? "font-medium text-destructive" : "text-muted"}>{situacao === "atrasada" ? `atrasada (${fmtData(prazo)})` : fmtData(prazo)}</span>;
 }
 
-/** Um objetivo do PDI com as ações. `acaoExtra` desenha o botão (Iniciar) na linha da ação, quando a tela tiver um. */
-export function CartaoObjetivo({ o, acaoExtra, destaque }: { o: ObjetivoPdi; acaoExtra?: (a: AcaoPdi) => React.ReactNode; destaque?: string | null }) {
+// A descrição da ação vem da Senior com quebras de linha (tipo, link do curso, texto): mantém as linhas e transforma só http(s):// em link.
+const URL_RE = /(https?:\/\/[^\s<>"']+)/g;
+function TextoComLinks({ texto }: { texto: string }) {
+  const partes = texto.split(URL_RE);
   return (
-    <section className="rounded-lg border border-border bg-surface">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-foreground">{o.descricao}</h3>
-          <p className="mt-0.5 text-[12px] text-muted">
+    <>
+      {partes.map((p, i) =>
+        i % 2 === 1 ? (
+          <a key={i} href={p} target="_blank" rel="noopener noreferrer" className="break-all text-primary underline-offset-2 hover:underline" onClick={(e) => e.stopPropagation()}>
+            {p}
+          </a>
+        ) : (
+          <span key={i}>{p}</span>
+        )
+      )}
+    </>
+  );
+}
+
+/** Faixa à esquerda do objetivo, na cor do selo da situação (em andamento = laranja, concluído = verde, não iniciado/cancelado = cinza). */
+const FAIXA: Record<string, string> = { IN_PROGRESS: "bg-warning", NOT_STARTED: "bg-muted/40", DONE: "bg-success", CANCELLED: "bg-muted/40" };
+
+/** A Senior manda a descrição com linhas em branco entre tipo, link e texto: fica uma linha por item. */
+const semLinhasVazias = (t: string) =>
+  t
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join("\n");
+
+const rotuloSecao = "font-mono text-[10px] font-medium uppercase tracking-widest text-muted";
+
+/**
+ * Um objetivo do PDI, recolhível como na Senior X: o cabeçalho (destacado) abre e fecha as ações de desenvolvimento. A tela pode controlar o
+ * estado (`aberto` + `onAlternar`); sem isso ele começa fechado. `acaoExtra` desenha o botão (Iniciar/Parar) na linha da ação.
+ */
+export function CartaoObjetivo({
+  o,
+  acaoExtra,
+  destaque,
+  aberto: abertoControlado,
+  onAlternar,
+}: {
+  o: ObjetivoPdi;
+  acaoExtra?: (a: AcaoPdi) => React.ReactNode;
+  destaque?: string | null;
+  aberto?: boolean;
+  onAlternar?: () => void;
+}) {
+  const [abertoInterno, setAbertoInterno] = useState(false);
+  const aberto = abertoControlado ?? abertoInterno;
+  const alternar = onAlternar ?? (() => setAbertoInterno((v) => !v));
+  const acoesAbertas = o.acoes.filter((a) => ABERTA(a.situacao)).length;
+  const estudando = destaque != null && o.acoes.some((a) => a.id === destaque);
+  const grade = acaoExtra ? "md:grid-cols-[minmax(0,1fr)_72px_150px_130px_96px]" : "md:grid-cols-[minmax(0,1fr)_72px_150px_130px]";
+
+  return (
+    <section className={cn("relative overflow-hidden rounded-lg border bg-surface pl-1 shadow-sm", estudando ? "border-primary/50" : "border-border")}>
+      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", FAIXA[o.situacao] ?? "bg-muted/40")} />
+      <button
+        type="button"
+        onClick={alternar}
+        aria-expanded={aberto}
+        title={aberto ? "Recolher as ações" : "Ver as ações de desenvolvimento"}
+        className={cn(
+          "flex w-full flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 text-left transition hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          aberto && "border-b border-border bg-surface-2"
+        )}
+      >
+        <ChevronDown className={cn("h-5 w-5 shrink-0 text-muted transition-transform motion-reduce:transition-none", !aberto && "-rotate-90")} aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-semibold leading-snug text-foreground">{o.descricao}</h3>
+          <p className="mt-1 text-[12.5px] text-muted">
             Prazo <Prazo prazo={o.prazo} situacao={o.prazoSituacao} />
             {o.criadoPorNome && <> · criado por {o.criadoPorNome}</>}
             {o.competencia && <> · {o.competencia}</>}
+            {" · "}
+            {o.acoes.length} {o.acoes.length === 1 ? "ação" : "ações"}
+            {acoesAbertas > 0 && acoesAbertas !== o.acoes.length && <>, {acoesAbertas} em aberto</>}
+            {estudando && <span className="font-medium text-primary"> · estudando agora</span>}
           </p>
-          {o.criterioSucesso && <p className="mt-1 text-[12px] text-muted">Critério de sucesso: {o.criterioSucesso}</p>}
         </div>
-        <div className="flex items-center gap-3">
-          <span className="font-mono text-sm tabular-nums text-foreground" title="Horas de estudo registradas no CaxHub">
-            {fmtHorasDec(o.horas)}
+        <div className="flex shrink-0 items-center gap-5">
+          <div className="text-right" title="Horas de estudo registradas no CaxHub">
+            <p className={rotuloSecao}>Estudo</p>
+            <p className="font-mono text-sm font-semibold tabular-nums text-foreground">{fmtHorasDec(o.horas)}</p>
+          </div>
+          <div>
+            <p className={rotuloSecao}>Andamento</p>
+            <Progresso valor={o.percentual} grande />
+          </div>
+          <span className="w-28 text-right">
+            <Selo texto={o.situacaoRotulo} tone={TONE[o.situacao] ?? "neutral"} />
           </span>
-          <Progresso valor={o.percentual} />
-          <Selo texto={o.situacaoRotulo} tone={TONE[o.situacao] ?? "neutral"} />
         </div>
-      </header>
-      {o.acoes.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-muted">Sem ações cadastradas na Senior X.</p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {o.acoes.map((a) => (
-            <li key={a.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 ${destaque === a.id ? "bg-primary/5" : ""}`}>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm text-foreground">{a.descricao}</p>
-                <p className="text-[11px] text-muted">
-                  <Prazo prazo={a.prazo} situacao={a.prazoSituacao} />
-                  {a.sessoes > 0 && (
-                    <>
-                      {" "}
-                      · {a.sessoes} {a.sessoes === 1 ? "sessão" : "sessões"}, a 1ª em {fmtDataHora(a.primeiraSessao ?? "")}
-                    </>
-                  )}
-                </p>
+      </button>
+
+      {aberto && (
+        <div className="px-4 py-3">
+          {o.criterioSucesso && (
+            <div className="mb-3">
+              <p className={rotuloSecao}>Critério de sucesso</p>
+              <p className="mt-0.5 whitespace-pre-line text-sm text-foreground">{o.criterioSucesso}</p>
+            </div>
+          )}
+          <p className={cn(rotuloSecao, "mb-1.5")}>Ações de desenvolvimento</p>
+          {o.acoes.length === 0 ? (
+            <p className="text-sm text-muted">Sem ações cadastradas na Senior X.</p>
+          ) : (
+            <div className="overflow-hidden rounded-md border border-border">
+              <div className={cn("hidden gap-x-4 bg-surface-2 px-3 py-2 md:grid", grade, rotuloSecao)}>
+                <span>Ação</span>
+                <span className="text-right">Estudo</span>
+                <span>Andamento</span>
+                <span>Situação</span>
+                {acaoExtra && <span />}
               </div>
-              <span className="w-16 text-right font-mono text-sm tabular-nums text-foreground" title="Horas de estudo registradas no CaxHub">
-                {fmtHorasDec(a.horas)}
-              </span>
-              <Progresso valor={a.percentual} />
-              <span className="w-28">
-                <Selo texto={a.situacaoRotulo} tone={TONE[a.situacao] ?? "neutral"} />
-              </span>
-              {acaoExtra && <span className="w-24 text-right">{acaoExtra(a)}</span>}
-            </li>
-          ))}
-        </ul>
+              <ul className="divide-y divide-border">
+                {o.acoes.map((a) => (
+                  <li key={a.id} className={cn("grid grid-cols-1 items-center gap-x-4 gap-y-2 px-3 py-3", grade, destaque === a.id && "bg-primary/5")}>
+                    <div className="min-w-0">
+                      <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">
+                        <TextoComLinks texto={semLinhasVazias(a.descricao)} />
+                      </p>
+                      <p className="mt-1 text-[11.5px] text-muted">
+                        Prazo <Prazo prazo={a.prazo} situacao={a.prazoSituacao} />
+                        {a.sessoes > 0 && (
+                          <>
+                            {" "}
+                            · {a.sessoes} {a.sessoes === 1 ? "sessão" : "sessões"}, a 1ª em {fmtDataHora(a.primeiraSessao ?? "")}
+                          </>
+                        )}
+                        {destaque === a.id && <span className="font-medium text-primary"> · estudando agora</span>}
+                      </p>
+                    </div>
+                    <span className="font-mono text-sm tabular-nums text-foreground md:text-right" title="Horas de estudo registradas no CaxHub">
+                      {fmtHorasDec(a.horas)}
+                    </span>
+                    <Progresso valor={a.percentual} />
+                    <span>
+                      <Selo texto={a.situacaoRotulo} tone={TONE[a.situacao] ?? "neutral"} />
+                    </span>
+                    {acaoExtra && <span className="md:text-right">{acaoExtra(a)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
     </section>
   );
