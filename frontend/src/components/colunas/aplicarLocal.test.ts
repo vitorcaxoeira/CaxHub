@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aplicarFiltrosLocal, operadoresPorTipo, ordenarLocal, valoresLocais, type ColunaLocal } from "./aplicarLocal";
+import { agruparLocal, aplicarFiltrosLocal, chaveDoGrupoLocal, filtrarCaminhoLocal, operadoresPorTipo, ordenarLocal, valoresLocais, type ColunaLocal } from "./aplicarLocal";
 
 interface Linha {
   fase: string;
@@ -166,5 +166,46 @@ describe("dia de uma data", () => {
     const col: ColunaLocal[] = [{ nome: "quando", tipo: "data", utc: true }];
     const r = aplicarFiltrosLocal(linhas, col, [{ coluna: "quando", operador: "=", valores: ["2026-10-10"] }]);
     expect(r.map((l) => l.id)).toEqual([1, 2]);
+  });
+});
+
+describe("agrupamento local (11/12/2026)", () => {
+  const COLS: ColunaLocal[] = [
+    { nome: "cliente", tipo: "texto" },
+    { nome: "valor", tipo: "decimal" },
+    { nome: "dia", tipo: "data", utc: true },
+  ];
+  const LINHAS = [
+    { cliente: "Alfa", valor: 10, dia: "2026-10-01T00:00:00.000Z" },
+    { cliente: "alfa", valor: 20, dia: "2026-10-01T00:00:00.000Z" },
+    { cliente: "Beta", valor: 5, dia: null },
+    { cliente: null, valor: 7, dia: "2026-10-02T00:00:00.000Z" },
+    { cliente: "", valor: 1, dia: null },
+  ];
+  const col = (n: string) => COLS.find((c) => c.nome === n)!;
+
+  it("chave do grupo: mesma comparação do filtro (texto sem maiúsculas, dia da data); vazio = null", () => {
+    expect(chaveDoGrupoLocal(col("cliente"), "Alfa")).toBe("alfa");
+    expect(chaveDoGrupoLocal(col("dia"), "2026-10-01T00:00:00.000Z")).toBe("2026-10-01");
+    expect(chaveDoGrupoLocal(col("cliente"), "")).toBeNull();
+    expect(chaveDoGrupoLocal(col("valor"), 2.5)).toBe("2.5");
+  });
+
+  it("grupos em ordem do valor, vazio por último nas duas direções, linhas na ordem de entrada", () => {
+    const asc = agruparLocal(LINHAS, col("cliente"), "asc");
+    expect(asc.map((g) => [g.chave, g.valor, g.linhas.length])).toEqual([
+      ["alfa", "Alfa", 2],
+      ["beta", "Beta", 1],
+      [null, null, 2],
+    ]);
+    expect(agruparLocal(LINHAS, col("cliente"), "desc").map((g) => g.chave)).toEqual(["beta", "alfa", null]);
+    expect(agruparLocal(LINHAS, col("valor"), "desc").map((g) => g.chave)).toEqual(["20", "10", "7", "5", "1"]);
+  });
+
+  it("filtrar pelo caminho: as linhas de um grupo (inclusive o dos vazios); coluna desconhecida não casa", () => {
+    expect(filtrarCaminhoLocal(LINHAS, COLS, [{ coluna: "cliente", chave: "alfa" }]).map((l) => l.valor)).toEqual([10, 20]);
+    expect(filtrarCaminhoLocal(LINHAS, COLS, [{ coluna: "cliente", chave: null }]).map((l) => l.valor)).toEqual([7, 1]);
+    expect(filtrarCaminhoLocal(LINHAS, COLS, [{ coluna: "dia", chave: "2026-10-01" }, { coluna: "cliente", chave: "alfa" }])).toHaveLength(2);
+    expect(filtrarCaminhoLocal(LINHAS, COLS, [{ coluna: "sumiu", chave: "x" }])).toEqual([]);
   });
 });

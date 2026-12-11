@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
 import { ErroEntradaConsulta } from "./consultaColunas";
-import { type ColunaMemoria, normalizarLinha, paginaDaLista, prepararLista, resumoDaLista, valoresDaLista } from "./listaEmMemoria";
+import { type ColunaMemoria, gruposDaLista, normalizarLinha, paginaDaLista, prepararLista, resumoDaLista, valoresDaLista } from "./listaEmMemoria";
 
 const COLUNAS: ColunaMemoria[] = [
   { nome: "id", tipo: "inteiro", obrigatoria: true },
@@ -76,4 +76,57 @@ test("entrada inválida vira erro de entrada (400)", () => {
   assert.throws(() => prepararLista(COLUNAS, LINHAS, { ordem: "senha:asc" }), ErroEntradaConsulta);
   assert.throws(() => resumoDaLista(prepararLista(COLUNAS, LINHAS, {}), { resumo: JSON.stringify([{ coluna: "cliente", funcao: "soma" }]) }), ErroEntradaConsulta);
   assert.throws(() => prepararLista(COLUNAS, LINHAS, { calculadas: JSON.stringify([{ nome: "id", arvore: { t: "num", v: 1 } }]) }), ErroEntradaConsulta);
+});
+
+// ---- agrupamento (11/12/2026) ----------------------------------------------------------------------------------------------------
+const AGRUPAVEL = [
+  { id: 1, cliente: "Alfa", valor: 10, custo: 1, data: null },
+  { id: 2, cliente: "alfa", valor: 20, custo: 2, data: null },
+  { id: 3, cliente: "Beta", valor: 5, custo: null, data: null },
+  { id: 4, cliente: null, valor: 7, custo: 3, data: null },
+  { id: 5, cliente: "", valor: 1, custo: 3, data: null },
+];
+
+test("grupos: uma coluna, quantidade e resumo por grupo, texto sem maiúsculas, vazio (null e '') por último", () => {
+  const q = { coluna: "cliente", resumo: JSON.stringify([{ coluna: "valor", funcao: "soma" }]) };
+  const r = gruposDaLista(prepararLista(COLUNAS, AGRUPAVEL, q), q, { page: 1, pageSize: 50 });
+  assert.equal(r.total, 3);
+  assert.deepEqual(
+    r.grupos.map((g) => [g.chave, g.valor, g.linhas, g.valores["valor:soma"]]),
+    [
+      ["alfa", "Alfa", 2, 30],
+      ["beta", "Beta", 1, 5],
+      [null, null, 2, 8],
+    ],
+  );
+});
+
+test("grupos: a direção da coluna em `ordem` inverte a ordem (vazio segue por último) e a página recorta", () => {
+  const q = { coluna: "cliente", ordem: "cliente:desc" };
+  const r = gruposDaLista(prepararLista(COLUNAS, AGRUPAVEL, q), q, { page: 1, pageSize: 2 });
+  assert.deepEqual(r.grupos.map((g) => g.chave), ["beta", "alfa"]);
+  assert.equal(r.total, 3);
+  assert.deepEqual(gruposDaLista(prepararLista(COLUNAS, AGRUPAVEL, q), q, { page: 2, pageSize: 2 }).grupos.map((g) => g.chave), [null]);
+});
+
+test("caminho: a lista e o resumo só com as linhas do grupo (inclusive o dos vazios); filtros de coluna continuam valendo", () => {
+  const doAlfa = { caminho: JSON.stringify([{ coluna: "cliente", chave: "alfa" }]) };
+  assert.deepEqual(paginaDaLista(prepararLista(COLUNAS, AGRUPAVEL, doAlfa), { page: 1, pageSize: 50 }).itens.map((l) => l.id), [1, 2]);
+  const vazios = { caminho: JSON.stringify([{ coluna: "cliente", chave: null }]), resumo: JSON.stringify([{ coluna: "valor", funcao: "soma" }]) };
+  assert.equal(resumoDaLista(prepararLista(COLUNAS, AGRUPAVEL, vazios), vazios).valores["valor:soma"], 8);
+  const comFiltro = { ...doAlfa, filtros: JSON.stringify([{ coluna: "valor", operador: "≥", valores: ["15"] }]) };
+  assert.deepEqual(paginaDaLista(prepararLista(COLUNAS, AGRUPAVEL, comFiltro), { page: 1, pageSize: 50 }).itens.map((l) => l.id), [2]);
+  // 2º nível: dentro do Alfa, por custo.
+  const nivel2 = { ...doAlfa, coluna: "custo" };
+  assert.deepEqual(gruposDaLista(prepararLista(COLUNAS, AGRUPAVEL, nivel2), nivel2, { page: 1, pageSize: 50 }).grupos.map((g) => [g.chave, g.linhas]), [
+    ["1", 1],
+    ["2", 1],
+  ]);
+});
+
+test("grupos: recusa coluna desconhecida, repetida no caminho e caminho malformado", () => {
+  const erro = (q: Record<string, unknown>) => assert.throws(() => gruposDaLista(prepararLista(COLUNAS, AGRUPAVEL, q), q, { page: 1, pageSize: 50 }), ErroEntradaConsulta);
+  erro({ coluna: "naoExiste" });
+  erro({ coluna: "cliente", caminho: JSON.stringify([{ coluna: "cliente", chave: "alfa" }]) });
+  erro({ coluna: "valor", caminho: "{nada" });
 });

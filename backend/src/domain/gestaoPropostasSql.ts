@@ -81,7 +81,8 @@ export const COLUNAS_PESADAS_GESTAO_PROPOSTAS = [
 /** O pedido da lista (query de registrarListaConsultavel) precisa das colunas pesadas para o recorte inteiro? */
 export function precisaCalcularConjunto(query: Record<string, unknown>): boolean {
   // Filtro, ordem, resumo e aba "Valores" chegam como texto (JSON ou nome); coluna calculada (calc_<id>) pode depender de qualquer uma.
-  const pedido = [query.filtros, query.ordem, query.resumo, query.coluna].filter((v): v is string => typeof v === "string").join(" ");
+  // `caminho` (agrupamento, 11/12/2026): as linhas de um grupo de coluna pesada precisam dela calculada para o recorte inteiro.
+  const pedido = [query.filtros, query.ordem, query.resumo, query.coluna, query.caminho].filter((v): v is string => typeof v === "string").join(" ");
   return /calc_\d/.test(pedido) || COLUNAS_PESADAS_GESTAO_PROPOSTAS.some((c) => new RegExp(`\\b${c}\\b`).test(pedido));
 }
 

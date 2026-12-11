@@ -8,10 +8,10 @@ import { colunasDaFormula, ErroFormula, type TipoColunaFormula, validarFormula }
 import { type FiltroColuna, operadoresDaColuna, validarFiltrosColuna } from "../sync/filtroColunaLocal";
 import { type OrdemColuna, validarOrdem } from "../sync/ordemColuna";
 import { type PedidoResumo, validarPedidosResumo } from "../sync/resumoColuna";
-import { aplicarFiltrosLocal, type ColunaLocal, ordenarLocal, type RespostaValores, valoresLocais } from "./local/aplicarLocal";
+import { agruparLocal, aplicarFiltrosLocal, type ColunaLocal, filtrarCaminhoLocal, ordenarLocal, type RespostaValores, valoresLocais } from "./local/aplicarLocal";
 import { avaliarFormula } from "./local/avaliarFormula";
 import { resumirLinhas, type TipoResumo } from "./local/resumoLocal";
-import { ErroEntradaConsulta } from "./consultaColunas";
+import { ErroEntradaConsulta, lerCaminhoConsulta, lerColunaDoGrupo, type PassoCaminho } from "./consultaColunas";
 
 export type { ColunaLocal } from "./local/aplicarLocal";
 
@@ -58,6 +58,8 @@ export interface Preparada {
   filtros: FiltroColuna[];
   ordem: OrdemColuna[];
   problemas: Record<string, string>;
+  /** Agrupamento (11/12/2026): o grupo pedido em `caminho` (lista e resumo de um grupo); vazio = a lista inteira. */
+  caminho: PassoCaminho[];
 }
 
 /**
@@ -113,7 +115,41 @@ export function prepararLista(base: ColunaMemoria[], linhasBrutas: Linha[], quer
       return nova;
     });
   }
-  return { colunas, linhas, filtros, ordem, problemas };
+  return { colunas, linhas, filtros, ordem, problemas, caminho: lerCaminhoConsulta(colunas, query) };
+}
+
+/** As linhas que passam nos filtros de coluna e, com `caminho`, só as do grupo pedido. */
+const filtradasDe = (p: Preparada) => filtrarCaminhoLocal(aplicarFiltrosLocal(p.linhas, p.colunas, p.filtros), p.colunas, p.caminho);
+
+function lerPedidosDoResumo(p: Preparada, query: Record<string, unknown>): PedidoResumo[] {
+  try {
+    return validarPedidosResumo(p.colunas, lerJson(query.resumo, "Resumo inválido."));
+  } catch (erro) {
+    throw erro instanceof ErroEntradaConsulta ? erro : new ErroEntradaConsulta(erro instanceof Error ? erro.message : "Resumo inválido.");
+  }
+}
+
+/**
+ * Grupos de UMA coluna (`coluna`) dentro do `caminho` (11/12/2026): o mesmo contrato do GET `<caminho>/grupos` da lista SQL — cada grupo com a
+ * quantidade e o resumo do rodapé (`resumo`) só dele, paginados. Ordem pela direção da coluna em `ordem`; vazio por último.
+ */
+export function gruposDaLista(p: Preparada, query: Record<string, unknown>, opcoes: { page: number; pageSize: number }) {
+  const coluna = lerColunaDoGrupo(p.colunas, query, p.caminho);
+  const pedidos = lerPedidosDoResumo(p, query);
+  const tipos = new Map<string, TipoResumo>(p.colunas.map((c) => [c.nome, c.tipo]));
+  const direcao = p.ordem.find((o) => o.coluna === coluna.nome)?.direcao === "desc" ? "desc" : "asc";
+  const grupos = agruparLocal(filtradasDe(p), coluna, direcao);
+  return {
+    coluna: coluna.nome,
+    grupos: grupos.slice((opcoes.page - 1) * opcoes.pageSize, opcoes.page * opcoes.pageSize).map((g) => ({
+      valor: g.valor,
+      chave: g.chave,
+      ...resumirLinhas(g.linhas, pedidos, (l, c) => l[c], tipos),
+    })),
+    total: grupos.length,
+    page: opcoes.page,
+    pageSize: opcoes.pageSize,
+  };
 }
 
 /** Descrição das colunas que a tela recebe (mesmo formato de descreverColunas, da lista SQL). */
@@ -135,7 +171,7 @@ export function linhasDaExportacao(p: Preparada): Linha[] {
 
 /** Página da lista: filtros, ordem (sem ordem = a ordem em que a rota entregou as linhas), totais e a fatia pedida. */
 export function paginaDaLista(p: Preparada, opcoes: { page: number; pageSize: number; totais?: string[] }) {
-  const filtradas = aplicarFiltrosLocal(p.linhas, p.colunas, p.filtros);
+  const filtradas = filtradasDe(p);
   const ordenadas = ordenarLocal(filtradas, p.colunas, p.ordem);
   const soma = (coluna: string) => filtradas.reduce((s, l) => s + (Number.isFinite(Number(l[coluna])) && l[coluna] !== null ? Number(l[coluna]) : 0), 0);
   return {
@@ -151,14 +187,9 @@ export function paginaDaLista(p: Preparada, opcoes: { page: number; pageSize: nu
 
 /** Rodapé: o resumo de cada coluna pedida (`resumo`, JSON) sobre TODAS as linhas do filtro. */
 export function resumoDaLista(p: Preparada, query: Record<string, unknown>) {
-  let pedidos: PedidoResumo[];
-  try {
-    pedidos = validarPedidosResumo(p.colunas, lerJson(query.resumo, "Resumo inválido."));
-  } catch (erro) {
-    throw erro instanceof ErroEntradaConsulta ? erro : new ErroEntradaConsulta(erro instanceof Error ? erro.message : "Resumo inválido.");
-  }
+  const pedidos = lerPedidosDoResumo(p, query);
   const tipos = new Map<string, TipoResumo>(p.colunas.map((c) => [c.nome, c.tipo]));
-  return resumirLinhas(aplicarFiltrosLocal(p.linhas, p.colunas, p.filtros), pedidos, (l, c) => l[c], tipos);
+  return resumirLinhas(filtradasDe(p), pedidos, (l, c) => l[c], tipos);
 }
 
 /** Aba "Valores" do funil de uma coluna: os valores nas linhas filtradas pelas OUTRAS colunas. */

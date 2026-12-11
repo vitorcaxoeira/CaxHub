@@ -93,8 +93,9 @@ export function useTabelaLocal<T>(
     [linhas, todasColunas, estado.filtros, ler],
   );
 
-  const barra: ReactNode =
-    estado.filtros.length > 0 || estado.ordem.length > 0 ? (
+  /** A barra dos chips (filtros e ordem) com algo a mais ao lado (ex.: o chip do agrupamento, TabelaLocal); null quando não há nada. */
+  const barraCom = (extra?: ReactNode): ReactNode =>
+    estado.filtros.length > 0 || estado.ordem.length > 0 || extra ? (
       <div className="flex flex-wrap items-center gap-2 px-5 pb-2 pt-3">
         <ChipsFiltros
           filtros={estado.filtros}
@@ -106,12 +107,16 @@ export function useTabelaLocal<T>(
           onLimpar={estado.limparFiltros}
         />
         <ChipOrdem ordem={estado.ordem} titulos={titulosTodos} onLimpar={estado.limparOrdem} />
+        {extra}
       </div>
     ) : null;
+  const barra = barraCom();
 
   // Resumo do rodapé: sobre todas as linhas que passaram no filtro (28/10/2026). Mesmo leitor do filtro e da ordem.
   const tipos = useMemo(() => new Map<string, TipoResumo>(todasColunas.map((c) => [c.nome, c.tipo])), [todasColunas]);
   const resumir = useCallback((pedidos: PedidoResumo[]): ResultadoResumo => resumirLinhas(visiveis, pedidos, ler, tipos), [visiveis, ler, tipos]);
+  /** O mesmo resumo sobre um pedaço das linhas (o resumo de cada grupo do agrupamento). */
+  const resumirDe = useCallback((parte: T[], pedidos: PedidoResumo[]): ResultadoResumo => resumirLinhas(parte, pedidos, ler, tipos), [ler, tipos]);
 
   /** Colunas que entram em fórmula (para o editor). */
   const disponiveis = useMemo(() => colunasParaFormula(colunas, titulos ?? {}), [colunas, titulos]);
@@ -148,5 +153,22 @@ export function useTabelaLocal<T>(
     [visiveis, tiposBase, totais],
   );
 
-  return { estado, linhas: visiveis, colunas: colunasApi, valores, barra, filtrada: estado.filtros.length > 0, resumir, disponiveis, defsCalculadas, previa };
+  return {
+    estado,
+    linhas: visiveis,
+    colunas: colunasApi,
+    /** As colunas locais (as da tela e as calculadas), com o tipo: o agrupamento compara por elas. */
+    colunasLocais: todasColunas,
+    /** Leitor do valor de uma coluna (inclui as calculadas). */
+    ler,
+    valores,
+    barra,
+    barraCom,
+    filtrada: estado.filtros.length > 0,
+    resumir,
+    resumirDe,
+    disponiveis,
+    defsCalculadas,
+    previa,
+  };
 }

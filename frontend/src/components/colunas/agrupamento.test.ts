@@ -35,3 +35,20 @@ describe("agrupamento", () => {
     expect(caminhoValido(["aluno"], [{ coluna: "aluno", chave: "Ana" }, { coluna: "situacao", chave: null }])).toBe(false);
   });
 });
+
+describe("agruparDoFunil", () => {
+  it("oferece agrupar (próximo nível), tirar (com o nível) e trava no 5º; coluna que não agrupa não oferece", async () => {
+    const { agruparDoFunil } = await import("./GrupoVisual");
+    const chamadas: string[][] = [];
+    const por = (n: string[]) => chamadas.push(n);
+    expect(agruparDoFunil("x", [], false, por)).toBeUndefined();
+    const novo = agruparDoFunil("trilha", ["aluno"], true, por)!;
+    expect([novo.nivel, novo.pode]).toEqual([null, true]);
+    novo.onAlternar();
+    const ja = agruparDoFunil("aluno", ["aluno", "trilha"], true, por)!;
+    expect(ja.nivel).toBe(1);
+    ja.onAlternar();
+    expect(chamadas).toEqual([["aluno", "trilha"], ["trilha"]]);
+    expect(agruparDoFunil("e", ["a", "b", "c", "d"], true, por)!.pode).toBe(false);
+  });
+});
