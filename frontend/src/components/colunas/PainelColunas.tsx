@@ -42,6 +42,7 @@ export function PainelColunas({
   titulosOriginais,
   calculadas,
   extras,
+  foraDaTela = [],
 }: {
   layout: LayoutColunas;
   /** Títulos que valem na tela (o próprio da pessoa, senão o da tela). */
@@ -50,6 +51,8 @@ export function PainelColunas({
   titulosOriginais?: Record<string, string>;
   calculadas?: CalculadasDoPainel;
   extras?: ExtrasDoPainel;
+  /** Visíveis que o agrupamento tirou da tela (useColunasConfiguraveis `esconderAgrupadas`): continuam marcadas, com o aviso. */
+  foraDaTela?: string[];
 }) {
   const [open, setOpen] = useState(false);
   // "Mais campos" (12/11/2026): a mesma janela troca a lista de colunas pela lista de campos das tabelas relacionadas; fechar volta à lista.
@@ -191,6 +194,11 @@ export function PainelColunas({
                       />
                       <span className="truncate">{titulo}</span>
                       {obrigatoria && <span className="shrink-0 text-[10.5px] text-muted">(fixa)</span>}
+                      {foraDaTela.includes(nome) && (
+                        <span className="shrink-0 text-[10.5px] text-muted" title="O valor desta coluna está na linha do grupo; ela volta à tabela ao sair do agrupamento">
+                          (no agrupamento)
+                        </span>
+                      )}
                       {porNome.has(nome) && (
                         <span className="shrink-0 font-mono text-[10px] text-primary" title={porNome.get(nome)!.publicada ? `Calculada, publicada${porNome.get(nome)!.autor ? ` por ${porNome.get(nome)!.autor}` : ""}` : "Calculada"}>
                           ƒ{porNome.get(nome)!.publicada ? "·todos" : ""}

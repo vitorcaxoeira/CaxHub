@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
-import { FiltroColunaServidor, type ColunaComFiltro, type FiltroColuna, type RespostaValores } from "./FiltroColunaServidor";
+import { type AgruparDoFunil, FiltroColunaServidor, type ColunaComFiltro, type FiltroColuna, type RespostaValores } from "./FiltroColunaServidor";
 import { type OrdemColuna, posicaoNaOrdem } from "./estadoColunas";
 
 // Cabeçalho de coluna com ORDENAÇÃO e FILTRO (24/10/2026): o título é um botão (clique alterna crescente, decrescente e sem ordem;
@@ -14,6 +14,8 @@ export interface FiltroDoCabecalho {
   onAplicar: (filtro: FiltroColuna | null) => void;
   carregarValores: (termo: string) => Promise<RespostaValores>;
   formatarValor: (valor: unknown) => string;
+  /** "Agrupar por esta coluna" no topo do funil (ListaServidor `agrupavel`). */
+  agrupar?: AgruparDoFunil;
 }
 
 interface Props {
@@ -64,7 +66,7 @@ export function CabecalhoColuna({ nome, titulo, ordem, onOrdenar, filtro, dica }
         <span title={dica}>{titulo}</span>
       )}
       {filtro && filtro.coluna.operadores.length > 0 && (
-        <FiltroColunaServidor coluna={filtro.coluna} filtro={filtro.atual} onAplicar={filtro.onAplicar} carregarValores={filtro.carregarValores} formatarValor={filtro.formatarValor} />
+        <FiltroColunaServidor coluna={filtro.coluna} filtro={filtro.atual} onAplicar={filtro.onAplicar} carregarValores={filtro.carregarValores} formatarValor={filtro.formatarValor} agrupar={filtro.agrupar} />
       )}
     </span>
   );

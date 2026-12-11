@@ -11,6 +11,7 @@ import { caminhoDoGrupo, chaveDoCaminho, type GrupoServidor, type PassoCaminho }
 import { ChipOrdem, ChipsFiltros } from "./ChipsFiltros";
 import { MAX_NIVEIS_AGRUPAR } from "./layoutColunas";
 import { formatarResumo } from "./resumo";
+import type { AgruparDoFunil } from "./FiltroColunaServidor";
 import { formatarValorColuna, valoresDoServidor, type ColunaApi } from "./ThColuna";
 import { type DefColuna, titulosDe, useColunasConfiguraveis } from "./useColunasConfiguraveis";
 import { useCalculadasServidor } from "./useCalculadasServidor";
@@ -197,7 +198,7 @@ export function ListaServidor<T extends object, C = undefined>({
     const corte = ultima?.nome === "acoes" ? base.length - 1 : base.length;
     return [...base.slice(0, corte), ...rel.defs, ...base.slice(corte), ...calc.defs] as DefColuna<T, C>[];
   }, [base, rel.defs, calc.defs]);
-  const tc = useColunasConfiguraveis(chave, defs, { calculadas: calc.painel, extras: rel.painel, td: classeCelula });
+  const tc = useColunasConfiguraveis(chave, defs, { calculadas: calc.painel, extras: rel.painel, td: classeCelula, esconderAgrupadas: agrupavel });
 
   const paramsFixos = { ...params, calculadas: calc.param, campos: rel.param };
   const chaveParams = JSON.stringify(paramsFixos);
@@ -319,8 +320,16 @@ export function ListaServidor<T extends object, C = undefined>({
   const defPorNome = new Map(defs.map((d) => [d.nome, d]));
   const tipoDe = (nome: string) => dados?.colunas.find((c) => c.nome === nome);
   const tituloDe = (nome: string) => tc.titulos[nome] ?? nome;
-  // Colunas que ainda podem virar nível: as visíveis que agrupam e não estão no agrupamento.
-  const opcoesAgrupar = agrupavel ? tc.layout.visiveis.filter((n) => agrupaveis.has(n) && !agrupar.includes(n)) : [];
+  // "Agrupar por esta coluna" no funil (11/12/2026: o Vitor não quis um botão na barra, quase sempre sem uso). Só colunas que agrupam.
+  const agruparDoFunil = (nome: string): AgruparDoFunil | undefined => {
+    if (!agrupavel || !agrupaveis.has(nome)) return undefined;
+    const i = agrupar.indexOf(nome);
+    return {
+      nivel: i < 0 ? null : i + 1,
+      pode: i >= 0 || agrupar.length < MAX_NIVEIS_AGRUPAR,
+      onAlternar: () => tc.layout.agruparPor(i < 0 ? [...agrupar, nome] : agrupar.filter((n) => n !== nome)),
+    };
+  };
 
   /** Valor do grupo como aparece na linha: o formato do funil da coluna (o mesmo da aba "Valores"). */
   function textoDoGrupo(coluna: string, g: GrupoServidor): string {
@@ -454,7 +463,7 @@ export function ListaServidor<T extends object, C = undefined>({
   const carregandoCorpo = agrupando ? loading || !raiz || (raiz.carregando && raiz.grupos.length === 0) : loading;
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">
-      {(filtrando || estado.ordem.length > 0 || cabecalhoExtra || exportavel || imprimir || pdf || agrupavel) && (
+      {(filtrando || estado.ordem.length > 0 || cabecalhoExtra || exportavel || imprimir || pdf || agrupando) && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
           <ChipsFiltros
             filtros={estado.filtros}
@@ -469,48 +478,39 @@ export function ListaServidor<T extends object, C = undefined>({
           {agrupando && (
             <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-2 px-2.5 py-0.5 text-[11.5px] font-medium text-foreground">
               <span className="text-muted">Agrupado:</span>
-              {agrupar.map((n, i) => (
-                <span key={n} className="inline-flex items-center gap-0.5">
-                  {i > 0 && <span className="px-0.5 text-muted">›</span>}
-                  {tituloDe(n)}
-                  <button
-                    type="button"
-                    onClick={() => tc.layout.agruparPor(agrupar.slice(0, i).concat(agrupar.slice(i + 1)))}
-                    aria-label={`Tirar ${tituloDe(n)} do agrupamento`}
-                    title={`Tirar ${tituloDe(n)} do agrupamento`}
-                    className="text-muted hover:text-foreground"
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
+              {agrupar.map((n, i) => {
+                // A coluna agrupada sai da tabela (e o cabeçalho com ela): a ordem dos grupos (A→Z / Z→A) muda aqui, no nome do nível.
+                const desc = estado.ordem.find((o) => o.coluna === n)?.direcao === "desc";
+                return (
+                  <span key={n} className="inline-flex items-center gap-0.5">
+                    {i > 0 && <span className="px-0.5 text-muted">›</span>}
+                    <button
+                      type="button"
+                      onClick={() => estado.ordenarComo(n, desc ? "asc" : "desc")}
+                      title={`Grupos de ${tituloDe(n)} em ordem ${desc ? "decrescente" : "crescente"}: clique para inverter`}
+                      className="inline-flex items-center gap-0.5 rounded hover:text-primary"
+                    >
+                      {tituloDe(n)}
+                      <span className="font-mono text-[10.5px] text-muted">{desc ? "↓" : "↑"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => tc.layout.agruparPor(agrupar.slice(0, i).concat(agrupar.slice(i + 1)))}
+                      aria-label={`Tirar ${tituloDe(n)} do agrupamento`}
+                      title={`Tirar ${tituloDe(n)} do agrupamento`}
+                      className="text-muted hover:text-foreground"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                );
+              })}
               {agrupar.length > 1 && (
                 <button type="button" onClick={() => tc.layout.agruparPor([])} className="ml-1 text-muted hover:text-foreground" title="Desfazer o agrupamento">
                   Limpar
                 </button>
               )}
             </span>
-          )}
-          {agrupavel && agrupar.length < MAX_NIVEIS_AGRUPAR && (
-            <DropdownMenu placement="bottom-start">
-              <DropdownMenu.Trigger>
-                <button
-                  type="button"
-                  disabled={!dados || opcoesAgrupar.length === 0}
-                  title={agrupando ? "Agrupa também por mais uma coluna, dentro dos grupos de agora" : "Agrupa as linhas por uma coluna (ex.: por aluno), com a quantidade e o resumo do rodapé de cada grupo"}
-                  className="rounded-md border border-border px-2.5 py-1 text-[12.5px] text-muted transition hover:bg-surface-2 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {agrupando ? "+ Nível ▾" : "Agrupar ▾"}
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content className="max-h-80 w-56 overflow-y-auto">
-                {opcoesAgrupar.map((n) => (
-                  <DropdownMenu.Item key={n} onSelect={() => tc.layout.agruparPor([...agrupar, n])}>
-                    {tituloDe(n)}
-                  </DropdownMenu.Item>
-                ))}
-              </DropdownMenu.Content>
-            </DropdownMenu>
           )}
           {cabecalhoExtra}
           {(exportavel || imprimir || pdf) && (
@@ -563,7 +563,7 @@ export function ListaServidor<T extends object, C = undefined>({
       <div className={cn(alturaMax ? "overflow-auto" : "overflow-x-auto", alturaMax)}>
         <table className={tc.classeTabela} style={tc.estiloTabela} aria-busy={loading}>
           {tc.colgroup}
-          <thead className="sticky top-0 z-10">{tc.cabecalho({ colunas: dados?.colunas, estado, valores })}</thead>
+          <thead className="sticky top-0 z-10">{tc.cabecalho({ colunas: dados?.colunas, estado, valores, agrupar: agruparDoFunil })}</thead>
           <tbody>
             {carregandoCorpo && <SkeletonLinhas linhas={6} colunas={tc.nColunas} />}
             {!carregandoCorpo && (agrupando ? renderNo([]) : dados?.itens.map((original, i) => renderLinha(original, i)))}

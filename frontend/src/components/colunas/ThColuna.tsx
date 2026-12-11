@@ -4,7 +4,7 @@ import { cn } from "../../lib/cn";
 import { horasParaHhmm } from "../../lib/horas";
 import { TH, TH_DIR } from "./estilosTabela";
 import { CabecalhoColuna } from "./CabecalhoColuna";
-import type { FiltroColuna, OperadorColuna, RespostaValores } from "./FiltroColunaServidor";
+import type { AgruparDoFunil, FiltroColuna, OperadorColuna, RespostaValores } from "./FiltroColunaServidor";
 import { ariaSort, type OrdemColuna } from "./estadoColunas";
 
 // `<th>` com ordenação e filtro por coluna para as telas do módulo Integração Plannix (24/10/2026). A API descreve cada coluna na resposta
@@ -75,6 +75,8 @@ interface Props {
   formatarValor?: (valor: unknown) => string;
   /** A coluna tem funil mas não ordena (ex.: json). */
   semOrdenar?: boolean;
+  /** "Agrupar por esta coluna" no topo do funil (ListaServidor `agrupavel`). */
+  agrupar?: AgruparDoFunil;
 }
 
 /**
@@ -159,7 +161,7 @@ function AlcaLargura({ th, r, onRedimensionando }: { th: () => HTMLElement | nul
   );
 }
 
-export function ThColuna({ nome, titulo, direita, colunas, estado, carregarValores, dica, title, rotulo, arrastar, redimensionar, className, style, formatarValor, semOrdenar }: Props) {
+export function ThColuna({ nome, titulo, direita, colunas, estado, carregarValores, dica, title, rotulo, arrastar, redimensionar, className, style, formatarValor, semOrdenar, agrupar }: Props) {
   const c = colunas?.find((x) => x.nome === nome);
   const [alvo, setAlvo] = useState(false);
   // Puxando a alça de largura: o título não pode virar arrasto de coluna ao mesmo tempo.
@@ -228,6 +230,7 @@ export function ThColuna({ nome, titulo, direita, colunas, estado, carregarValor
                 onAplicar: (f) => estado.aplicarFiltro(nome, f),
                 carregarValores,
                 formatarValor: formatarValor ?? ((v) => formatarValorColuna(v, c.tipo, c.horas)),
+                agrupar,
               }
             : null
         }
