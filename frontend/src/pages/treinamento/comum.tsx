@@ -6,6 +6,30 @@ import type { Tone } from "../../components/ui/badges";
 
 export { classeFiltro, fmtData, fmtDataHora, mensagemDe, Selo } from "../projetos/descontos/comum";
 
+/** Valor do filtro de bloco para as trilhas fora da matriz de badges (mesmo valor em backend/src/routes/treinamento.ts). */
+export const SEM_BLOCO = "__sem_bloco__";
+
+/** Chips de bloco da matriz de badges ("" = todos). `semBloco` acrescenta o chip das trilhas que não estão em nenhum badge. */
+export function FiltroBlocos({ blocos, valor, onChange, semBloco = false }: { blocos: string[]; valor: string; onChange: (b: string) => void; semBloco?: boolean }) {
+  if (blocos.length < 2 && !semBloco) return null;
+  const opcoes = ["", ...blocos, ...(semBloco ? [SEM_BLOCO] : [])];
+  return (
+    <div className="mb-4 flex flex-wrap gap-2">
+      {opcoes.map((b) => (
+        <button
+          key={b || "todos"}
+          type="button"
+          onClick={() => onChange(b)}
+          aria-pressed={valor === b}
+          className={`rounded-full border px-3 py-1 text-sm transition ${valor === b ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted hover:bg-surface-2"}`}
+        >
+          {b === "" ? "Todos os blocos" : b === SEM_BLOCO ? "Sem bloco" : b}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export type SituacaoCertificacao = "vigente" | "vencendo" | "vencida" | "equivalencia" | "reprovada" | "nao_concluida";
 
 /** Mesmos rótulos de SITUACAO_CERTIFICACAO_ROTULO (backend/src/domain/treinamento/relatorioSenior.ts). */

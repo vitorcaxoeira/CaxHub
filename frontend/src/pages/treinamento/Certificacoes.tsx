@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ListaServidor } from "../../components/colunas/ListaServidor";
 import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
 import { Modal } from "../../components/ui/Modal";
-import { Cabecalho, classeFiltro, fmtData, fmtDataHora, mensagemDe, Selo, SITUACOES, toneDaSituacao, useLista, type OpcaoSimples, type SituacaoCertificacao } from "./comum";
+import { Cabecalho, classeFiltro, FiltroBlocos, fmtData, fmtDataHora, mensagemDe, Selo, SITUACOES, toneDaSituacao, useLista, type OpcaoSimples, type SituacaoCertificacao } from "./comum";
 
 // Treinamento › Certificações: uma linha por pessoa × trilha da Universidade Corporativa Senior, vinda do relatório importado em "Importar da
 // Senior". A situação é calculada na hora (vigente, vence em até 60 dias, vencida, por equivalência, reprovada, não concluída); os cartões filtram
@@ -15,6 +15,7 @@ interface LinhaCertificacao {
   colaborador: string | null;
   vinculoSituacao: string;
   trilha: string;
+  bloco: string | null;
   situacao: string;
   validade: string | null;
   diasParaVencer: number | null;
@@ -28,6 +29,7 @@ interface LinhaCertificacao {
 interface Resumo {
   porSituacao: Record<SituacaoCertificacao, number>;
   ultimaImportacao: { importadoEm: string; emitidoEm: string | null; arquivo: string } | null;
+  blocos: string[];
 }
 
 interface Tentativa {
@@ -76,6 +78,7 @@ const COLUNAS: DefColuna<LinhaCertificacao>[] = [
   { nome: "colaborador", titulo: "Colaborador (HCM)", largura: 220, ocultaPorPadrao: true, classe: "text-sm text-muted", texto: (l) => l.colaborador, render: (l) => l.colaborador ?? "—" },
   { nome: "vinculoSituacao", titulo: "Vínculo", largura: 110, ocultaPorPadrao: true, classe: "text-sm text-muted", texto: (l) => l.vinculoSituacao, render: (l) => l.vinculoSituacao },
   { nome: "trilha", titulo: "Trilha", largura: 340, quebra: true, classe: "text-sm text-foreground", texto: (l) => l.trilha, render: (l) => l.trilha },
+  { nome: "bloco", titulo: "Bloco", largura: 200, quebra: true, classe: "text-sm text-muted", texto: (l) => l.bloco, render: (l) => l.bloco ?? "—" },
   { nome: "situacao", titulo: "Situação", largura: 150, texto: (l) => l.situacao, render: (l) => <Selo texto={l.situacao} tone={toneDaSituacao(l.situacao)} /> },
   { nome: "validade", titulo: "Validade", largura: 110, classe: mono, render: (l) => fmtData(l.validade) },
   {
@@ -167,28 +170,30 @@ export function Certificacoes() {
   const [situacoes, setSituacoes] = useState<SituacaoCertificacao[]>([]);
   const [alunoId, setAlunoId] = useState("");
   const [trilhaId, setTrilhaId] = useState("");
+  const [bloco, setBloco] = useState("");
   const [removidas, setRemovidas] = useState(false);
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [aberta, setAberta] = useState<number | null>(null);
 
   useEffect(() => {
     axios
-      .get<Resumo>("/api/treinamento/certificacoes-resumo", { params: { alunoId: alunoId || undefined, trilhaId: trilhaId || undefined } })
+      .get<Resumo>("/api/treinamento/certificacoes-resumo", { params: { alunoId: alunoId || undefined, trilhaId: trilhaId || undefined, bloco: bloco || undefined } })
       .then((r) => setResumo(r.data))
       .catch(() => setResumo(null));
-  }, [alunoId, trilhaId]);
+  }, [alunoId, trilhaId, bloco]);
 
   const params = useMemo(
-    () => ({ situacao: situacoes.length ? situacoes.join(",") : undefined, alunoId: alunoId || undefined, trilhaId: trilhaId || undefined, removidas: removidas ? "1" : undefined }),
-    [situacoes, alunoId, trilhaId, removidas]
+    () => ({ situacao: situacoes.length ? situacoes.join(",") : undefined, alunoId: alunoId || undefined, trilhaId: trilhaId || undefined, bloco: bloco || undefined, removidas: removidas ? "1" : undefined }),
+    [situacoes, alunoId, trilhaId, bloco, removidas]
   );
   const alternar = (s: SituacaoCertificacao) => setSituacoes((a) => (a.includes(s) ? a.filter((x) => x !== s) : [...a, s]));
 
   return (
     <div>
       <Cabecalho titulo="Certificações">
-        Certificações da equipe na Universidade Corporativa Senior, por pessoa e trilha. A validade é a maior entre as provas aprovadas; "Vence em breve" é até 60 dias. Clique num
-        cartão para filtrar pela situação e numa linha para ver as provas e tentativas.
+        Certificações da equipe na Universidade Corporativa Senior, por pessoa e trilha. A validade é a maior entre as provas aprovadas; "Vence em breve" é até 60 dias. Os chips filtram
+        pelo bloco da matriz de badges ("Sem bloco" = trilha que não está em nenhum badge); clique num cartão para filtrar pela situação e numa linha para ver as
+        provas e tentativas.
         {resumo?.ultimaImportacao && (
           <>
             {" "}
@@ -201,6 +206,8 @@ export function Certificacoes() {
       {resumo && !resumo.ultimaImportacao && (
         <p className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">Nenhum relatório importado ainda. Use "Importar da Senior" no menu Treinamento.</p>
       )}
+
+      <FiltroBlocos blocos={resumo?.blocos ?? []} valor={bloco} onChange={setBloco} semBloco />
 
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {SITUACOES.map((s) => {

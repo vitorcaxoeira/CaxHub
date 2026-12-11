@@ -2,6 +2,7 @@ import axios from "axios";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { classeBotaoPrimario } from "../../components/gestao5s/campos";
 import { EVENTO_SESSAO_PDI, type SessaoPdiAberta } from "../../components/treinamento/VigiaPdi";
+import { GradeKpis, Kpi } from "../../components/rh/blocos";
 import { useToast } from "../../components/ui/Toast";
 import { Cabecalho, fmtDataHora, mensagemDe } from "./comum";
 import { ABERTA, CartaoObjetivo, fmtHorasDec, TabelaSessoes, type ObjetivoPdi, type SessaoPdi } from "./pdiComum";
@@ -39,10 +40,31 @@ export function MeuPdi() {
     return () => window.removeEventListener(EVENTO_SESSAO_PDI, carregar);
   }, [carregar]);
 
-  const objetivos = useMemo(() => (d?.objetivos ?? []).filter((o) => todos || ABERTA(o.situacao)), [d, todos]);
+  // Em aberto primeiro (na ordem da Senior); com "Mostrar também os concluídos", o histórico vem depois.
+  const objetivos = useMemo(() => {
+    const lista = d?.objetivos ?? [];
+    return [...lista.filter((o) => ABERTA(o.situacao)), ...(todos ? lista.filter((o) => !ABERTA(o.situacao)) : [])];
+  }, [d, todos]);
   const abertos = d?.objetivos.filter((o) => ABERTA(o.situacao)).length ?? 0;
+  const acoesAbertas = d?.objetivos.filter((o) => ABERTA(o.situacao)).reduce((s, o) => s + o.acoes.filter((a) => ABERTA(a.situacao)).length, 0) ?? 0;
   const horasTotal = d?.objetivos.reduce((s, o) => s + o.horas, 0) ?? 0;
   const aberta = d?.sessaoAberta ?? null;
+
+  // Objetivos expandidos: começam fechados; abre sozinho o que tem estudo em andamento (e o único, quando só há um).
+  const [expandidos, setExpandidos] = useState<Set<string>>(new Set());
+  const objetivoEstudando = useMemo(() => (aberta ? d?.objetivos.find((o) => o.acoes.some((a) => a.id === aberta.acaoId))?.id ?? null : null), [d, aberta]);
+  useEffect(() => {
+    const abrir = [objetivoEstudando, objetivos.length === 1 ? objetivos[0].id : null].filter((x): x is string => x != null);
+    if (abrir.length) setExpandidos((s) => (abrir.every((id) => s.has(id)) ? s : new Set([...s, ...abrir])));
+  }, [objetivoEstudando, objetivos]);
+  const alternar = (id: string) =>
+    setExpandidos((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const todosAbertos = objetivos.length > 0 && objetivos.every((o) => expandidos.has(o.id));
 
   async function iniciar(acaoId: string) {
     setOcupado(acaoId);
@@ -72,7 +94,7 @@ export function MeuPdi() {
   }
 
   return (
-    <div className="max-w-6xl">
+    <div>
       <Cabecalho titulo="Meu PDI">
         Seu Plano de Desenvolvimento Individual, como está na Senior X. Clique em <strong>Iniciar</strong> na ação que vai estudar e em <strong>Parar</strong> ao terminar: o tempo
         fica registrado aqui. O andamento (%) e a conclusão você atualiza na Senior X.
@@ -93,38 +115,59 @@ export function MeuPdi() {
             </div>
           ) : (
             <>
-              <div className="mb-4 flex flex-wrap items-center gap-3">
-                <div className="rounded-lg border border-border bg-surface px-3 py-2">
-                  <p className="text-[11px] text-muted">Objetivos em aberto</p>
-                  <p className="font-mono text-xl font-semibold tabular-nums text-foreground">{abertos}</p>
-                </div>
-                <div className="rounded-lg border border-border bg-surface px-3 py-2">
-                  <p className="text-[11px] text-muted">Horas de estudo registradas</p>
-                  <p className="font-mono text-xl font-semibold tabular-nums text-foreground">{fmtHorasDec(horasTotal)}</p>
-                </div>
-                {aberta && (
-                  <div className="flex items-center gap-3 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2">
+              <GradeKpis colunas={4}>
+                <Kpi rotulo="Objetivos em aberto" valor={String(abertos)} sub={`de ${d.objetivos.length} no PDI`} />
+                <Kpi rotulo="Ações em aberto" valor={String(acoesAbertas)} sub="nos objetivos em aberto" />
+                <Kpi rotulo="Horas de estudo registradas" valor={fmtHorasDec(horasTotal)} sub="no Start/Stop do CaxHub" />
+                {aberta ? (
+                  <div className="flex flex-col justify-between gap-2 rounded-lg border border-primary bg-primary/5 p-4">
                     <div className="min-w-0">
-                      <p className="text-[11px] text-primary">Estudando agora</p>
-                      <p className="max-w-xs truncate text-sm font-medium text-foreground">{aberta.acao}</p>
+                      <p className="text-[11.5px] font-medium text-primary">Estudando agora</p>
+                      <p className="mt-1 line-clamp-2 text-sm font-medium text-foreground" title={aberta.acao}>
+                        {aberta.acao}
+                      </p>
                     </div>
-                    <button type="button" className={classeBotaoPrimario} onClick={parar} disabled={ocupado != null}>
+                    <button type="button" className={`${classeBotaoPrimario} self-start`} onClick={parar} disabled={ocupado != null}>
                       Parar
                     </button>
                   </div>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-border p-4">
+                    <p className="text-[11.5px] font-medium text-muted">Estudando agora</p>
+                    <p className="mt-1 text-sm text-muted">Nada em andamento. Abra um objetivo e clique em Iniciar na ação que vai estudar.</p>
+                  </div>
                 )}
-                <label className="ml-auto flex items-center gap-2 text-sm text-muted">
-                  <input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />
-                  Mostrar também os concluídos
-                </label>
+              </GradeKpis>
+
+              <div className="mb-3 mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <h2 className="text-base font-semibold text-foreground">
+                  Objetivos <span className="font-mono text-sm font-normal text-muted">({objetivos.length})</span>
+                </h2>
+                <div className="ml-auto flex flex-wrap items-center gap-4">
+                  {objetivos.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setExpandidos(todosAbertos ? new Set() : new Set(objetivos.map((o) => o.id)))}
+                      className="text-sm text-primary underline-offset-2 hover:underline"
+                    >
+                      {todosAbertos ? "Recolher todos" : "Expandir todos"}
+                    </button>
+                  )}
+                  <label className="flex items-center gap-2 text-sm text-muted">
+                    <input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />
+                    Mostrar também os concluídos
+                  </label>
+                </div>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {objetivos.length === 0 && <p className="text-sm text-muted">Nenhum objetivo em aberto. Marque "Mostrar também os concluídos" para ver o histórico.</p>}
                 {objetivos.map((o) => (
                   <CartaoObjetivo
                     key={o.id}
                     o={o}
+                    aberto={expandidos.has(o.id)}
+                    onAlternar={() => alternar(o.id)}
                     destaque={aberta?.acaoId ?? null}
                     acaoExtra={(a) =>
                       aberta?.acaoId === a.id ? (
@@ -147,7 +190,7 @@ export function MeuPdi() {
                 ))}
               </div>
 
-              <h2 className="mb-2 mt-6 text-base font-semibold text-foreground">Últimas sessões de estudo</h2>
+              <h2 className="mb-3 mt-8 text-base font-semibold text-foreground">Últimas sessões de estudo</h2>
               <TabelaSessoes sessoes={d.sessoes} vazio="Nenhuma sessão de estudo registrada ainda." />
             </>
           )}
