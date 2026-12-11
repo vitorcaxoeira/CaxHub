@@ -9,7 +9,30 @@ export const JOB_NAME = "seniorx-pdi-sync";
 export const CRON_EXPR = "55 6 * * *";
 
 type Cliente = Pick<typeof seniorx, "listarObjetivosPdi" | "buscarColaboradorHcm" | "objetivosPdiDoColaborador" | "objetivosPdiPendentes">;
-type Db = Pick<typeof prisma, "seniorxPdiObjetivo" | "seniorxPdiAcao">;
+export type Db = Pick<typeof prisma, "seniorxPdiObjetivo" | "seniorxPdiAcao">;
+
+/** Grava um objetivo completo (com as ações) que veio do valids-manager/pending. Devolve quantas ações vieram. Usado pelo job e pelo "Atualizar" do Meu PDI. */
+export async function gravarObjetivoCompleto(db: Db, o: any, c: ColaboradorSenior, inicio: Date): Promise<{ id: string; acoes: number }> {
+  const { objetivo, acoes: linhas } = mapearObjetivo(o, c, inicio);
+  const { id, ...resto } = objetivo;
+  await db.seniorxPdiObjetivo.upsert({ where: { id }, create: objetivo, update: { ...resto, removidoEmSenior: null } });
+  for (const a of linhas) {
+    const { id: idAcao, ...restoAcao } = a;
+    await db.seniorxPdiAcao.upsert({ where: { id: idAcao }, create: a, update: { ...restoAcao, removidoEmSenior: null } });
+  }
+  return { id, acoes: linhas.length };
+}
+
+/** Ação some quando o objetivo dela veio completo nesta rodada e ela não estava lá. */
+export async function marcarAcoesRemovidas(db: Db, objetivos: string[], inicio: Date): Promise<number> {
+  if (objetivos.length === 0) return 0;
+  return (
+    await db.seniorxPdiAcao.updateMany({
+      where: { objetivoId: { in: objetivos }, vistoEmSync: { lt: inicio }, removidoEmSenior: null },
+      data: { removidoEmSenior: inicio },
+    })
+  ).count;
+}
 
 /**
  * Espelho do PDI (só leitura na Senior X; ver client.ts ROTAS_HCM_PERMITIDAS):
@@ -49,14 +72,8 @@ export async function executarPdi(cliente: Cliente = seniorx, db: Db = prisma, a
         continue;
       }
       for (const o of objetivos) {
-        const { objetivo, acoes: linhas } = mapearObjetivo(o, c, inicio);
-        const { id, ...resto } = objetivo;
-        await db.seniorxPdiObjetivo.upsert({ where: { id }, create: objetivo, update: { ...resto, removidoEmSenior: null } });
-        for (const a of linhas) {
-          const { id: idAcao, ...restoAcao } = a;
-          await db.seniorxPdiAcao.upsert({ where: { id: idAcao }, create: a, update: { ...restoAcao, removidoEmSenior: null } });
-        }
-        acoes += linhas.length;
+        const { id, acoes: n } = await gravarObjetivoCompleto(db, o, c, inicio);
+        acoes += n;
         detalhados.add(id);
         colaboradorDoObjetivo.set(id, c);
       }
@@ -77,13 +94,7 @@ export async function executarPdi(cliente: Cliente = seniorx, db: Db = prisma, a
   let removidos = 0;
   if (filtro.length > 0) {
     removidos = (await db.seniorxPdiObjetivo.updateMany({ where: { vistoEmSync: { lt: inicio }, removidoEmSenior: null }, data: { removidoEmSenior: inicio } })).count;
-    // Ação some quando o objetivo dela veio completo nesta rodada e ela não estava lá.
-    removidos += (
-      await db.seniorxPdiAcao.updateMany({
-        where: { objetivoId: { in: [...detalhados] }, vistoEmSync: { lt: inicio }, removidoEmSenior: null },
-        data: { removidoEmSenior: inicio },
-      })
-    ).count;
+    removidos += await marcarAcoesRemovidas(db, [...detalhados], inicio);
   }
 
   const avisos = [semCadastro ? `${semCadastro} nome(s) sem cadastro idêntico no HCM` : "", falhas ? `${falhas} falha(s) de leitura` : ""].filter(Boolean).join(", ");

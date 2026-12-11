@@ -14,6 +14,7 @@ import {
 } from "../domain/treinamento/pdiDados";
 import { fimDoDiaDaSessao, lerAjusteDeSessao, motivoParaNaoIniciar, SessaoPdiInvalida } from "../domain/treinamento/pdiSessoes";
 import { chaveColaborador, lerChaveColaborador } from "../domain/treinamento/vinculo";
+import { AtualizacaoPdiRecusada, dispararPdiPessoal, pararPdiPessoal, statusPdiPessoal } from "../seniorx/pdiSyncColaborador";
 
 // Treinamento › Meu PDI e PDIs da equipe (fase 3, 11/12/2026). O PDI vem da Senior X (espelho só leitura, seniorx/pdiSync.ts); aqui só se
 // registra o TEMPO de estudo de cada ação (Start/Stop), que alimenta o painel de Pessoas e, na fase 4, a Bonificação.
@@ -24,7 +25,7 @@ export const treinamentoPdiRouter = Router();
 treinamentoPdiRouter.use(requireAuth);
 
 function handleError(res: Response, error: unknown, label: string) {
-  if (error instanceof SessaoPdiInvalida) {
+  if (error instanceof SessaoPdiInvalida || error instanceof AtualizacaoPdiRecusada) {
     res.status(error.status).json({ error: error.message });
     return;
   }
@@ -88,6 +89,39 @@ treinamentoPdiRouter.get("/meu", async (req: AuthenticatedRequest, res) => {
     res.json({ colaborador: { chave: chaveColaborador(e.colaborador), nome: e.colaborador.nome }, aviso: null, objetivos, sessaoAberta, sessoes, sincronizadoEm });
   } catch (error) {
     handleError(res, error, "meu");
+  }
+});
+
+// "Atualizar da Senior X" do Meu PDI: o próprio PDI, nunca o de outra pessoa (a chave vem do vínculo do usuário logado, não da URL).
+// GET status (polling do painel de etapas), POST dispara em segundo plano (202), POST /parar vale entre etapas.
+async function meuColaborador(req: AuthenticatedRequest) {
+  const e = await eu(req);
+  if (!e.colaborador) throw new SessaoPdiInvalida(SEM_VINCULO, 403);
+  const { numemp, tipcol, numcad, nome } = e.colaborador;
+  return { chave: { numemp, tipcol, numcad }, nome };
+}
+
+treinamentoPdiRouter.get("/meu/atualizar/status", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json(await statusPdiPessoal((await meuColaborador(req)).chave));
+  } catch (error) {
+    handleError(res, error, "atualizar-status");
+  }
+});
+
+treinamentoPdiRouter.post("/meu/atualizar", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.status(202).json({ estado: await dispararPdiPessoal(await meuColaborador(req)) });
+  } catch (error) {
+    handleError(res, error, "atualizar");
+  }
+});
+
+treinamentoPdiRouter.post("/meu/atualizar/parar", async (req: AuthenticatedRequest, res) => {
+  try {
+    res.json({ parando: pararPdiPessoal((await meuColaborador(req)).chave) });
+  } catch (error) {
+    handleError(res, error, "atualizar-parar");
   }
 });
 
