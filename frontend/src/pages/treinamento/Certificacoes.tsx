@@ -265,7 +265,6 @@ export function Certificacoes() {
         vazio="Nenhuma certificação com estes filtros."
         pageSize={50}
         exportavel="treinamento-certificacoes"
-        agrupavel
         onLinha={(l) => setAberta(l.id)}
       />
       {aberta != null && <ModalDetalhe id={aberta} onFechar={() => setAberta(null)} />}

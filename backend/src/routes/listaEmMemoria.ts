@@ -1,6 +1,6 @@
 import type { Request, Response, Router } from "express";
 import { ErroEntradaConsulta } from "../consultas/consultaColunas";
-import { type ColunaMemoria, type Linha, linhasDaExportacao, paginaDaLista, prepararLista, resumoDaLista, valoresDaLista } from "../consultas/listaEmMemoria";
+import { type ColunaMemoria, gruposDaLista, type Linha, linhasDaExportacao, paginaDaLista, prepararLista, resumoDaLista, valoresDaLista } from "../consultas/listaEmMemoria";
 import { colunasDaExportacao, montarCsv } from "../consultas/csv";
 import { TIPO_XLSX, montarXlsx } from "../consultas/xlsx";
 import { lerInteiro } from "./parametrosConsulta";
@@ -10,6 +10,7 @@ import { lerInteiro } from "./parametrosConsulta";
 //   GET <caminho>          { colunas, calculadasComProblema, itens, total, totais, page, pageSize }
 //   GET <caminho>/resumo   rodapé sobre TODAS as linhas do filtro
 //   GET <caminho>/valores  aba "Valores" do funil
+//   GET <caminho>/grupos   agrupamento (11/12/2026): grupos de uma coluna dentro de um `caminho`; a lista e o /resumo aceitam o mesmo `caminho`
 //   GET <caminho>/xlsx     "Exportar › Excel" (só com a opção `exportar`): todas as linhas do filtro, na ordem e com as colunas visíveis da tela
 //   GET <caminho>/csv      "Exportar › CSV" (idem)
 // Para telas que leem com Prisma e regra de acesso: `carregar` devolve as linhas JÁ recortadas pela permissão e pelos filtros do topo, na
@@ -50,6 +51,18 @@ export function registrarListaEmMemoria(
       res.json(resumoDaLista(prepararLista(lista.colunas, lista.linhas, req.query as Record<string, unknown>), req.query as Record<string, unknown>));
     } catch (erro) {
       erroHttp(res, erro, `${rotulo}-resumo`);
+    }
+  });
+
+  router.get(sub("/grupos"), async (req, res) => {
+    try {
+      const q = req.query as Record<string, unknown>;
+      const lista = await carregar(req);
+      const page = lerInteiro(q.page, 1, 1, 100000);
+      const pageSize = lerInteiro(q.pageSize, lista.pageSizePadrao ?? 50, 1, MAX_PAGINA);
+      res.json(gruposDaLista(prepararLista(lista.colunas, lista.linhas, q), q, { page, pageSize }));
+    } catch (erro) {
+      erroHttp(res, erro, `${rotulo}-grupos`);
     }
   });
 

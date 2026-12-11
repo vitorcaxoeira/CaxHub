@@ -273,8 +273,11 @@ export interface PassoCaminho {
   chave: string | null;
 }
 
+/** O que a validação do agrupamento precisa de uma coluna: serve à lista SQL (ColunaConsulta) e à em memória (ColunaMemoria). */
+type ColunaAgrupavel = { nome: string; agregada?: boolean };
+
 /** A coluna pode agrupar? Agregada não (o grupo é anterior ao agregado). */
-function colunaAgrupavel(colunas: ColunaConsulta[], nome: unknown): ColunaConsulta {
+function colunaAgrupavel<C extends ColunaAgrupavel>(colunas: C[], nome: unknown): C {
   const c = typeof nome === "string" ? colunas.find((x) => x.nome === nome) : undefined;
   if (!c) throw new ErroEntradaConsulta(`Coluna de agrupamento desconhecida: "${String(nome)}".`);
   if (c.agregada) throw new ErroEntradaConsulta(`A coluna "${c.nome}" é um total e não agrupa.`);
@@ -282,7 +285,7 @@ function colunaAgrupavel(colunas: ColunaConsulta[], nome: unknown): ColunaConsul
 }
 
 /** `caminho` da query (JSON `[{coluna, chave}]`), conferido contra as colunas declaradas. Sem repetir coluna; até MAX_NIVEIS_GRUPO. */
-export function lerCaminhoConsulta(colunas: ColunaConsulta[], query: Record<string, unknown>): PassoCaminho[] {
+export function lerCaminhoConsulta(colunas: ColunaAgrupavel[], query: Record<string, unknown>): PassoCaminho[] {
   let bruto: unknown;
   try {
     bruto = typeof query.caminho === "string" && query.caminho.trim() ? JSON.parse(query.caminho) : [];
@@ -302,7 +305,7 @@ export function lerCaminhoConsulta(colunas: ColunaConsulta[], query: Record<stri
 }
 
 /** Coluna do nível pedido em `/grupos` (`coluna`), que não pode repetir uma do caminho. */
-export function lerColunaDoGrupo(colunas: ColunaConsulta[], query: Record<string, unknown>, caminho: PassoCaminho[]): ColunaConsulta {
+export function lerColunaDoGrupo<C extends ColunaAgrupavel>(colunas: C[], query: Record<string, unknown>, caminho: PassoCaminho[]): C {
   const c = colunaAgrupavel(colunas, query.coluna);
   if (caminho.some((p) => p.coluna === c.nome)) throw new ErroEntradaConsulta(`A coluna "${c.nome}" já está no agrupamento.`);
   if (caminho.length >= MAX_NIVEIS_GRUPO) throw new ErroEntradaConsulta(`O agrupamento vai até ${MAX_NIVEIS_GRUPO} níveis.`);

@@ -145,6 +145,47 @@ export function ordenarLocal<T>(linhas: T[], colunas: ColunaLocal[], ordem: Orde
     .map((x) => x.linha);
 }
 
+/**
+ * Chave do grupo de um valor no agrupamento local (11/12/2026): a mesma comparação do filtro "=" e da ordem (texto sem maiúsculas, dia da data,
+ * minuto das horas), em texto; vazio = null (o grupo "(vazio)").
+ */
+export function chaveDoGrupoLocal(coluna: ColunaLocal, v: Valor): string | null {
+  const c = comparavel(coluna, v);
+  return c === null ? null : String(c);
+}
+
+/** Um grupo do agrupamento local: a chave, o valor como a primeira linha do grupo o traz (para mostrar) e as linhas, na ordem de entrada. */
+export interface GrupoLocal<T> {
+  chave: string | null;
+  valor: Valor;
+  linhas: T[];
+}
+
+/** Os grupos de `coluna` nas `linhas`, em ordem do valor na `direcao` pedida; o grupo dos vazios por último nas duas direções (como na ordem). */
+export function agruparLocal<T>(linhas: T[], coluna: ColunaLocal, direcao: "asc" | "desc", ler: LeitorDeValor<T> = lerPadrao): GrupoLocal<T>[] {
+  const grupos = new Map<string, GrupoLocal<T> & { ordem: string | number | null }>();
+  for (const l of linhas) {
+    const bruto = ler(l, coluna.nome);
+    const ordem = comparavel(coluna, bruto);
+    const k = ordem === null ? "\u0000vazio" : String(ordem);
+    const atual = grupos.get(k);
+    if (atual) atual.linhas.push(l);
+    else grupos.set(k, { chave: ordem === null ? null : String(ordem), valor: vazio(bruto) ? null : bruto, linhas: [l], ordem });
+  }
+  const sinal = direcao === "desc" ? -1 : 1;
+  return [...grupos.values()]
+    .sort((a, b) => (a.ordem === null ? (b.ordem === null ? 0 : 1) : b.ordem === null ? -1 : comparar(a.ordem, b.ordem) * sinal))
+    .map(({ chave, valor, linhas: ls }) => ({ chave, valor, linhas: ls }));
+}
+
+/** As linhas de um grupo pelo caminho (cada passo: coluna e chave). Coluna desconhecida não casa com nada. */
+export function filtrarCaminhoLocal<T>(linhas: T[], colunas: ColunaLocal[], caminho: { coluna: string; chave: string | null }[], ler: LeitorDeValor<T> = lerPadrao): T[] {
+  if (caminho.length === 0) return linhas;
+  const passos = caminho.map((p) => ({ coluna: colunas.find((c) => c.nome === p.coluna), chave: p.chave }));
+  if (passos.some((p) => !p.coluna)) return [];
+  return linhas.filter((l) => passos.every((p) => chaveDoGrupoLocal(p.coluna!, ler(l, p.coluna!.nome)) === p.chave));
+}
+
 const MAX_VALORES = 200;
 
 /**
