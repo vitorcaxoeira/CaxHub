@@ -92,7 +92,8 @@ export function certificacoesSql(filtros: Prisma.Sql = Prisma.sql`TRUE`): Prisma
            c.certificado, c.equivalencia, c.validade, (c.validade - ${HOJE_BR})::int AS "diasParaVencer",
            c.ultima_tentativa_em AS "ultimaTentativaEm", ult.situacao AS "ultimaSituacao", ult.nota::float8 AS "ultimaNota",
            (SELECT count(*)::int FROM treinamento_recursos r JOIN treinamento_tentativas x ON x.recurso_id = r.id WHERE r.certificacao_id = c.id) AS tentativas,
-           c.aproveitamento::float8 AS aproveitamento, c.removida_no_relatorio AS "removidaNoRelatorio"
+           c.aproveitamento::float8 AS aproveitamento, c.removida_no_relatorio AS "removidaNoRelatorio",
+           (SELECT string_agg(DISTINCT b.bloco, ' · ') FROM treinamento_badge_provas bp JOIN treinamento_badges b ON b.id = bp.badge_id WHERE bp.trilha_id = t.id) AS bloco
     FROM treinamento_certificacoes c
     JOIN treinamento_alunos a ON a.id = c.aluno_id
     JOIN treinamento_trilhas t ON t.id = c.trilha_id
@@ -108,6 +109,16 @@ const SITUACOES = Object.keys(SITUACAO_CERTIFICACAO_ROTULO) as SituacaoCertifica
 const lerLista = (v: unknown): string[] => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
 const lerInteiro = (v: unknown): number | null => (typeof v === "string" && /^\d{1,9}$/.test(v) ? Number(v) : null);
 
+/** Valor do filtro de bloco para as trilhas que não estão em nenhuma prova da matriz de badges (mesmo valor em pages/treinamento/comum.tsx). */
+const SEM_BLOCO = "__sem_bloco__";
+/** Filtro por bloco da matriz de badges (bloco → badge → prova → trilha), sobre o alias `t` (trilha) de certificacoesSql. */
+function filtroBlocoSql(v: unknown): Prisma.Sql {
+  const bloco = typeof v === "string" ? v.trim().slice(0, 120) : "";
+  if (!bloco) return Prisma.sql`TRUE`;
+  if (bloco === SEM_BLOCO) return Prisma.sql`NOT EXISTS (SELECT 1 FROM treinamento_badge_provas bp WHERE bp.trilha_id = t.id)`;
+  return Prisma.sql`EXISTS (SELECT 1 FROM treinamento_badge_provas bp JOIN treinamento_badges b ON b.id = bp.badge_id WHERE bp.trilha_id = t.id AND b.bloco = ${bloco})`;
+}
+
 registrarListaConsultavel(
   treinamentoRouter,
   "/certificacoes",
@@ -120,7 +131,8 @@ registrarListaConsultavel(
     const incluirRemovidas = q.removidas === "1";
     const filtros = Prisma.sql`(${alunoId}::int IS NULL OR a.id = ${alunoId}::int)
       AND (${trilhaId}::int IS NULL OR t.id = ${trilhaId}::int)
-      AND (${incluirRemovidas} OR NOT c.removida_no_relatorio)`;
+      AND (${incluirRemovidas} OR NOT c.removida_no_relatorio)
+      AND ${filtroBlocoSql(q.bloco)}`;
     const base = certificacoesSql(filtros);
     return {
       interna: situacoes.length
@@ -131,6 +143,7 @@ registrarListaConsultavel(
         col.texto("colaborador"),
         col.texto("vinculoSituacao"),
         col.texto("trilha", { obrigatoria: true }),
+        col.texto("bloco"),
         col.texto("situacao"),
         col.data("validade"),
         col.inteiro("diasParaVencer"),
@@ -147,16 +160,19 @@ registrarListaConsultavel(
   "treinamento-certificacoes"
 );
 
-// GET /certificacoes-resumo: contagem por situação para os cartões da tela (mesmos filtros de aluno/trilha, sem o de situação).
+// GET /certificacoes-resumo: contagem por situação para os cartões da tela (mesmos filtros de aluno/trilha/bloco, sem o de situação) e os blocos
+// da matriz de badges, na ordem da planilha, para os chips de filtro.
 treinamentoRouter.get("/certificacoes-resumo", exigirGestao, async (req, res) => {
   try {
     const alunoId = lerInteiro(req.query.alunoId);
     const trilhaId = lerInteiro(req.query.trilhaId);
     const linhas = await prisma.$queryRaw<{ situacao: string; n: number }[]>(Prisma.sql`
       SELECT b."situacaoCodigo" AS situacao, count(*)::int AS n FROM (${certificacoesSql(Prisma.sql`NOT c.removida_no_relatorio
-        AND (${alunoId}::int IS NULL OR a.id = ${alunoId}::int) AND (${trilhaId}::int IS NULL OR t.id = ${trilhaId}::int)`)}) b GROUP BY 1`);
+        AND (${alunoId}::int IS NULL OR a.id = ${alunoId}::int) AND (${trilhaId}::int IS NULL OR t.id = ${trilhaId}::int)
+        AND ${filtroBlocoSql(req.query.bloco)}`)}) b GROUP BY 1`);
+    const blocos = await prisma.$queryRaw<{ bloco: string }[]>`SELECT bloco FROM treinamento_badges GROUP BY bloco ORDER BY min(id)`;
     const ultima = await prisma.treinamentoImportacao.findFirst({ orderBy: { importadoEm: "desc" }, select: { importadoEm: true, emitidoEm: true, arquivo: true } });
-    res.json({ porSituacao: Object.fromEntries(SITUACOES.map((s) => [s, linhas.find((l) => l.situacao === s)?.n ?? 0])), ultimaImportacao: ultima });
+    res.json({ porSituacao: Object.fromEntries(SITUACOES.map((s) => [s, linhas.find((l) => l.situacao === s)?.n ?? 0])), ultimaImportacao: ultima, blocos: blocos.map((b) => b.bloco) });
   } catch (error) {
     handleError(res, error, "certificacoes-resumo");
   }

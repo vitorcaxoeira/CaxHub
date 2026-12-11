@@ -2,7 +2,7 @@ import axios from "axios";
 import { useEffect, useMemo, useState } from "react";
 import { SelectBuscavel, type OpcaoBuscavel } from "../../components/ui/SelectBuscavel";
 import { useToast } from "../../components/ui/Toast";
-import { Cabecalho, fmtData, mensagemDe, Selo, toneDaSituacao, useLista, type OpcaoSimples } from "./comum";
+import { Cabecalho, FiltroBlocos, fmtData, mensagemDe, Selo, toneDaSituacao, useLista, type OpcaoSimples } from "./comum";
 
 // Treinamento › Badges: o catálogo da matriz do DHO (Certificações.xlsx, aba "Atualizadas", importada pelo script importar-badges-treinamento.ts):
 // bloco → badge → módulo → prova, com a trilha da Universidade Corporativa casada a cada prova. Quem "tem" a prova sai do relatório da Senior (vigente,
@@ -121,21 +121,7 @@ export function Badges() {
         </p>
       )}
 
-      {blocos.length > 1 && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          {["", ...blocos].map((b) => (
-            <button
-              key={b || "todos"}
-              type="button"
-              onClick={() => setBloco(b)}
-              aria-pressed={bloco === b}
-              className={`rounded-full border px-3 py-1 text-sm transition ${bloco === b ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted hover:bg-surface-2"}`}
-            >
-              {b || "Todos os blocos"}
-            </button>
-          ))}
-        </div>
-      )}
+      <FiltroBlocos blocos={blocos} valor={bloco} onChange={setBloco} />
 
       <div className="space-y-4">
         {visiveis.map((b) => {
