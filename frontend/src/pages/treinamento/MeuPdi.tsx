@@ -2,14 +2,17 @@ import axios from "axios";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { classeBotaoPrimario } from "../../components/gestao5s/campos";
 import { EVENTO_SESSAO_PDI, type SessaoPdiAberta } from "../../components/treinamento/VigiaPdi";
+import { BotaoAtualizarPdi, PainelAtualizacaoPdi } from "../../components/treinamento/AtualizacaoPdi";
+import { useAtualizacaoPdi } from "../../components/treinamento/useAtualizacaoPdi";
 import { GradeKpis, Kpi } from "../../components/rh/blocos";
 import { useToast } from "../../components/ui/Toast";
-import { Cabecalho, fmtDataHora, mensagemDe } from "./comum";
+import { Cabecalho, mensagemDe } from "./comum";
 import { ABERTA, CartaoObjetivo, fmtHorasDec, TabelaSessoes, type ObjetivoPdi, type SessaoPdi } from "./pdiComum";
 
 // Treinamento › Meu PDI: o PDI da Senior X (objetivos e ações, importados todo dia) e o Start/Stop do estudo de cada ação. O andamento (%) e a
 // conclusão continuam sendo dados na Senior X; aqui só se conta o tempo. Sem PDI = sem Start (decisão do Vitor): a tela orienta pedir ao gestor.
 // O relógio que acompanha em qualquer tela é o VigiaPdi (AppShell). Backend: routes/treinamentoPdi.ts.
+// "Atualizar da Senior X" (11/12/2026): busca na hora só o PDI da pessoa logada, com o painel de etapas (useAtualizacaoPdi).
 
 interface RespostaMeuPdi {
   colaborador: { chave: string; nome: string | null } | null;
@@ -33,6 +36,16 @@ export function MeuPdi() {
       .then((r) => setD(r.data))
       .catch((e) => setErro(mensagemDe(e, "Não foi possível carregar o seu PDI")));
   }, []);
+
+  const atualizacao = useAtualizacaoPdi(
+    d?.colaborador != null,
+    (e) => {
+      carregar();
+      if (e.erro) mostrar(`A atualização do PDI falhou: ${e.erro}`, "destructive");
+      else if (!e.parando) mostrar("PDI atualizado da Senior X.", "success");
+    },
+    (m) => mostrar(m, "destructive")
+  );
 
   useEffect(() => {
     carregar();
@@ -95,11 +108,16 @@ export function MeuPdi() {
 
   return (
     <div>
-      <Cabecalho titulo="Meu PDI">
+      <Cabecalho
+        titulo="Meu PDI"
+        acoes={d?.colaborador && <BotaoAtualizarPdi ultimaAtualizacao={atualizacao.ultimaAtualizacao} ocupado={atualizacao.ocupado} onClick={() => void atualizacao.disparar()} />}
+      >
         Seu Plano de Desenvolvimento Individual, como está na Senior X. Clique em <strong>Iniciar</strong> na ação que vai estudar e em <strong>Parar</strong> ao terminar: o tempo
-        fica registrado aqui. O andamento (%) e a conclusão você atualiza na Senior X.
-        {d?.sincronizadoEm && <> PDI atualizado da Senior X em {fmtDataHora(d.sincronizadoEm)}.</>}
+        fica registrado aqui. O andamento (%) e a conclusão você atualiza na Senior X; o CaxHub busca todo dia cedo, e o <strong>Atualizar da Senior X</strong> busca
+        na hora.
       </Cabecalho>
+
+      {atualizacao.painel && <PainelAtualizacaoPdi {...atualizacao.painel} />}
 
       {erro && <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">{erro}</p>}
       {!d && !erro && <p className="text-sm text-muted">Carregando…</p>}
@@ -111,7 +129,7 @@ export function MeuPdi() {
           {d.objetivos.length === 0 ? (
             <div className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-4 text-sm text-foreground">
               <p className="font-medium">Você ainda não tem PDI na Senior X.</p>
-              <p className="mt-1 text-muted">Peça ao seu gestor para cadastrar o seu PDI (objetivos e ações de desenvolvimento). Ele aparece aqui no dia seguinte, e aí você já pode registrar o tempo de estudo.</p>
+              <p className="mt-1 text-muted">Peça ao seu gestor para cadastrar o seu PDI (objetivos e ações de desenvolvimento). Depois de cadastrado, clique em <strong>Atualizar da Senior X</strong> (ou espere a atualização do dia seguinte) e aí você já pode registrar o tempo de estudo.</p>
             </div>
           ) : (
             <>

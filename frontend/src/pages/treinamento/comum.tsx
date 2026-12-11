@@ -66,10 +66,14 @@ export function useLista<T>(url: string, recarga = 0): T[] {
   return lista;
 }
 
-export function Cabecalho({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+/** `acoes`: à direita da linha "Treinamento" (ex.: o botão de atualizar, como no Contas a Receber). */
+export function Cabecalho({ titulo, children, acoes }: { titulo: string; children: React.ReactNode; acoes?: React.ReactNode }) {
   return (
     <>
-      <p className="mb-2 font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Treinamento</p>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted">Treinamento</p>
+        {acoes}
+      </div>
       <div className="mb-4">
         <h1 className="font-display text-2xl font-bold text-foreground">{titulo}</h1>
         <p className="mt-1 text-sm text-muted">{children}</p>
