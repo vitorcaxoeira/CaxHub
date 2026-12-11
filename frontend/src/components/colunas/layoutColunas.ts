@@ -17,6 +17,8 @@ export interface LayoutSalvo {
    * "" = nenhuma parada, de propósito; "nome" = ela e as visíveis antes dela, na ordem atual, ficam paradas.
    */
   congeladaAte?: string | null;
+  /** Agrupamento da lista (11/12/2026): colunas dos níveis, na ordem (ex.: ["aluno", "situacao"]); vazio/ausente = sem agrupar. */
+  agrupar?: string[];
 }
 
 export interface LayoutResolvido {
@@ -31,7 +33,12 @@ export interface LayoutResolvido {
   congeladaAte: string;
   /** As colunas paradas: visíveis, da primeira até o limite, na ordem. */
   congeladas: string[];
+  /** Os níveis do agrupamento que valem (só colunas que a tela tem, sem repetir, até MAX_NIVEIS_AGRUPAR). */
+  agrupar: string[];
 }
+
+/** Até quantos níveis a lista agrupa (o mesmo do servidor). */
+export const MAX_NIVEIS_AGRUPAR = 4;
 
 /** Mesmos limites do servidor (backend/src/routes/layoutColunas.ts). */
 export const LARGURA_MIN = 40;
@@ -75,6 +82,7 @@ export function resolverLayout(
   const escolhida = salvo?.congeladaAte;
   const padraoExiste = existe.has(congeladaAtePadrao) ? congeladaAtePadrao : "";
   const congeladaAte = escolhida != null && (escolhida === "" || existe.has(escolhida)) ? escolhida : padraoExiste;
+  const agrupar = [...new Set((salvo?.agrupar ?? []).filter((n) => existe.has(n)))].slice(0, MAX_NIVEIS_AGRUPAR);
   return {
     ordem,
     ocultas,
@@ -84,6 +92,7 @@ export function resolverLayout(
     titulos,
     congeladaAte,
     congeladas: colunasCongeladas(ordem, ocultas, congeladaAte),
+    agrupar,
   };
 }
 
@@ -168,6 +177,7 @@ export function ehPadrao(padrao: string[], layout: LayoutSalvo, ocultasPadrao: s
     Object.keys(layout.larguras ?? {}).length === 0 &&
     Object.keys(layout.resumos ?? {}).length === 0 &&
     Object.keys(layout.titulos ?? {}).length === 0 &&
+    (layout.agrupar ?? []).length === 0 &&
     layout.ordem.length === padrao.length &&
     layout.ordem.every((n, i) => n === padrao[i])
   );

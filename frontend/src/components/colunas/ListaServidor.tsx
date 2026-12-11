@@ -1,4 +1,5 @@
 import axios from "axios";
+import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { cn } from "../../lib/cn";
 import { usePorPagina } from "../ui/padroesFiltros/usePorPagina";
@@ -6,14 +7,21 @@ import { baixarPdfDoServidor } from "../relatorio/relatorioComum";
 import { DropdownMenu } from "../ui/DropdownMenu";
 import { Pagination } from "../ui/Pagination";
 import { SkeletonLinhas } from "../ui/Skeleton";
+import { caminhoDoGrupo, chaveDoCaminho, type GrupoServidor, type PassoCaminho } from "./agrupamento";
 import { ChipOrdem, ChipsFiltros } from "./ChipsFiltros";
-import { valoresDoServidor, type ColunaApi } from "./ThColuna";
+import { MAX_NIVEIS_AGRUPAR } from "./layoutColunas";
+import { formatarResumo } from "./resumo";
+import { formatarValorColuna, valoresDoServidor, type ColunaApi } from "./ThColuna";
 import { type DefColuna, titulosDe, useColunasConfiguraveis } from "./useColunasConfiguraveis";
 import { useCalculadasServidor } from "./useCalculadasServidor";
 import { useCamposRelacionados } from "./useCamposRelacionados";
 import { useFiltroOrdemLocal } from "./useFiltroOrdemLocal";
 import { useFiltroOrdemNaUrl } from "./useFiltroOrdemNaUrl";
+import { useGruposServidor } from "./useGruposServidor";
 import { useResumoServidor } from "./useResumoServidor";
+
+/** Fundo da linha de grupo por nível (o 1º mais forte). */
+const FUNDO_GRUPO = ["bg-surface-2", "bg-surface-2/70", "bg-surface-2/45", "bg-surface-2/25"];
 
 /**
  * Lista paginada do SERVIDOR com colunas configuráveis, filtro e ordem por coluna, resumo no rodapé e colunas calculadas por fórmula
@@ -120,6 +128,12 @@ interface Props<T, C> {
    * precisa declarar `fontes` (ListaConsultavel) e somar as colunas pedidas em `campos` (consultas/camposRelacionados.ts). Ver useCamposRelacionados.
    */
   camposRelacionados?: boolean;
+  /**
+   * Oferece "Agrupar" (11/12/2026, Certificações): a pessoa agrupa as linhas por até 4 colunas (ex.: Aluno › Situação), cada grupo com a quantidade e
+   * o resumo do rodapé só dele; a escolha fica salva com a arrumação das colunas. Usa o GET `<url>/grupos` que `registrarListaConsultavel` registra.
+   * Exportar, imprimir e PDF continuam saindo como lista simples.
+   */
+  agrupavel?: boolean;
 }
 
 export function ListaServidor<T extends object, C = undefined>({
@@ -155,6 +169,7 @@ export function ListaServidor<T extends object, C = undefined>({
   paramsRelatorio,
   pdf,
   camposRelacionados = false,
+  agrupavel = false,
 }: Props<T, C>) {
   // Os dois hooks têm a mesma forma (ver useFiltroOrdemLocal); a tela escolhe qual vale.
   const estadoLocal = useFiltroOrdemLocal();
@@ -188,11 +203,32 @@ export function ListaServidor<T extends object, C = undefined>({
   const chaveParams = JSON.stringify(paramsFixos);
   const valores = (coluna: string) => valoresDoServidor(`${url}/valores`, paramsFixos, estado.filtrosParam, coluna);
   const resumo = useResumoServidor(`${url}/resumo`, { ...paramsFixos, filtros: estado.filtrosParam }, tc.pedidosResumo, recarga);
+  // Agrupamento: só as colunas que o servidor conhece e agrupa (não agregadas, não JSON).
+  const agrupaveis = useMemo(() => new Set((dados?.colunas ?? []).filter((c) => !c.agregada && c.tipo !== "json").map((c) => c.nome)), [dados?.colunas]);
+  // Antes da 1ª resposta vale o salvo (o servidor recusa coluna que não agrupa); depois, só as que a resposta diz que agrupam.
+  const agrupar = agrupavel ? tc.layout.agrupar.filter((n) => !dados || agrupaveis.has(n)) : [];
+  const agrupando = agrupar.length > 0;
+  const grupos = useGruposServidor<T>({
+    url,
+    params: { ...paramsFixos, filtros: estado.filtrosParam, ordem: estado.ordemParam },
+    agrupar,
+    pedidos: tc.pedidosResumo,
+    page,
+    pageSize,
+    recarga,
+    pronto: rel.pronto && pp.pronto,
+  });
+  const agruparChave = agrupar.join(",");
 
   useEffect(() => {
     setPage(1);
     setAberta(null);
   }, [chaveParams, estado.chave]);
+
+  // Trocar o agrupamento volta à página 1 (a paginação passa a contar grupos, ou volta a contar linhas).
+  useEffect(() => {
+    setPage(1);
+  }, [agruparChave]);
 
   useEffect(() => {
     aoMudarConsulta?.({ filtros: estado.filtrosParam, calculadas: calc.param });
@@ -209,7 +245,8 @@ export function ListaServidor<T extends object, C = undefined>({
     let cancelado = false;
     setLoading(true);
     axios
-      .get<Resposta<T>>(url, { params: { ...paramsFixos, filtros: estado.filtrosParam, ordem: estado.ordemParam, page, pageSize } })
+      // Agrupada, a lista só precisa das colunas e do total (as linhas vêm por grupo): uma linha basta.
+      .get<Resposta<T>>(url, { params: { ...paramsFixos, filtros: estado.filtrosParam, ordem: estado.ordemParam, page: agrupando ? 1 : page, pageSize: agrupando ? 1 : pageSize } })
       .then(({ data }) => {
         if (cancelado) return;
         setDados(data);
@@ -227,7 +264,7 @@ export function ListaServidor<T extends object, C = undefined>({
       cancelado = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chaveParams, estado.chave, page, pageSize, recarga, rel.pronto, pp.pronto]);
+  }, [chaveParams, estado.chave, agrupando ? 1 : page, agrupando ? 1 : pageSize, agrupando, recarga, rel.pronto, pp.pronto]);
 
   // Parâmetros de exportação/impressão: os da lista + filtros e ordem por coluna + colunas visíveis (na ordem da tela) com os títulos da tela.
   function parametrosDeExportacao() {
@@ -279,9 +316,145 @@ export function ListaServidor<T extends object, C = undefined>({
 
   const filtrando = estado.filtros.length > 0;
   const cabecalhoExtra = topo?.(dados);
+  const defPorNome = new Map(defs.map((d) => [d.nome, d]));
+  const tipoDe = (nome: string) => dados?.colunas.find((c) => c.nome === nome);
+  const tituloDe = (nome: string) => tc.titulos[nome] ?? nome;
+  // Colunas que ainda podem virar nível: as visíveis que agrupam e não estão no agrupamento.
+  const opcoesAgrupar = agrupavel ? tc.layout.visiveis.filter((n) => agrupaveis.has(n) && !agrupar.includes(n)) : [];
+
+  /** Valor do grupo como aparece na linha: o formato do funil da coluna (o mesmo da aba "Valores"). */
+  function textoDoGrupo(coluna: string, g: GrupoServidor): string {
+    if (g.chave === null) return "(vazio)";
+    const def = defPorNome.get(coluna);
+    const api = tipoDe(coluna);
+    if (def?.formatarValor) return def.formatarValor(g.valor);
+    return api ? formatarValorColuna(g.valor, api.tipo, api.horas) : String(g.valor);
+  }
+
+  /** O resumo do rodapé, calculado só sobre o grupo, em cada coluna que tem função escolhida. */
+  function resumoDoGrupo(g: GrupoServidor): Record<string, ReactNode> {
+    return Object.fromEntries(
+      tc.pedidosResumo.map((p) => {
+        const api = tipoDe(p.coluna);
+        const v = g.valores[`${p.coluna}:${p.funcao}`] ?? null;
+        return [p.coluna, api ? formatarResumo(v, p.funcao, api.tipo, defPorNome.get(p.coluna)?.formatarResumo) : String(v ?? "—")];
+      }),
+    );
+  }
+
+  /** Uma linha da lista (com o clique e o detalhe de sempre). Serve à lista simples e às linhas de um grupo do último nível. */
+  function renderLinha(original: T, i: number, prefixo = "") {
+    const l = ajustarLinha ? ajustarLinha(original) : original;
+    const chaveL = chaveLinha(l, i);
+    const temDetalhe = detalhe != null || linhasDetalhe != null;
+    const clicavel = !!(onLinha || temDetalhe);
+    const aoClicar = temDetalhe
+      ? controladas
+        ? () => onAlternarAberta?.(l, chaveL)
+        : () => setAberta((a) => (a === chaveL ? null : chaveL))
+      : onLinha
+        ? () => onLinha(l)
+        : undefined;
+    const abertaAqui = temDetalhe && estaAberta(chaveL);
+    return (
+      <Fragment key={`${prefixo}${chaveL}`}>
+        <tr
+          className={cn("border-t border-border/60", (tc.temCongelada || prefixo) && "bg-surface", clicavel && "cursor-pointer hover:bg-surface-2", abertaAqui && "bg-surface-2", classeLinha?.(l))}
+          onClick={aoClicar}
+        >
+          {tc.celulas(l, ctx as C)}
+        </tr>
+        {linhasDetalhe &&
+          abertaAqui &&
+          linhasDetalhe(l).map((sub) => (
+            <tr key={`${chaveL}-${sub.chave}`} className="border-t border-border/40 bg-success/10">
+              {tc.celulasDetalhe(sub.valores)}
+            </tr>
+          ))}
+        {detalhe && abertaAqui && (
+          <tr className="border-t border-border/60 bg-surface-2/40">
+            <td colSpan={tc.nColunas} className="px-5 py-3">
+              {detalhe(l)}
+            </td>
+          </tr>
+        )}
+      </Fragment>
+    );
+  }
+
+  /** Linha de aviso dentro de um grupo (carregando, erro, carregar mais), recuada pelo nível. */
+  function linhaDoGrupo(chave: string, nivel: number, conteudo: ReactNode) {
+    return (
+      <tr key={chave} className="border-t border-border/40">
+        <td colSpan={tc.nColunas} className="py-1.5 text-[12px] text-muted" style={{ paddingLeft: 35 + nivel * 18 }}>
+          {conteudo}
+        </td>
+      </tr>
+    );
+  }
+
+  /** O conteúdo de um nó aberto da árvore: os subgrupos (cada um com o que tiver aberto dentro) ou as linhas do grupo. */
+  function renderNo(caminho: PassoCaminho[]): ReactNode[] {
+    const no = grupos.no(caminho);
+    const nivel = caminho.length;
+    const k = chaveDoCaminho(caminho);
+    if (!no) return [];
+    const saida: ReactNode[] = [];
+    if (no.tipo === "grupos") {
+      const coluna = agrupar[nivel];
+      for (const g of no.grupos) {
+        const c = caminhoDoGrupo(caminho, coluna, g);
+        const aberto = grupos.aberto(c);
+        const valor = textoDoGrupo(coluna, g);
+        const titulo = tituloDe(coluna);
+        saida.push(
+          <tr
+            key={chaveDoCaminho(c)}
+            className={cn("cursor-pointer border-t border-border/60 hover:brightness-95", FUNDO_GRUPO[nivel] ?? FUNDO_GRUPO[FUNDO_GRUPO.length - 1])}
+            onClick={() => grupos.alternar(c)}
+            aria-expanded={aberto}
+          >
+            {tc.celulasGrupo(
+              <span className="inline-flex items-center gap-1.5">
+                <ChevronRight size={14} className={cn("shrink-0 text-muted transition-transform", aberto && "rotate-90")} />
+                <span className="text-muted">{titulo}:</span>
+                <span className={cn("font-medium text-foreground", g.chave === null && "italic text-muted")}>{valor}</span>
+                <span className="font-mono text-[11.5px] text-muted">({g.linhas.toLocaleString("pt-BR")})</span>
+              </span>,
+              resumoDoGrupo(g),
+              nivel,
+              `${titulo}: ${valor} (${g.linhas})`,
+            )}
+          </tr>,
+        );
+        if (aberto) saida.push(...renderNo(c));
+      }
+    } else {
+      no.linhas.forEach((l, i) => saida.push(renderLinha(l, i, `${k}|`)));
+    }
+    if (no.erro) saida.push(linhaDoGrupo(`${k}|erro`, nivel, <span className="text-destructive">{no.erro}</span>));
+    else if (no.carregando) saida.push(linhaDoGrupo(`${k}|carregando`, nivel, "Carregando…"));
+    else if (nivel > 0) {
+      const carregados = no.tipo === "grupos" ? no.grupos.length : no.linhas.length;
+      if (carregados < no.total)
+        saida.push(
+          linhaDoGrupo(
+            `${k}|mais`,
+            nivel,
+            <button type="button" onClick={() => grupos.carregarMais(caminho)} className="text-primary hover:underline">
+              Carregar mais ({(no.total - carregados).toLocaleString("pt-BR")} restantes)
+            </button>,
+          ),
+        );
+    }
+    return saida;
+  }
+
+  const raiz = grupos.raiz;
+  const carregandoCorpo = agrupando ? loading || !raiz || (raiz.carregando && raiz.grupos.length === 0) : loading;
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">
-      {(filtrando || estado.ordem.length > 0 || cabecalhoExtra || exportavel || imprimir || pdf) && (
+      {(filtrando || estado.ordem.length > 0 || cabecalhoExtra || exportavel || imprimir || pdf || agrupavel) && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
           <ChipsFiltros
             filtros={estado.filtros}
@@ -293,6 +466,52 @@ export function ListaServidor<T extends object, C = undefined>({
             onLimpar={estado.limparFiltros}
           />
           <ChipOrdem ordem={estado.ordem} titulos={tc.titulos} onLimpar={estado.limparOrdem} />
+          {agrupando && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-2 px-2.5 py-0.5 text-[11.5px] font-medium text-foreground">
+              <span className="text-muted">Agrupado:</span>
+              {agrupar.map((n, i) => (
+                <span key={n} className="inline-flex items-center gap-0.5">
+                  {i > 0 && <span className="px-0.5 text-muted">›</span>}
+                  {tituloDe(n)}
+                  <button
+                    type="button"
+                    onClick={() => tc.layout.agruparPor(agrupar.slice(0, i).concat(agrupar.slice(i + 1)))}
+                    aria-label={`Tirar ${tituloDe(n)} do agrupamento`}
+                    title={`Tirar ${tituloDe(n)} do agrupamento`}
+                    className="text-muted hover:text-foreground"
+                  >
+                    ✕
+                  </button>
+                </span>
+              ))}
+              {agrupar.length > 1 && (
+                <button type="button" onClick={() => tc.layout.agruparPor([])} className="ml-1 text-muted hover:text-foreground" title="Desfazer o agrupamento">
+                  Limpar
+                </button>
+              )}
+            </span>
+          )}
+          {agrupavel && agrupar.length < MAX_NIVEIS_AGRUPAR && (
+            <DropdownMenu placement="bottom-start">
+              <DropdownMenu.Trigger>
+                <button
+                  type="button"
+                  disabled={!dados || opcoesAgrupar.length === 0}
+                  title={agrupando ? "Agrupa também por mais uma coluna, dentro dos grupos de agora" : "Agrupa as linhas por uma coluna (ex.: por aluno), com a quantidade e o resumo do rodapé de cada grupo"}
+                  className="rounded-md border border-border px-2.5 py-1 text-[12.5px] text-muted transition hover:bg-surface-2 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {agrupando ? "+ Nível ▾" : "Agrupar ▾"}
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content className="max-h-80 w-56 overflow-y-auto">
+                {opcoesAgrupar.map((n) => (
+                  <DropdownMenu.Item key={n} onSelect={() => tc.layout.agruparPor([...agrupar, n])}>
+                    {tituloDe(n)}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
+            </DropdownMenu>
+          )}
           {cabecalhoExtra}
           {(exportavel || imprimir || pdf) && (
             <div className="ml-auto flex items-center gap-2">
@@ -346,47 +565,9 @@ export function ListaServidor<T extends object, C = undefined>({
           {tc.colgroup}
           <thead className="sticky top-0 z-10">{tc.cabecalho({ colunas: dados?.colunas, estado, valores })}</thead>
           <tbody>
-            {loading && <SkeletonLinhas linhas={6} colunas={tc.nColunas} />}
-            {!loading &&
-              dados?.itens.map((original, i) => {
-                const l = ajustarLinha ? ajustarLinha(original) : original;
-                const chaveL = chaveLinha(l, i);
-                const temDetalhe = detalhe != null || linhasDetalhe != null;
-                const clicavel = !!(onLinha || temDetalhe);
-                const aoClicar = temDetalhe
-                  ? controladas
-                    ? () => onAlternarAberta?.(l, chaveL)
-                    : () => setAberta((a) => (a === chaveL ? null : chaveL))
-                  : onLinha
-                    ? () => onLinha(l)
-                    : undefined;
-                const abertaAqui = temDetalhe && estaAberta(chaveL);
-                return (
-                  <Fragment key={chaveL}>
-                    <tr
-                      className={cn("border-t border-border/60", tc.temCongelada && "bg-surface", clicavel && "cursor-pointer hover:bg-surface-2", abertaAqui && "bg-surface-2", classeLinha?.(l))}
-                      onClick={aoClicar}
-                    >
-                      {tc.celulas(l, ctx as C)}
-                    </tr>
-                    {linhasDetalhe &&
-                      abertaAqui &&
-                      linhasDetalhe(l).map((sub) => (
-                        <tr key={`${chaveL}-${sub.chave}`} className="border-t border-border/40 bg-success/10">
-                          {tc.celulasDetalhe(sub.valores)}
-                        </tr>
-                      ))}
-                    {detalhe && abertaAqui && (
-                      <tr className="border-t border-border/60 bg-surface-2/40">
-                        <td colSpan={tc.nColunas} className="px-5 py-3">
-                          {detalhe(l)}
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            {!loading && dados?.itens.length === 0 && (
+            {carregandoCorpo && <SkeletonLinhas linhas={6} colunas={tc.nColunas} />}
+            {!carregandoCorpo && (agrupando ? renderNo([]) : dados?.itens.map((original, i) => renderLinha(original, i)))}
+            {!carregandoCorpo && dados?.itens.length === 0 && (
               <tr>
                 <td colSpan={tc.nColunas} className="px-5 py-8 text-center text-sm text-muted">
                   {filtrando ? "Nada encontrado com esses filtros." : vazio}
@@ -401,10 +582,10 @@ export function ListaServidor<T extends object, C = undefined>({
       <Pagination
         page={page}
         pageSize={pageSize}
-        total={dados?.total ?? 0}
-        loading={loading}
+        total={agrupando ? (raiz?.total ?? 0) : (dados?.total ?? 0)}
+        loading={carregandoCorpo}
         onPageChange={setPage}
-        label={rotulo}
+        label={agrupando ? `grupos (${(dados?.total ?? 0).toLocaleString("pt-BR")} ${rotulo})` : rotulo}
         onPageSizeChange={(n) => {
           if (porPaginaDaTela) setPageSizeDaTela(n);
           else pp.mudar(n);
