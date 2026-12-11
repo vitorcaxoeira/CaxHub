@@ -87,14 +87,15 @@ export function usePadroesFiltros(tela: string) {
   );
 
   const salvar = useCallback(
-    (campo: string, valor: unknown) =>
+    // `silencioso`: preferência que o próprio controle já mostra (ex.: atualizar automaticamente); só a falha avisa.
+    (campo: string, valor: unknown, opcoes?: { silencioso?: boolean }) =>
       executar(
         campo,
         async () => {
           const { data } = await axios.put(`${url}/${campo}`, { valor });
           setPadroes((p) => ({ ...p, [campo]: data.valor }));
           atualizarCache(tela, (p) => ({ ...p, [campo]: data.valor }));
-          mostrar("Padrão deste filtro salvo", "success");
+          if (!opcoes?.silencioso) mostrar("Padrão deste filtro salvo", "success");
         },
         "Não foi possível salvar o padrão. Tente novamente"
       ),

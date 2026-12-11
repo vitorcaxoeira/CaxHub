@@ -38,6 +38,7 @@ export function MeuPdi() {
   }, []);
 
   const atualizacao = useAtualizacaoPdi(
+    "/api/treinamento/pdi/meu/atualizar",
     d?.colaborador != null,
     (e) => {
       carregar();
