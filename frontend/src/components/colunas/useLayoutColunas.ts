@@ -1,7 +1,7 @@
 import axios from "axios";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "../ui/Toast";
-import { alternarOculta, definirLargura, ehPadrao, type LayoutSalvo, moverColuna, moverPasso, resolverLayout } from "./layoutColunas";
+import { alternarOculta, definirLargura, ehPadrao, type LayoutSalvo, MAX_NIVEIS_AGRUPAR, moverColuna, moverPasso, resolverLayout } from "./layoutColunas";
 import type { FuncaoResumo } from "./resumo";
 
 const ESPERA_GRAVAR_MS = 600;
@@ -77,15 +77,15 @@ export function useLayoutColunas(tabela: string, padrao: string[], obrigatorias:
     [gravar],
   );
 
-  const { ordem, ocultas, larguras, resumos, titulos } = resolvido;
+  const { ordem, ocultas, larguras, resumos, titulos, agrupar } = resolvido;
   // O que o usuário escolheu de fato (null = sem escolha, vale o padrão da tela): não vira "escolha" só porque outra coisa mudou.
   const escolhaCongelada = salvo?.congeladaAte ?? null;
   // Toda mudança leva junto o que não mudou (a arrumação é gravada inteira).
-  const com = (parte: Partial<LayoutSalvo>) => mudar({ ordem, ocultas, larguras, resumos, titulos, congeladaAte: escolhaCongelada, ...parte });
+  const com = (parte: Partial<LayoutSalvo>) => mudar({ ordem, ocultas, larguras, resumos, titulos, congeladaAte: escolhaCongelada, agrupar, ...parte });
   return {
     ...resolvido,
     obrigatorias,
-    personalizado: !ehPadrao(padrao, { ordem, ocultas, larguras, congeladaAte: escolhaCongelada }, ocultasPadrao, congeladaAtePadrao),
+    personalizado: !ehPadrao(padrao, { ordem, ocultas, larguras, congeladaAte: escolhaCongelada, agrupar }, ocultasPadrao, congeladaAtePadrao),
     /** Alguma largura ajustada: a tabela passa a ter larguras fixas (sem nenhuma, layout automático, como antes de qualquer ajuste). */
     comLarguras: Object.keys(larguras).length > 0,
     mover: (nome: string, destino: string) => com({ ordem: moverColuna(ordem, nome, destino) }),
@@ -106,8 +106,10 @@ export function useLayoutColunas(tabela: string, padrao: string[], obrigatorias:
     },
     /** Congelar até `nome` (ela e as visíveis antes dela ficam paradas); null = soltar todas ("" é a escolha explícita de nenhuma). */
     congelarAte: (nome: string | null) => com({ congeladaAte: nome ?? "" }),
+    /** Agrupamento da lista (11/12/2026): os níveis, na ordem; [] = sem agrupar. */
+    agruparPor: (niveis: string[]) => com({ agrupar: [...new Set(niveis)].slice(0, MAX_NIVEIS_AGRUPAR) }),
     // Volta ao padrão da tela: ordem, ocultas POR PADRÃO (não todas visíveis: as que nascem ocultas continuam ocultas), larguras e colunas paradas.
-    restaurar: () => com({ ordem: padrao, ocultas: ocultasPadrao.filter((n) => padrao.includes(n)), larguras: {}, congeladaAte: null }),
+    restaurar: () => com({ ordem: padrao, ocultas: ocultasPadrao.filter((n) => padrao.includes(n)), larguras: {}, congeladaAte: null, agrupar: [] }),
     /** Para o `arrastar` do ThColuna: soltar a coluna `origem` em cima de `destino`. */
     arrastar: { grupo: tabela, onSoltar: (origem: string, destino: string) => com({ ordem: moverColuna(ordem, origem, destino) }) },
   };

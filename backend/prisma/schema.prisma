@@ -211,6 +211,8 @@ model PreferenciaColunas {
   /// Última coluna parada ao rolar na horizontal ("congelar até aqui", 09/11/2026): ela e as visíveis antes dela, na ordem. NULL = sem escolha (vale o
   /// padrão da tela); vazio = nenhuma parada, de propósito.
   congeladaAte String?  @map("congelada_ate") @db.VarChar(80)
+  /// Agrupamento da lista (11/12/2026): colunas dos níveis, na ordem (ex.: ["aluno", "situacao"]); vazio = sem agrupar.
+  agrupar      String[] @default([])
   atualizadoEm DateTime @default(now()) @map("atualizado_em") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

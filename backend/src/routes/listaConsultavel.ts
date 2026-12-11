@@ -3,15 +3,20 @@ import type { Request, Response, Router } from "express";
 import { prisma } from "../db/prisma";
 import {
   type ColunaConsulta,
+  condicoesDoCaminho,
   condicoesDosFiltros,
   descreverColunas,
   ErroEntradaConsulta,
+  gruposSql,
+  lerCaminhoConsulta,
+  lerColunaDoGrupo,
   lerCalculadasConsulta,
   lerFiltrosEOrdemConsulta,
   lerResumoConsulta,
   ordenacaoSql,
   prepararColunasConsulta,
   respostaDoResumo,
+  respostaDoGrupo,
   resumoSql,
   selecaoCalculadas,
   valoresDaColunaSql,
@@ -31,6 +36,8 @@ import { gerarPdfDaPagina, RelatorioPdfError } from "../lib/relatorioPdf";
 //   GET <caminho>          lista paginada: { colunas, calculadasComProblema, itens, total, totais?, page, pageSize }
 //   GET <caminho>/resumo   rodapé sobre TODAS as linhas do filtro
 //   GET <caminho>/valores  aba "Valores" do funil
+//   GET <caminho>/grupos   agrupamento (11/12/2026): os grupos de uma coluna dentro de um `caminho`, com a quantidade e o resumo do rodapé
+//                          por grupo. A lista e o /resumo aceitam o mesmo `caminho` (as linhas e o rodapé de um grupo).
 // O cliente só escolhe entre os NOMES declarados (nunca manda SQL); cada valor entra como parâmetro.
 
 /** Sub-linha impressa sob uma linha do relatório: valor de cada coluna pelo NOME dela (as que faltam saem vazias). */
@@ -108,9 +115,12 @@ function erroHttp(res: Response, erro: unknown, rotulo: string) {
 
 const de = (l: ListaConsultavel) => Prisma.sql`FROM (${l.interna}) x`;
 
-/** `montar(colunas)(filtros)(selecao)`: a consulta da lista com os filtros de coluna (comuns), no formato do resumoSql e do prepararColunasConsulta. */
-const montarDe = (l: ListaConsultavel) => (colunas: ColunaConsulta[]) => (filtros: FiltroColuna[]) => (sel: Prisma.Sql) => {
-  const condicoes = condicoesDosFiltros(colunas, filtros, { agregadas: false });
+/**
+ * `montar(colunas)(filtros)(selecao)`: a consulta da lista com os filtros de coluna (comuns), no formato do resumoSql e do prepararColunasConsulta.
+ * `extras`: condições a mais em E (o caminho de um grupo).
+ */
+const montarDe = (l: ListaConsultavel, extras: Prisma.Sql[] = []) => (colunas: ColunaConsulta[]) => (filtros: FiltroColuna[]) => (sel: Prisma.Sql) => {
+  const condicoes = [...condicoesDosFiltros(colunas, filtros, { agregadas: false }), ...extras];
   const onde = condicoes.length ? Prisma.sql`WHERE ${Prisma.join(condicoes, " AND ")}` : Prisma.empty;
   return Prisma.sql`${l.com ?? Prisma.empty} SELECT ${sel} ${de(l)} ${onde}`;
 };
@@ -152,7 +162,7 @@ export function registrarListaConsultavel(
   // Rota GET já registrada em `/resumo` ou `/valores` responde no lugar da lista (o Express atende a primeira): falha ao subir, não em
   // silêncio na tela. Aconteceu em Notas de Saída (29/10/2026): o `/resumo` antigo dos KPIs engolia o resumo do rodapé. O caminho da própria
   // lista fica de fora: há rota antes dela de propósito, que só trata `formato=csv` e chama next() (fluxo de caixa operacional).
-  for (const p of [sub("/resumo"), sub("/valores"), sub("/campos")]) {
+  for (const p of [sub("/resumo"), sub("/valores"), sub("/campos"), sub("/grupos")]) {
     if (jaTemGet(router, p)) throw new Error(`registrarListaConsultavel(${rotulo}): GET ${p} já existe neste router`);
   }
 
@@ -162,9 +172,9 @@ export function registrarListaConsultavel(
       const lista = await ler(req);
       const page = lerInteiro(q.page, 1, 1, 100000);
       const pageSize = lerInteiro(q.pageSize, lista.pageSizePadrao ?? 50, 1, lista.paginaMaxima ?? MAX_PAGINA);
-      const montar = montarDe(lista);
-      const { colunas, problemas, filtros, ordem } = await prepararColunasConsulta(executar, lista.colunas, q, montar(lista.colunas));
-      const consulta = montar(colunas)(filtros);
+      const { colunas, problemas, filtros, ordem } = await prepararColunasConsulta(executar, lista.colunas, q, montarDe(lista)(lista.colunas));
+      // Com `caminho`: só as linhas de um grupo do agrupamento (o TOTAL das calculadas continua sobre o filtro inteiro).
+      const consulta = montarDe(lista, condicoesDoCaminho(colunas, lerCaminhoConsulta(colunas, q)))(colunas)(filtros);
       const pedidos = (lista.totais ?? []).map((coluna) => ({ coluna, funcao: "soma" as const }));
       const [linhas, resumo] = await Promise.all([
         executar(Prisma.sql`${consulta(Prisma.sql`x.*${selecaoCalculadas(colunas)}`)}
@@ -190,13 +200,38 @@ export function registrarListaConsultavel(
     try {
       const q = req.query as Record<string, unknown>;
       const lista = await ler(req);
-      const montar = montarDe(lista);
-      const { colunas, filtros } = await prepararColunasConsulta(executar, lista.colunas, q, montar(lista.colunas));
+      const { colunas, filtros } = await prepararColunasConsulta(executar, lista.colunas, q, montarDe(lista)(lista.colunas));
       const pedidos = lerResumoConsulta(colunas, q);
+      const montar = montarDe(lista, condicoesDoCaminho(colunas, lerCaminhoConsulta(colunas, q)));
       const [linha] = await executar(resumoSql(colunas, pedidos, montar(colunas)(filtros)));
       res.json(respostaDoResumo(linha, pedidos));
     } catch (erro) {
       erroHttp(res, erro, `${rotulo}-resumo`);
+    }
+  });
+
+  // Grupos de uma coluna (`coluna`) dentro do `caminho`, paginados, com a quantidade e o resumo do rodapé (`resumo`) de cada um. A ordem segue a
+  // da coluna em `ordem` (se a pessoa ordenou por ela); senão crescente. Vazio por último.
+  router.get(sub("/grupos"), async (req, res) => {
+    try {
+      const q = req.query as Record<string, unknown>;
+      const lista = await ler(req);
+      const page = lerInteiro(q.page, 1, 1, 100000);
+      const pageSize = lerInteiro(q.pageSize, lista.pageSizePadrao ?? 50, 1, lista.paginaMaxima ?? MAX_PAGINA);
+      const { colunas, filtros, ordem } = await prepararColunasConsulta(executar, lista.colunas, q, montarDe(lista)(lista.colunas));
+      const caminho = lerCaminhoConsulta(colunas, q);
+      const coluna = lerColunaDoGrupo(colunas, q, caminho);
+      const pedidos = lerResumoConsulta(colunas, q);
+      const montar = montarDe(lista, condicoesDoCaminho(colunas, caminho))(colunas)(filtros);
+      const sql = gruposSql(colunas, pedidos, coluna, montar, {
+        direcao: ordem.find((o) => o.coluna === coluna.nome)?.direcao === "desc" ? "desc" : "asc",
+        limite: pageSize,
+        deslocamento: (page - 1) * pageSize,
+      });
+      const [linhas, [total]] = await Promise.all([executar(sql.grupos), executar(sql.total)]);
+      res.json({ coluna: coluna.nome, grupos: linhas.map((l) => respostaDoGrupo(l, pedidos)), total: Number(total?.grupos ?? 0), page, pageSize });
+    } catch (erro) {
+      erroHttp(res, erro, `${rotulo}-grupos`);
     }
   });
 

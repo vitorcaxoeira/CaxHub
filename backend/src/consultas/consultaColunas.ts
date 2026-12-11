@@ -258,6 +258,94 @@ export function resumoSql(colunas: ColunaConsulta[], pedidos: PedidoResumo[], mo
   return Prisma.sql`SELECT count(*) AS linhas ${agregados.length ? Prisma.join(agregados, " ") : Prisma.empty} FROM (${montar(selecao)}) t`;
 }
 
+// ---- agrupamento por coluna (11/12/2026, Certificações do Treinamento) ---------------------------------------------------------------
+// A tela agrupa a lista por até MAX_NIVEIS colunas (Aluno › Situação › Trilha). Cada nível é pedido à parte (árvore carregada aos poucos): a
+// rota `<lista>/grupos` devolve os grupos de UMA coluna dentro de um `caminho` (os grupos já abertos acima) e a lista normal, com `caminho`,
+// devolve as linhas do último nível. O caminho compara pelo TEXTO do valor (`expr::text`), o mesmo que `/grupos` devolve em `chave`: data,
+// número e texto voltam exatamente ao grupo de onde vieram, sem conversão de fuso ou de tipo.
+
+export const MAX_NIVEIS_GRUPO = 4;
+const MAX_CHAVE_GRUPO = 500;
+
+export interface PassoCaminho {
+  coluna: string;
+  /** `expr::text` do grupo; null = o grupo dos vazios. */
+  chave: string | null;
+}
+
+/** A coluna pode agrupar? Agregada não (o grupo é anterior ao agregado). */
+function colunaAgrupavel(colunas: ColunaConsulta[], nome: unknown): ColunaConsulta {
+  const c = typeof nome === "string" ? colunas.find((x) => x.nome === nome) : undefined;
+  if (!c) throw new ErroEntradaConsulta(`Coluna de agrupamento desconhecida: "${String(nome)}".`);
+  if (c.agregada) throw new ErroEntradaConsulta(`A coluna "${c.nome}" é um total e não agrupa.`);
+  return c;
+}
+
+/** `caminho` da query (JSON `[{coluna, chave}]`), conferido contra as colunas declaradas. Sem repetir coluna; até MAX_NIVEIS_GRUPO. */
+export function lerCaminhoConsulta(colunas: ColunaConsulta[], query: Record<string, unknown>): PassoCaminho[] {
+  let bruto: unknown;
+  try {
+    bruto = typeof query.caminho === "string" && query.caminho.trim() ? JSON.parse(query.caminho) : [];
+  } catch {
+    throw new ErroEntradaConsulta("Caminho do agrupamento inválido.");
+  }
+  if (!Array.isArray(bruto) || bruto.length > MAX_NIVEIS_GRUPO) throw new ErroEntradaConsulta("Caminho do agrupamento inválido.");
+  const vistas = new Set<string>();
+  return bruto.map((p) => {
+    const c = colunaAgrupavel(colunas, (p as PassoCaminho)?.coluna);
+    if (vistas.has(c.nome)) throw new ErroEntradaConsulta(`A coluna "${c.nome}" aparece duas vezes no agrupamento.`);
+    vistas.add(c.nome);
+    const chave = (p as PassoCaminho).chave;
+    if (chave !== null && (typeof chave !== "string" || chave.length > MAX_CHAVE_GRUPO)) throw new ErroEntradaConsulta("Caminho do agrupamento inválido.");
+    return { coluna: c.nome, chave };
+  });
+}
+
+/** Coluna do nível pedido em `/grupos` (`coluna`), que não pode repetir uma do caminho. */
+export function lerColunaDoGrupo(colunas: ColunaConsulta[], query: Record<string, unknown>, caminho: PassoCaminho[]): ColunaConsulta {
+  const c = colunaAgrupavel(colunas, query.coluna);
+  if (caminho.some((p) => p.coluna === c.nome)) throw new ErroEntradaConsulta(`A coluna "${c.nome}" já está no agrupamento.`);
+  if (caminho.length >= MAX_NIVEIS_GRUPO) throw new ErroEntradaConsulta(`O agrupamento vai até ${MAX_NIVEIS_GRUPO} níveis.`);
+  return c;
+}
+
+/** Condições do caminho (em E): o grupo dos vazios é `IS NULL`; os demais comparam pelo texto, como `/grupos` devolveu. */
+export function condicoesDoCaminho(colunas: ColunaConsulta[], caminho: PassoCaminho[]): Prisma.Sql[] {
+  return caminho.map((p) => {
+    const c = colunas.find((x) => x.nome === p.coluna)!;
+    return p.chave === null ? Prisma.sql`(${c.expr}) IS NULL` : Prisma.sql`(${c.expr})::text = ${p.chave}`;
+  });
+}
+
+/**
+ * Grupos de UMA coluna sobre a consulta da lista (já com filtros e caminho em `montar`): uma linha por valor com a quantidade e a função de cada
+ * pedido do rodapé, calculada só no grupo. Agrupa pela posição (`t.g`, alias da subconsulta): a expressão da coluna pode ter parâmetros ligados e,
+ * repetida no GROUP BY, viraria outro `$n` (ver valoresDaColunaSql). `total` = quantos grupos há (para a paginação).
+ */
+export function gruposSql(
+  colunas: ColunaConsulta[],
+  pedidos: PedidoResumo[],
+  coluna: ColunaConsulta,
+  montar: (selecao: Prisma.Sql) => Prisma.Sql,
+  opcoes: { direcao: "asc" | "desc"; limite: number; deslocamento: number },
+): { grupos: Prisma.Sql; total: Prisma.Sql } {
+  const nomes = [...new Set(pedidos.map((p) => p.coluna))];
+  const porNome = new Map(colunas.map((c) => [c.nome, c]));
+  const selecao = Prisma.join([Prisma.sql`${coluna.expr} AS g`, ...nomes.map((n, i) => Prisma.sql`${porNome.get(n)!.expr} AS ${Prisma.raw(`r${i}`)}`)]);
+  const agregados = pedidos.map((p, j) => Prisma.sql`, ${sqlDoResumo(p.funcao, Prisma.raw(`t.r${nomes.indexOf(p.coluna)}`), porNome.get(p.coluna)!.tipo)} AS ${Prisma.raw(`a${j}`)}`);
+  const direcao = opcoes.direcao === "desc" ? Prisma.sql`DESC` : Prisma.sql`ASC`;
+  return {
+    grupos: Prisma.sql`SELECT t.g AS valor, t.g::text AS chave, count(*) AS linhas ${agregados.length ? Prisma.join(agregados, " ") : Prisma.empty}
+      FROM (${montar(selecao)}) t GROUP BY t.g ORDER BY t.g ${direcao} NULLS LAST LIMIT ${opcoes.limite} OFFSET ${opcoes.deslocamento}`,
+    total: Prisma.sql`SELECT count(*) AS grupos FROM (SELECT 1 FROM (${montar(Prisma.sql`${coluna.expr} AS g`)}) t GROUP BY t.g) z`,
+  };
+}
+
+/** Linha do gruposSql → resposta: `{ valor, chave, linhas, valores: { "coluna:funcao": valor } }`. */
+export function respostaDoGrupo(linha: Record<string, unknown>, pedidos: PedidoResumo[]) {
+  return { valor: simples(linha.valor), chave: linha.chave == null ? null : String(linha.chave), ...respostaDoResumo(linha, pedidos) };
+}
+
 /** Linha do resumoSql → resposta da rota: `{ linhas, valores: { "coluna:funcao": valor } }`. */
 export function respostaDoResumo(linha: Record<string, unknown> | undefined, pedidos: PedidoResumo[]): { linhas: number; valores: Record<string, number | string | null> } {
   return {

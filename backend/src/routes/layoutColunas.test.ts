@@ -19,6 +19,7 @@ test("validarLayoutColunas: aceita ordem e ocultas de texto; sem larguras nem re
     resumos: {},
     titulos: {},
     congeladaAte: null,
+    agrupar: [],
   });
   assert.deepEqual(validarLayoutColunas({ ordem: [], ocultas: [], larguras: { descricao: 280, codigo: 40 }, resumos: { quantidade: "soma" } }), {
     ordem: [],
@@ -27,6 +28,7 @@ test("validarLayoutColunas: aceita ordem e ocultas de texto; sem larguras nem re
     resumos: { quantidade: "soma" },
     titulos: {},
     congeladaAte: null,
+    agrupar: [],
   });
 });
 
@@ -94,4 +96,14 @@ test("validarLayoutColunas: titulos próprios (1 a 60 caracteres, sem pontas em 
   assert.equal(validarLayoutColunas({ ...base, titulos: { a: "x".repeat(61) } }), null, "longo demais");
   assert.equal(validarLayoutColunas({ ...base, titulos: { a: 3 } }), null);
   assert.equal(validarLayoutColunas({ ...base, titulos: ["Contato"] }), null);
+});
+
+test("validarLayoutColunas: agrupar = colunas dos níveis, na ordem, sem repetir, até 4; ausente vale []", () => {
+  const com = (agrupar: unknown) => validarLayoutColunas({ ordem: [], ocultas: [], agrupar });
+  assert.deepEqual(com(["aluno", "situacao"])?.agrupar, ["aluno", "situacao"]);
+  assert.deepEqual(com(undefined)?.agrupar, []);
+  assert.equal(com(["aluno", "aluno"]), null);
+  assert.equal(com(["a", "b", "c", "d", "e"]), null);
+  assert.equal(com("aluno"), null);
+  assert.equal(com([""]), null);
 });

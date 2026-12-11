@@ -262,6 +262,36 @@ export function useColunasConfiguraveis<T, C = undefined>(
     }),
   ];
 
+  /**
+   * Linha de GRUPO do agrupamento (11/12/2026, ListaServidor `agrupavel`): o `rotulo` ("Aluno: Ana Souza (12)") ocupa as colunas visíveis até a
+   * primeira que tem valor em `valores` (o resumo do rodapé daquele grupo, pelo nome da coluna); dali em diante, cada coluna mostra o seu.
+   * Se a primeira coluna visível já tem resumo, ele vai junto do rótulo. `nivel` (0, 1, ...) dá o recuo do rótulo.
+   */
+  const celulasGrupo = (rotulo: ReactNode, valores: Record<string, ReactNode>, nivel: number, texto?: string) => {
+    const inicio = visiveis.findIndex((d) => valores[d.nome] != null);
+    const span = Math.max(1, inicio < 0 ? visiveis.length : inicio);
+    const primeira = visiveis[0];
+    const p = primeira ? deParada(primeira.nome) : null;
+    return [
+      <td key="__colunas" aria-hidden className={cn("w-7 min-w-7 max-w-7 p-0", temCongelada && "sticky left-0 z-[1] bg-inherit")} />,
+      <td
+        key="__grupo"
+        colSpan={span}
+        className={cn(TD, "overflow-hidden text-ellipsis py-1.5 text-[12.5px]", p && cn(p.classe, "bg-inherit"))}
+        style={{ paddingLeft: 7 + nivel * 18, ...(p ? { left: p.left } : {}) }}
+        title={texto}
+      >
+        {rotulo}
+        {inicio === 0 && primeira && <span className="ml-2 font-mono text-[11.5px] text-muted">· {valores[primeira.nome]}</span>}
+      </td>,
+      ...visiveis.slice(span).map((d) => (
+        <td key={d.nome} data-coluna={d.nome} className={cn(d.direita ? TD_DIR : TD, "py-1.5 text-[12px] font-medium text-muted", d.centro && "text-center")}>
+          {valores[d.nome] ?? null}
+        </td>
+      )),
+    ];
+  };
+
   return {
     layout,
     /** Títulos que valem na tela (o próprio da pessoa, senão o da tela). */
@@ -286,6 +316,7 @@ export function useColunasConfiguraveis<T, C = undefined>(
     cabecalho,
     celulas,
     celulasDetalhe,
+    celulasGrupo,
     pedidosResumo,
     rodape,
   };

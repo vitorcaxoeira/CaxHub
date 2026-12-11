@@ -17,6 +17,8 @@ export interface LayoutColunas {
    * null = sem escolha (vale o padrão da tela); "" = nenhuma parada, de propósito; "nome" = o limite.
    */
   congeladaAte: string | null;
+  /** Agrupamento da lista (11/12/2026): colunas dos níveis, na ordem (Aluno › Situação); vazio = sem agrupar. */
+  agrupar: string[];
 }
 
 const TABELA_VALIDA = /^[a-z0-9._-]{1,80}$/;
@@ -60,6 +62,13 @@ function titulosValidos(v: unknown): v is Record<string, string> {
   return pares.length <= MAX_COLUNAS && pares.every(([nome, t]) => nomeValido(nome) && typeof t === "string" && t.length > 0 && t.length <= MAX_TITULO && t === t.trim());
 }
 
+/** Até quantos níveis a lista agrupa (o mesmo de consultas/consultaColunas.ts MAX_NIVEIS_GRUPO). */
+export const MAX_NIVEIS_AGRUPAR = 4;
+
+function agruparValido(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length <= MAX_NIVEIS_AGRUPAR && v.every(nomeValido) && new Set(v).size === v.length;
+}
+
 /** `congeladaAte`: ausente/null = padrão da tela; texto (até MAX_NOME, pode ser vazio = nenhuma) = a escolha. Qualquer outra coisa é inválida. */
 function congeladaAteValida(v: unknown): v is string | null | undefined {
   return v == null || (typeof v === "string" && v.length <= MAX_NOME);
@@ -71,9 +80,18 @@ function congeladaAteValida(v: unknown): v is string | null | undefined {
  */
 export function validarLayoutColunas(corpo: unknown): LayoutColunas | null {
   if (!corpo || typeof corpo !== "object") return null;
-  const { ordem, ocultas, larguras = {}, resumos = {}, titulos = {}, congeladaAte } = corpo as Record<string, unknown>;
-  if (!listaValida(ordem) || !listaValida(ocultas) || !largurasValidas(larguras) || !resumosValidos(resumos) || !titulosValidos(titulos) || !congeladaAteValida(congeladaAte)) return null;
-  return { ordem, ocultas, larguras, resumos, titulos, congeladaAte: congeladaAte ?? null };
+  const { ordem, ocultas, larguras = {}, resumos = {}, titulos = {}, congeladaAte, agrupar = [] } = corpo as Record<string, unknown>;
+  if (
+    !listaValida(ordem) ||
+    !listaValida(ocultas) ||
+    !largurasValidas(larguras) ||
+    !resumosValidos(resumos) ||
+    !titulosValidos(titulos) ||
+    !congeladaAteValida(congeladaAte) ||
+    !agruparValido(agrupar)
+  )
+    return null;
+  return { ordem, ocultas, larguras, resumos, titulos, congeladaAte: congeladaAte ?? null, agrupar };
 }
 
 const NOME_CAMPO_EXTRA = /^[a-z0-9]+__[A-Za-z0-9_]+$/;

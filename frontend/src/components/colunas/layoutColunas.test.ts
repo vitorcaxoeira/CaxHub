@@ -15,7 +15,18 @@ const PADRAO = ["codigo", "descricao", "unidade", "origem", "faixa"];
 
 describe("resolverLayout", () => {
   it("sem nada salvo, vale o padrão da tela", () => {
-    expect(resolverLayout(PADRAO, null)).toEqual({ ordem: PADRAO, ocultas: [], visiveis: PADRAO, larguras: {}, resumos: {}, titulos: {}, congeladaAte: "", congeladas: [] });
+    expect(resolverLayout(PADRAO, null)).toEqual({ ordem: PADRAO, ocultas: [], visiveis: PADRAO, larguras: {}, resumos: {}, titulos: {}, congeladaAte: "", congeladas: [], agrupar: [] });
+  });
+
+  it("agrupar: só colunas que a tela tem, sem repetir, até 4 níveis", () => {
+    const [a, b, c, d, e] = PADRAO;
+    expect(resolverLayout(PADRAO, { ordem: [], ocultas: [], agrupar: [b, "sumiu", a, b] }).agrupar).toEqual([b, a]);
+    expect(resolverLayout(PADRAO, { ordem: [], ocultas: [], agrupar: [a, b, c, d, e] }).agrupar).toEqual([a, b, c, d]);
+  });
+
+  it("ehPadrao: com agrupamento escolhido não é o padrão", () => {
+    expect(ehPadrao(PADRAO, { ordem: PADRAO, ocultas: [] })).toBe(true);
+    expect(ehPadrao(PADRAO, { ordem: PADRAO, ocultas: [], agrupar: [PADRAO[0]] })).toBe(false);
   });
 
   it("resumos: só de coluna que a tela tem", () => {
