@@ -1,7 +1,7 @@
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { cn } from "../../lib/cn";
 import { TD, TD_DIR, TH } from "./estilosTabela";
-import type { RespostaValores } from "./FiltroColunaServidor";
+import type { AgruparDoFunil, RespostaValores } from "./FiltroColunaServidor";
 import { CelulaResumo } from "./CelulaResumo";
 import { type CalculadasDoPainel, PainelColunas } from "./PainelColunas";
 import type { ExtrasDoPainel } from "./useCamposRelacionados";
@@ -106,6 +106,11 @@ export function useColunasConfiguraveis<T, C = undefined>(
     calculadas?: CalculadasDoPainel;
     /** Oferece "Mais campos" no painel (12/11/2026): campos das tabelas relacionadas como colunas (useCamposRelacionados). */
     extras?: ExtrasDoPainel;
+    /**
+     * Tira da TELA as colunas do agrupamento (11/12/2026, ListaServidor `agrupavel`): o valor delas já está na linha do grupo. Só na tela: as
+     * colunas ocultas salvas, o painel e a exportação não mudam, e a coluna volta ao sair do agrupamento.
+     */
+    esconderAgrupadas?: boolean;
   } = {},
 ) {
   const padrao = useMemo(() => defs.map((d) => d.nome), [defs]);
@@ -122,10 +127,16 @@ export function useColunasConfiguraveis<T, C = undefined>(
   const larg = useRedimensionarColunas(layout, larguraPadrao);
   /** Dica do cabeçalho: com título próprio, lembra o original. */
   const dicaDe = (d: DefColuna<T, C>) => (layout.titulos[d.nome] ? `Original: ${d.titulo}${d.dica ? ` — ${d.dica}` : ""}` : d.dica);
-  const visiveis = layout.visiveis.map((n) => porNome.get(n)).filter((d): d is DefColuna<T, C> => !!d);
+  // Colunas do agrupamento fora da tela (nunca todas: sobra ao menos uma para a tabela existir).
+  const agrupadas = new Set(opcoes.esconderAgrupadas ? layout.agrupar : []);
+  const naTela = layout.visiveis.some((n) => !agrupadas.has(n)) ? layout.visiveis.filter((n) => !agrupadas.has(n)) : layout.visiveis;
+  const foraDaTela = layout.visiveis.filter((n) => !naTela.includes(n));
+  const visiveis = naTela.map((n) => porNome.get(n)).filter((d): d is DefColuna<T, C> => !!d);
   const cortar = larg.larguras !== null;
   // Colunas paradas: as escolhidas (ou do padrão da tela) que cabem na tela, cada uma com o `left` medido.
-  const parada = useDeslocamentosCongeladas(larg.refCabecalho, layout.congeladas, LARGURA_PAINEL, larguraPadrao);
+  const parada = useDeslocamentosCongeladas(larg.refCabecalho, foraDaTela.length ? layout.congeladas.filter((n) => naTela.includes(n)) : layout.congeladas, LARGURA_PAINEL, larguraPadrao);
+  // Largura da tabela só com as colunas que estão na tela.
+  const larguraTotal = larg.larguras ? visiveis.reduce((s, d) => s + (larg.larguras![d.nome] ?? 0), 0) : null;
   const paradas = new Set(parada.nomes);
   const ultimaParada = parada.nomes[parada.nomes.length - 1];
   const temCongelada = parada.nomes.length > 0;
@@ -136,10 +147,17 @@ export function useColunasConfiguraveis<T, C = undefined>(
     colunas,
     estado = ESTADO_INERTE,
     valores,
-  }: { colunas?: ColunaApi[] | undefined; estado?: EstadoColunas; valores?: (nome: string) => (termo: string) => Promise<RespostaValores> } = {}) => (
+    agrupar,
+  }: {
+    colunas?: ColunaApi[] | undefined;
+    estado?: EstadoColunas;
+    valores?: (nome: string) => (termo: string) => Promise<RespostaValores>;
+    /** "Agrupar por esta coluna" no funil de cada coluna (ListaServidor `agrupavel`); undefined = a coluna não oferece. */
+    agrupar?: (nome: string) => AgruparDoFunil | undefined;
+  } = {}) => (
     <tr ref={larg.refCabecalho}>
       <th className={cn(TH, "sticky left-0 z-[1] w-7 min-w-7 max-w-7 p-0 text-center")}>
-        <PainelColunas layout={layout} titulos={titulos} titulosOriginais={titulosOriginais} calculadas={opcoes.calculadas} extras={opcoes.extras} />
+        <PainelColunas layout={layout} titulos={titulos} titulosOriginais={titulosOriginais} calculadas={opcoes.calculadas} extras={opcoes.extras} foraDaTela={foraDaTela} />
       </th>
       {visiveis.map((d) => (
         <ThColuna
@@ -156,6 +174,7 @@ export function useColunasConfiguraveis<T, C = undefined>(
           colunas={colunas}
           estado={estado}
           carregarValores={valores?.(d.nome)}
+          agrupar={agrupar?.(d.nome)}
           arrastar={layout.arrastar}
           redimensionar={larg.alca(d.nome)}
         />
@@ -304,7 +323,7 @@ export function useColunasConfiguraveis<T, C = undefined>(
     temCongelada,
     /** Sem largura ajustada: layout automático, como sempre foi. Com ajuste: larguras fixas e texto cortado com "…". */
     classeTabela: cn("border-collapse", cortar ? "table-fixed" : "w-full"),
-    estiloTabela: (larg.total ? { width: larg.total + LARGURA_PAINEL } : undefined) as CSSProperties | undefined,
+    estiloTabela: (larguraTotal ? { width: larguraTotal + LARGURA_PAINEL } : undefined) as CSSProperties | undefined,
     colgroup: cortar ? (
       <colgroup>
         <col style={{ width: LARGURA_PAINEL }} />

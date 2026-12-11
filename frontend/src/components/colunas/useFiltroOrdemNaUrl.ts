@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import type { FiltroColuna } from "./FiltroColunaServidor";
-import { lerFiltros, lerOrdem, ordemParaTexto, proximaOrdem, type OrdemColuna } from "./estadoColunas";
+import { comDirecao, type Direcao, lerFiltros, lerOrdem, ordemParaTexto, proximaOrdem, type OrdemColuna } from "./estadoColunas";
 
 /**
  * Filtros e ordem por coluna guardados na URL (`?f=` e `?o=`, ou com `prefixo` quando a tela tem duas tabelas: `?rf=`, `?ro=`), para F5,
@@ -62,6 +62,8 @@ export function useFiltroOrdemNaUrl(prefixo = "") {
     [atualizar, chaveF, chaveO, filtros, ordem],
   );
   const ordenar = useCallback((coluna: string, aditivo: boolean) => definirOrdem(proximaOrdem(ordem, coluna, aditivo)), [definirOrdem, ordem]);
+  /** Põe a coluna na direção pedida, mantendo os outros critérios (ver comDirecao). Mesma forma do useFiltroOrdemLocal. */
+  const ordenarComo = useCallback((coluna: string, direcao: Direcao) => definirOrdem(comDirecao(ordem, coluna, direcao)), [definirOrdem, ordem]);
 
   return {
     filtros,
@@ -80,6 +82,7 @@ export function useFiltroOrdemNaUrl(prefixo = "") {
         n.delete(chaveO);
       }),
     ordenar,
+    ordenarComo,
     /** Muda quando o filtro ou a ordem mudam: a tela zera a página. */
     chave: `${fTexto ?? ""}|${oTexto ?? ""}`,
   };

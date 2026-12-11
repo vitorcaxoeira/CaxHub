@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type { FiltroColuna } from "./FiltroColunaServidor";
-import { proximaOrdem, type OrdemColuna } from "./estadoColunas";
+import { comDirecao, type Direcao, proximaOrdem, type OrdemColuna } from "./estadoColunas";
 
 /**
  * Filtros e ordem por coluna em `useState` (24/10/2026), para tabelas que NÃO ficam na URL: as pequenas que já vêm inteiras na tela e
@@ -15,6 +15,8 @@ export function useFiltroOrdemLocal() {
     setFiltros((atual) => (filtro ? [...atual.filter((f) => f.coluna !== coluna), filtro] : atual.filter((f) => f.coluna !== coluna)));
   }, []);
   const ordenar = useCallback((coluna: string, aditivo: boolean) => setOrdem((atual) => proximaOrdem(atual, coluna, aditivo)), []);
+  /** Põe a coluna na direção pedida, mantendo os outros critérios (ver comDirecao). */
+  const ordenarComo = useCallback((coluna: string, direcao: Direcao) => setOrdem((atual) => comDirecao(atual, coluna, direcao)), []);
 
   const limparFiltros = useCallback(() => setFiltros([]), []);
   const limparOrdem = useCallback(() => setOrdem([]), []);
@@ -39,6 +41,7 @@ export function useFiltroOrdemLocal() {
     limparTudo,
     tirarColuna,
     ordenar,
+    ordenarComo,
     chave: `${JSON.stringify(filtros)}|${JSON.stringify(ordem)}`,
   };
 }

@@ -61,6 +61,15 @@ export function proximaOrdem(ordem: OrdemColuna[], coluna: string, aditivo: bool
   return ordem.filter((o) => o.coluna !== coluna);
 }
 
+/**
+ * A ordem com `coluna` na `direcao` pedida (11/12/2026, chip do agrupamento inverte a ordem dos grupos): troca a direção se a coluna já está
+ * nos critérios; senão entra no fim (no lugar do último, se já houver MAX_ORDEM).
+ */
+export function comDirecao(ordem: OrdemColuna[], coluna: string, direcao: Direcao): OrdemColuna[] {
+  if (ordem.some((o) => o.coluna === coluna)) return ordem.map((o) => (o.coluna === coluna ? { ...o, direcao } : o));
+  return [...ordem.slice(0, MAX_ORDEM - 1), { coluna, direcao }];
+}
+
 /** Direção e prioridade (1, 2...) de uma coluna na ordem atual; null se ela não está na ordem. */
 export function posicaoNaOrdem(ordem: OrdemColuna[], coluna: string): { direcao: Direcao; prioridade: number } | null {
   const i = ordem.findIndex((o) => o.coluna === coluna);

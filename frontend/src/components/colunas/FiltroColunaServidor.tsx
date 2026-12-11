@@ -1,3 +1,4 @@
+import { Layers } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { raizDoPortal } from "../ui/raizDoPortal";
 import { autoUpdate, FloatingPortal, offset, shift, size, useClick, useDismiss, useFloating, useInteractions } from "@floating-ui/react";
@@ -60,15 +61,27 @@ export function valorParaFiltro(valor: unknown, tipo: ColunaComFiltro["tipo"], h
   return String(valor);
 }
 
+/**
+ * Agrupar pela coluna, oferecido no topo do funil (11/12/2026, ListaServidor `agrupavel`): o Vitor não quis um botão "Agrupar" ocupando a
+ * barra da lista quase sempre sem uso. `nivel` = 1, 2... quando a coluna já agrupa; `pode` = false quando o agrupamento já tem o máximo de níveis.
+ */
+export interface AgruparDoFunil {
+  nivel: number | null;
+  pode: boolean;
+  onAlternar: () => void;
+}
+
 interface Props {
   coluna: ColunaComFiltro;
   filtro: FiltroColuna | null;
+  /** Sem ela, o funil não oferece agrupar (todas as listas que não ligam `agrupavel`). */
+  agrupar?: AgruparDoFunil;
   onAplicar: (filtro: FiltroColuna | null) => void;
   carregarValores: (termo: string) => Promise<RespostaValores>;
   formatarValor: (valor: unknown) => string;
 }
 
-export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValores, formatarValor }: Props) {
+export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValores, formatarValor, agrupar }: Props) {
   const [open, setOpen] = useState(false);
   const [aba, setAba] = useState<"condicao" | "valores">("condicao");
   const [operador, setOperador] = useState<OperadorColuna>(coluna.operadores[0]);
@@ -239,6 +252,34 @@ export function FiltroColunaServidor({ coluna, filtro, onAplicar, carregarValore
             className="z-popover flex w-80 flex-col overflow-hidden rounded-md border border-border bg-surface text-left normal-case tracking-normal shadow-lg"
             {...getFloatingProps({ onClick: (e) => e.stopPropagation() })}
           >
+            {agrupar && (
+              <button
+                type="button"
+                disabled={agrupar.nivel == null && !agrupar.pode}
+                onClick={() => {
+                  agrupar.onAlternar();
+                  setOpen(false);
+                }}
+                title={
+                  agrupar.nivel != null
+                    ? "Tira esta coluna do agrupamento (os níveis abaixo dela sobem)"
+                    : agrupar.pode
+                      ? "Agrupa as linhas por esta coluna, com a quantidade e o resumo do rodapé de cada grupo (se já houver agrupamento, vira o próximo nível)"
+                      : "O agrupamento vai até 4 níveis"
+                }
+                className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-2 text-left text-[12.5px] text-foreground transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <Layers size={13} strokeWidth={1.75} aria-hidden className={agrupar.nivel != null ? "text-primary" : "text-muted"} />
+                {agrupar.nivel != null ? (
+                  <span>
+                    <span className="text-primary">Agrupada (nível {agrupar.nivel})</span>
+                    <span className="text-muted"> · tirar do agrupamento</span>
+                  </span>
+                ) : (
+                  "Agrupar por esta coluna"
+                )}
+              </button>
+            )}
             <div className="shrink-0 border-b border-border px-2 pt-2">
               <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-muted">{coluna.rotulo ?? coluna.nome}</p>
               <div className="flex gap-3 text-[12px]" role="tablist">
