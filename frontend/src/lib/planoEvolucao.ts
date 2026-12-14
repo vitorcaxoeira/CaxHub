@@ -136,6 +136,10 @@ export interface ParticipanteDto {
   /** Quando o valor cadastrado ainda não vale (começa no futuro), a data em que passa a valer. */
   valorHoraBaseDesde?: string | null;
   valorHoraBaseVigente?: boolean;
+  /** Valor-hora do contrato (o da Home), sugerido ao lançar um novo valor base. Só vem para participante ativo com contrato. */
+  valorHoraContrato?: number | null;
+  /** Um único lançamento, diferente do contrato: o histórico oferece o ajuste para o valor do contrato. */
+  podeCorrigirBase?: boolean;
   historicoBase?: HistoricoBase[];
 }
 
@@ -147,7 +151,7 @@ export interface ParticipantesResposta {
 /** GET /plano-evolucao/participantes/opcoes: departamentos da área do ciclo atual, cada um com os integrantes ativos (regra da alocação). */
 export interface OpcoesAdesao {
   ciclo: { id: number; rotulo: string } | null;
-  departamentos: { depexe: number; rotulo: string; integrantes: { codfor: number; nome: string; fotoUrl: string | null; jaNoPlano: boolean }[] }[];
+  departamentos: { depexe: number; rotulo: string; integrantes: { codfor: number; nome: string; fotoUrl: string | null; jaNoPlano: boolean; valorHora: number | null }[] }[];
 }
 
 export interface MeuPlanoResposta {

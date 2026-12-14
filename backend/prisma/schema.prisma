@@ -4632,14 +4632,15 @@ model PlanoParticipante {
 }
 
 // Histórico do Valor Hora Base do participante. O vigente é o de `desde` mais recente que não passa da data. Nunca se reescreve uma linha:
-// reajuste contratual ou efetivação entram como linha nova.
+// reajuste contratual ou efetivação entram como linha nova. A correção do valor da adesão também: repete a data dela, e na mesma data vale
+// o lançamento mais novo.
 model PlanoValorBase {
   id             Int               @id @default(autoincrement())
   participanteId Int
   participante   PlanoParticipante @relation(fields: [participanteId], references: [id], onDelete: Cascade)
   valorHoraBase  Decimal           @db.Decimal(11, 2)
   desde          DateTime          @db.Date
-  /// adesao | efetivacao | reajuste
+  /// adesao | efetivacao | reajuste | correcao
   motivo         String            @db.VarChar(12)
   observacao     String?           @db.VarChar(300)
   criadoPor      Int
