@@ -16,6 +16,7 @@ import { carregarItensDoCiclo } from "../src/domain/planoEvolucao/planoEvolucaoD
 import { indicesDoCiclo } from "../src/domain/planoEvolucao/eficienciaItens";
 import { calcularIndiceGlobal } from "../src/domain/planoEvolucao/eficienciaGlobal";
 import { carregarItensEncerrados } from "../src/domain/encerramentoItem";
+import { valorHoraVigente } from "../src/domain/resumoConsultor";
 
 let falhas = 0;
 let total = 0;
@@ -198,6 +199,18 @@ async function main() {
       opcoesAntes.status === 200 && opcoesAntes.corpo.ciclo != null && departamentosOpcoes.map((d: any) => d.depexe).join(",") === areaDoCiclo.join(",") && daArea.size > 0 && departamentosOpcoes.every((d: any) => d.integrantes.every((i: any) => typeof i.jaNoPlano === "boolean")),
       JSON.stringify({ ciclo: opcoesAntes.corpo?.ciclo, deps: departamentosOpcoes.map((d: any) => `${d.depexe}:${d.integrantes.length}`), area: areaDoCiclo })
     );
+    // Valor sugerido para o Valor Hora Base = valor-hora do contrato (o mesmo da Home) em 2 casas; null sem contrato.
+    const integrantesOpcoes: any[] = departamentosOpcoes.flatMap((d: any) => d.integrantes);
+    const divergentes: string[] = [];
+    for (const i of integrantesOpcoes) {
+      const consultores = await prisma.consultor.findMany({ where: { codfor: i.codfor, sitfor: "A" }, select: { codemp: true } });
+      const esperados = await Promise.all(consultores.map((c) => valorHoraVigente(c.codemp, i.codfor)));
+      const valores = esperados.map((e) => (e ? Math.round(e.vlrhor * 100) / 100 : null));
+      if (!valores.includes(i.valorHora)) divergentes.push(`${i.codfor}: ${i.valorHora} != ${valores.join("/")}`);
+    }
+    const comContrato = integrantesOpcoes.filter((i) => i.valorHora != null).length;
+    console.log(`opções de adesão: ${comContrato} de ${integrantesOpcoes.length} integrantes com valor-hora de contrato`);
+    confere("opções de adesão trazem o valor-hora do contrato (o da Home) ou null", divergentes.length === 0 && integrantesOpcoes.every((i) => !("codemp" in i)), divergentes.join("; "));
     // Os dois primeiros são os de mais horas (>= 10 h: têm base pra a conta de percentuais); o 3º é alguém do time do gestor, mesmo com poucas horas.
     const candidatos = porHoras.filter((c) => !jaNoPlano.has(c) && daArea.has(c));
     const escolhidos: number[] = candidatos.slice(0, 2);
@@ -289,6 +302,12 @@ async function main() {
       );
       const vigente = l.corpo.participantes.find((p: any) => p.codfor === adesoes[0]?.codfor);
       confere("participante com valor já vigente: valor, data de início e vigente = true", vigente?.valorHoraBase === 999 && vigente?.valorHoraBaseVigente === true && vigente?.valorHoraBaseDesde === "2026-09-01", JSON.stringify(vigente).slice(0, 220));
+      // Sugestão do "Novo valor base": o mesmo valor do contrato que o modal de adesão recebe.
+      confere(
+        "participante ativo traz o valor-hora do contrato (o mesmo das opções de adesão)",
+        adesoes.every((a) => l.corpo.participantes.find((p: any) => p.codfor === a.codfor)?.valorHoraContrato === integrantesOpcoes.find((i) => i.codfor === a.codfor)?.valorHora),
+        JSON.stringify(adesoes.map((a) => [a.codfor, l.corpo.participantes.find((p: any) => p.codfor === a.codfor)?.valorHoraContrato, integrantesOpcoes.find((i) => i.codfor === a.codfor)?.valorHora]))
+      );
     }
 
     // ---- prévia: sobre o ciclo 2099/1 do teste (não há horas em ciclo futuro: aqui se prova o contrato da API, o acesso e os valores projetados) ----
@@ -376,6 +395,26 @@ async function main() {
     }
     const csvAdmin = await chamar(`/auditoria/export?de=${inicio.toISOString()}`, tAdmin);
     confere("na exportação o admin recebe o participante", csvAdmin.status === 200 && String(csvAdmin.corpo).includes("plano_participante"));
+
+    // ---- correção do valor da adesão: um único lançamento diferente do contrato ----
+    const corrigir = (id: number, token = tAdmin) => P(`/participantes/${id}/valor-base/correcao`, token, { method: "POST" });
+    confere("correção em quem já tem mais de um lançamento = 409", (await corrigir(p1.id)).status === 409);
+    confere("correção de participante inexistente = 404", (await corrigir(999999999)).status === 404);
+    if (p3) {
+      const contrato = integrantesOpcoes.find((i) => i.codfor === p3.codfor)?.valorHora;
+      const antes = (await P("/participantes", tAdmin)).corpo.participantes.find((p: any) => p.id === p3.id);
+      confere("um lançamento diferente do contrato: podeCorrigirBase", antes?.podeCorrigirBase === (contrato != null && contrato !== p3.base), JSON.stringify(antes).slice(0, 220));
+      if (antes?.podeCorrigirBase) {
+        const r = await corrigir(p3.id);
+        const depois = (await P("/participantes", tAdmin)).corpo.participantes.find((p: any) => p.id === p3.id);
+        confere(
+          "correção lança linha nova com a mesma data, que passa a valer; a adesão continua no histórico",
+          r.status === 201 && depois.valorHoraBase === contrato && depois.historicoBase.length === 2 && depois.historicoBase[0].motivo === "correcao" && depois.historicoBase[0].desde === depois.historicoBase[1].desde && depois.historicoBase[1].valorHoraBase === p3.base && depois.podeCorrigirBase === false,
+          JSON.stringify(depois).slice(0, 320)
+        );
+        confere("corrigir de novo = 409", (await corrigir(p3.id)).status === 409);
+      }
+    }
   } finally {
     // Limpeza: tudo o que este script criou (ciclos 2099/2026 de teste, participantes e a auditoria deles).
     const au = await prisma.auditEvento.deleteMany({ where: { entidadeTipo: { in: ["plano_ciclo", "plano_participante"] }, ocorridoEm: { gte: inicio } } });

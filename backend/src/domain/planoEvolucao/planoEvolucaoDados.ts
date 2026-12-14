@@ -129,7 +129,7 @@ export async function carregarNomesDeConsultores(codfors: number[]): Promise<Map
  * `vigente` diz qual dos dois é (a tela mostra "a partir de dd/mm" quando ainda não vale).
  */
 export function baseParaExibir(
-  valores: { valorHoraBase: Prisma.Decimal | number | string; desde: Date }[],
+  valores: { id?: number; valorHoraBase: Prisma.Decimal | number | string; desde: Date }[],
   dataIso: string
 ): { centavos: number; desde: string; vigente: boolean } | null {
   const vigente = baseVigenteEm(valores, dataIso);
@@ -137,14 +137,15 @@ export function baseParaExibir(
     const linha = valores.filter((v) => v.desde.toISOString().slice(0, 10) <= dataIso).sort((a, b) => b.desde.getTime() - a.desde.getTime())[0];
     return { centavos: vigente, desde: linha.desde.toISOString().slice(0, 10), vigente: true };
   }
-  const futuro = [...valores].sort((a, b) => a.desde.getTime() - b.desde.getTime())[0];
+  const futuro = [...valores].sort((a, b) => a.desde.getTime() - b.desde.getTime() || (b.id ?? 0) - (a.id ?? 0))[0];
   if (!futuro) return null;
   return { centavos: Math.round(Number(futuro.valorHoraBase) * 100), desde: futuro.desde.toISOString().slice(0, 10), vigente: false };
 }
 
 /** Valor Hora Base vigente (o lançamento mais recente com `desde` <= data), em centavos. null = nenhum. */
-export function baseVigenteEm(valores: { valorHoraBase: Prisma.Decimal | number | string; desde: Date }[], dataIso: string): number | null {
-  const vigentes = valores.filter((v) => v.desde.toISOString().slice(0, 10) <= dataIso).sort((a, b) => b.desde.getTime() - a.desde.getTime());
+export function baseVigenteEm(valores: { id?: number; valorHoraBase: Prisma.Decimal | number | string; desde: Date }[], dataIso: string): number | null {
+  // Na mesma data vale o lançamento mais novo (a "correção" repete a data da adesão).
+  const vigentes = valores.filter((v) => v.desde.toISOString().slice(0, 10) <= dataIso).sort((a, b) => b.desde.getTime() - a.desde.getTime() || (b.id ?? 0) - (a.id ?? 0));
   if (vigentes.length === 0) return null;
   return Math.round(Number(vigentes[0].valorHoraBase) * 100);
 }

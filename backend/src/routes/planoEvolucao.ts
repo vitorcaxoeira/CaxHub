@@ -14,6 +14,7 @@ import { calendarioDoCiclo, inicioDoPrimeiroCiclo, periodoDoSemestre } from "../
 import { rotuloStatusApuracao } from "../domain/planoEvolucao/apuracao";
 import { INDICADORES } from "../domain/planoEvolucao/eficienciaIndividual";
 import { carregarItensEncerrados } from "../domain/encerramentoItem";
+import { valorHoraVigente } from "../domain/resumoConsultor";
 import { carregarHorasPorOrigem, carregarItensDoCiclo, carregarNomesDeConsultores, baseVigenteEm, baseParaExibir } from "../domain/planoEvolucao/planoEvolucaoDados";
 import { INDICADORES_PADRAO, ParametrosDaPrevia, ParticipanteDaPrevia, PreviaConsultor, montarPrevia } from "../domain/planoEvolucao/previa";
 import { ProjecaoDoCiclo, ResultadoCiclo, formatarPercentual } from "../domain/planoEvolucao/regras";
@@ -100,7 +101,8 @@ function valoresBaseDto(valores: PlanoValorBase[]) {
       valorHoraBase: Number(v.valorHoraBase),
       desde: isoDaData(v.desde),
       motivo: v.motivo,
-      motivoRotulo: v.motivo === "adesao" ? "Adesão" : MOTIVOS_VALOR_BASE.find((m) => m.chave === v.motivo)?.rotulo ?? v.motivo,
+      // "adesao" e "correcao" não são lançáveis pelo "Novo valor base", por isso ficam fora de MOTIVOS_VALOR_BASE.
+      motivoRotulo: v.motivo === "adesao" ? "Adesão" : v.motivo === "correcao" ? "Correção" : MOTIVOS_VALOR_BASE.find((m) => m.chave === v.motivo)?.rotulo ?? v.motivo,
       observacao: v.observacao,
     }));
 }
@@ -421,6 +423,22 @@ planoEvolucaoRouter.get("/participantes", exigirAdminOuGestor, async (_req, res)
     if (visiveis != null) participantes = participantes.filter((p) => visiveis.has(p.codfor));
     const nomes = await carregarNomesDeConsultores(participantes.map((p) => p.codfor));
     const hoje = hojeIso();
+    // Participante com apuração além do rascunho: a base dele já foi usada num resultado e não se corrige.
+    const comApuracao = new Set(
+      a.admin ? (await prisma.planoApuracao.findMany({ where: { status: { not: "rascunho" } }, select: { participanteId: true } })).map((x) => x.participanteId) : []
+    );
+    // Valor do contrato: o sugerido no modal "Novo valor base". Só para quem vê valores e só de participante ativo (o único que recebe valor novo).
+    const contratos = new Map<number, number>();
+    if (a.admin) {
+      const ativos = participantes.filter((p) => p.status === "ativo").map((p) => p.codfor);
+      const consultores = await prisma.consultor.findMany({ where: { codfor: { in: ativos }, sitfor: "A" }, select: { codemp: true, codfor: true } });
+      await Promise.all(
+        consultores.map(async (c) => {
+          const valor = await valorHoraDoContrato(c.codemp, c.codfor!);
+          if (valor != null) contratos.set(c.codfor!, valor);
+        })
+      );
+    }
     res.json({
       mostraValores: a.admin,
       participantes: participantes
@@ -440,7 +458,7 @@ planoEvolucaoRouter.get("/participantes", exigirAdminOuGestor, async (_req, res)
             ? (() => {
                 // Base cadastrada com início no futuro também aparece (com a data em que passa a valer), em vez de "—".
                 const b = baseParaExibir(p.valoresBase, hoje);
-                return { valorHoraBase: b == null ? null : b.centavos / 100, valorHoraBaseDesde: b?.desde ?? null, valorHoraBaseVigente: b?.vigente ?? false, historicoBase: valoresBaseDto(p.valoresBase) };
+                return { valorHoraBase: b == null ? null : b.centavos / 100, valorHoraBaseDesde: b?.desde ?? null, valorHoraBaseVigente: b?.vigente ?? false, valorHoraContrato: contratos.get(p.codfor) ?? null, podeCorrigirBase: !comApuracao.has(p.id) && podeCorrigirBase(p, contratos.get(p.codfor) ?? null), historicoBase: valoresBaseDto(p.valoresBase) };
               })()
             : {}),
         }))
@@ -451,10 +469,22 @@ planoEvolucaoRouter.get("/participantes", exigirAdminOuGestor, async (_req, res)
   }
 });
 
+// Sugestão para o Valor Hora Base: o valor-hora do contrato, o mesmo da Home, em 2 casas como o Plano grava. null = sem contrato.
+async function valorHoraDoContrato(codemp: number, codfor: number): Promise<number | null> {
+  const contrato = await valorHoraVigente(codemp, codfor);
+  return contrato ? Math.round(contrato.vlrhor * 100) / 100 : null;
+}
+
+// Correção do valor da adesão: só participante ativo com UM lançamento, diferente do contrato (e sem apuração além do rascunho, que
+// quem chama confere).
+function podeCorrigirBase(p: ParticipanteComValores, valorContrato: number | null): boolean {
+  return p.status === "ativo" && valorContrato != null && p.valoresBase.length === 1 && Number(p.valoresBase[0].valorHoraBase) !== valorContrato;
+}
+
 // Quem pode aderir: integrante ATIVO de um departamento da área do ciclo atual. Mesma regra de "integrante ativo" da alocação de
 // consultores (GET /alocacao/consultores-elegiveis): está no time do departamento (DepartamentoTime, sitreg 'A') e é fornecedor ativo
 // (Consultor com codfor, sitfor 'A'). Quem está em dois departamentos da área aparece nos dois. Usado pela tela (opções) e pelo POST.
-type IntegranteDaArea = { codfor: number; nome: string; fotoUrl: string | null };
+type IntegranteDaArea = { codemp: number; codfor: number; nome: string; fotoUrl: string | null };
 async function integrantesDaArea(departamentos: number[]): Promise<Map<number, IntegranteDaArea[]>> {
   const porDepartamento = new Map<number, IntegranteDaArea[]>(departamentos.map((d) => [d, []]));
   if (departamentos.length === 0) return porDepartamento;
@@ -469,7 +499,7 @@ async function integrantesDaArea(departamentos: number[]): Promise<Map<number, I
     const c = porUsuario.get(`${t.codemp}:${Number(t.codusu)}`);
     const lista = porDepartamento.get(t.depexe);
     if (!c || c.codfor == null || !lista || lista.some((x) => x.codfor === c.codfor)) continue;
-    lista.push({ codfor: c.codfor, nome: c.nomcom ?? c.nomfor ?? `Fornecedor ${c.codfor}`, fotoUrl: c.usuariosCaxHub[0]?.fotoUrl ?? null });
+    lista.push({ codemp: c.codemp, codfor: c.codfor, nome: c.nomcom ?? c.nomfor ?? `Fornecedor ${c.codfor}`, fotoUrl: c.usuariosCaxHub[0]?.fotoUrl ?? null });
   }
   for (const lista of porDepartamento.values()) lista.sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR"));
   return porDepartamento;
@@ -481,7 +511,8 @@ async function cicloAtualDaAdesao() {
 }
 
 // Opções do modal "Registrar adesão": os departamentos da área do ciclo atual, cada um com os integrantes ativos. Quem já está no plano
-// (qualquer situação: codfor é único em plano_participantes) vem marcado, para a tela mostrar desabilitado.
+// (qualquer situação: codfor é único em plano_participantes) vem marcado, para a tela mostrar desabilitado. `valorHora` é o sugerido
+// para o Valor Hora Base (valorHoraDoContrato).
 planoEvolucaoRouter.get("/participantes/opcoes", exigirAdmin, async (_req, res) => {
   try {
     const ciclo = await cicloAtualDaAdesao();
@@ -491,12 +522,17 @@ planoEvolucaoRouter.get("/participantes/opcoes", exigirAdmin, async (_req, res) 
     }
     const [porDepartamento, participantes] = await Promise.all([integrantesDaArea(ciclo.departamentosArea), prisma.planoParticipante.findMany({ select: { codfor: true } })]);
     const jaParticipa = new Set(participantes.map((p) => p.codfor));
+    const valorHora = new Map(
+      await Promise.all(
+        [...porDepartamento.values()].flat().map(async (i) => [i.codfor, await valorHoraDoContrato(i.codemp, i.codfor)] as const)
+      )
+    );
     res.json({
       ciclo: { id: ciclo.id, rotulo: rotuloCiclo(ciclo) },
       departamentos: ciclo.departamentosArea.map((depexe) => ({
         depexe,
         rotulo: depexeLabel(depexe),
-        integrantes: (porDepartamento.get(depexe) ?? []).map((i) => ({ ...i, jaNoPlano: jaParticipa.has(i.codfor) })),
+        integrantes: (porDepartamento.get(depexe) ?? []).map(({ codemp: _, ...i }) => ({ ...i, jaNoPlano: jaParticipa.has(i.codfor), valorHora: valorHora.get(i.codfor) ?? null })),
       })),
     });
   } catch (error) {
@@ -630,6 +666,41 @@ planoEvolucaoRouter.post("/participantes/:id/valor-base", exigirAdmin, async (re
     res.status(201).json({ historicoBase: valoresBaseDto(atualizado) });
   } catch (error) {
     handleError(res, error, "valor-base");
+  }
+});
+
+// Ajusta o valor da adesão para o do contrato. Sem corpo: o valor vem do servidor. Entra como linha NOVA com a mesma data (o histórico
+// não é reescrito); com dois lançamentos, a ação deixa de existir.
+planoEvolucaoRouter.post("/participantes/:id/valor-base/correcao", exigirAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = idDoParametro(req.params.id);
+    const participante = id == null ? null : await prisma.planoParticipante.findUnique({ where: { id }, include: { valoresBase: true } });
+    if (!participante) {
+      res.status(404).json({ error: "Participante não encontrado" });
+      return;
+    }
+    const consultores = await prisma.consultor.findMany({ where: { codfor: participante.codfor, sitfor: "A" }, select: { codemp: true } });
+    const valores = await Promise.all(consultores.map((c) => valorHoraDoContrato(c.codemp, participante.codfor)));
+    const contrato = valores.find((v) => v != null) ?? null;
+    const apurado = await prisma.planoApuracao.findFirst({ where: { participanteId: participante.id, status: { not: "rascunho" } }, select: { id: true } });
+    if (apurado || !podeCorrigirBase(participante, contrato)) {
+      res.status(409).json({ error: "A correção só vale para participante ativo, sem apuração, com um único lançamento diferente do valor do contrato." });
+      return;
+    }
+    const original = participante.valoresBase[0];
+    const nomes = await carregarNomesDeConsultores([participante.codfor]);
+    const nome = nomes.get(participante.codfor)?.nome ?? `Consultor ${participante.codfor}`;
+    await prisma.$transaction(async (tx) => {
+      await tx.planoValorBase.create({ data: { participanteId: participante.id, valorHoraBase: contrato!, desde: original.desde, motivo: "correcao", observacao: "Ajustado para o valor do contrato", criadoPor: req.user!.userId } });
+      await auditar(tx, req, { tipo: "participante", id: participante.id, rotulo: `Plano de Evolução: ${nome}` }, EVENTOS_AUDITORIA.PLANO_PARTICIPANTE_VALOR_BASE_ALTERADO, {
+        alteracoes: { valorHoraBase: { de: Number(original.valorHoraBase), para: contrato, rotulo: "Valor Hora Base" } },
+        metadata: { motivo: "correcao", motivoRotulo: "Correção", desde: isoDaData(original.desde), observacao: "Ajustado para o valor do contrato" },
+      });
+    });
+    const atualizado = await prisma.planoValorBase.findMany({ where: { participanteId: participante.id } });
+    res.status(201).json({ historicoBase: valoresBaseDto(atualizado) });
+  } catch (error) {
+    handleError(res, error, "corrigir-valor-base");
   }
 });
 

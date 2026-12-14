@@ -19,13 +19,11 @@ const botaoPrimario =
 
 const normalizar = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
-type Dialogo = { tipo: "aderir" } | { tipo: "valor"; p: ParticipanteDto } | { tipo: "encerrar"; p: ParticipanteDto } | null;
+type Dialogo = { tipo: "aderir" } | { tipo: "historico"; p: ParticipanteDto } | { tipo: "valor"; p: ParticipanteDto } | { tipo: "encerrar"; p: ParticipanteDto } | null;
 
 // Participantes com filtro e ordem por coluna, colunas configuráveis, resumo no rodapé e colunas calculadas (TabelaLocal, 03/11/2026). O
-// histórico do Valor Hora Base abre logo abaixo da tabela.
+// histórico do Valor Hora Base abre num modal.
 interface AcoesParticipante {
-  aberto: number | null;
-  alternarHistorico: (id: number) => void;
   dialogo: (d: Dialogo) => void;
 }
 const LOCAIS_PARTICIPANTES: ColunaLocal[] = [
@@ -93,7 +91,7 @@ const COLUNAS_PARTICIPANTES: DefColuna<ParticipanteDto, AcoesParticipante>[] = [
     largura: 260,
     render: (p, x) => (
       <span className="whitespace-nowrap">
-        <button type="button" onClick={() => x.alternarHistorico(p.id)} aria-expanded={x.aberto === p.id} className="mr-3 text-[12.5px] font-medium text-primary hover:underline">
+        <button type="button" onClick={() => x.dialogo({ tipo: "historico", p })} className="mr-3 text-[12.5px] font-medium text-primary hover:underline">
           Histórico
         </button>
         {p.status === "ativo" && (
@@ -114,7 +112,6 @@ const COLUNAS_PARTICIPANTES: DefColuna<ParticipanteDto, AcoesParticipante>[] = [
 // Quem está no plano, com adesão, 1º ciclo, Valor Hora Base e histórico. Admin e gestores da Consultoria ERP e HCM veem e mantêm tudo.
 export function Participantes({ dados, podeEditar, motivosValorBase, onMudou }: { dados: ParticipantesResposta; podeEditar: boolean; motivosValorBase: CiclosResposta["motivosValorBase"]; onMudou: () => void }) {
   const [dialogo, setDialogo] = useState<Dialogo>(null);
-  const [aberto, setAberto] = useState<number | null>(null);
   const fechar = () => setDialogo(null);
   const mostraValores = dados.mostraValores;
   const ativos = dados.participantes.filter((p) => p.status === "ativo").length;
@@ -140,46 +137,23 @@ export function Participantes({ dados, podeEditar, motivosValorBase, onMudou }: 
         {dados.participantes.length === 0 ? (
           <Vazio>{podeEditar ? "Ninguém aderiu ainda. Registre a assinatura do Termo de Ciência de cada consultor PJ." : "Nenhum consultor do seu time está no plano."}</Vazio>
         ) : (
-          <>
-            <TabelaLocal<ParticipanteDto, AcoesParticipante>
-              chave="projetos.plano-evolucao.participantes"
-              defs={defs}
-              colunas={LOCAIS_PARTICIPANTES}
-              linhas={dados.participantes}
-              ler={(p, nome) => (nome === "situacao" ? p.status : (p as unknown as Record<string, unknown>)[nome])}
-              ctx={{ aberto, alternarHistorico: (id) => setAberto(aberto === id ? null : id), dialogo: setDialogo }}
-              chaveLinha={(p) => String(p.id)}
-              classeLinha={(p) => (p.status === "encerrado" ? "opacity-60" : undefined)}
-              vazio="Ninguém no plano ainda."
-            />
-            {(() => {
-              const p = dados.participantes.find((x) => x.id === aberto);
-              return (
-                p?.historicoBase && (
-                  <div className="mt-3 rounded-md bg-surface-2/50 px-4 py-3">
-                    <p className="mb-1.5 text-[12px] font-medium text-foreground">
-                      {p.nome}: histórico do Valor Hora Base (nunca reescrito: cada mudança é uma linha nova)
-                    </p>
-                    <ul className="space-y-1 text-[12.5px]">
-                      {p.historicoBase.map((h) => (
-                        <li key={h.id} className="flex flex-wrap gap-x-4 text-muted">
-                          <span className="font-mono text-foreground">{brl2(h.valorHoraBase)}</span>
-                          <span>desde {dataBr(h.desde)}</span>
-                          <span>{h.motivoRotulo}</span>
-                          {h.observacao && <span>— {h.observacao}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )
-              );
-            })()}
-          </>
+          <TabelaLocal<ParticipanteDto, AcoesParticipante>
+            chave="projetos.plano-evolucao.participantes"
+            defs={defs}
+            colunas={LOCAIS_PARTICIPANTES}
+            linhas={dados.participantes}
+            ler={(p, nome) => (nome === "situacao" ? p.status : (p as unknown as Record<string, unknown>)[nome])}
+            ctx={{ dialogo: setDialogo }}
+            chaveLinha={(p) => String(p.id)}
+            classeLinha={(p) => (p.status === "encerrado" ? "opacity-60" : undefined)}
+            vazio="Ninguém no plano ainda."
+          />
         )}
         {!mostraValores && <p className="mt-3 text-[12px] text-muted">Valor hora é dado sensível: só o administrador e os gestores da Consultoria ERP e HCM veem.</p>}
       </Cartao>
 
       {dialogo?.tipo === "aderir" && <ModalAdesao onFechar={fechar} onSalvo={() => (fechar(), onMudou())} />}
+      {dialogo?.tipo === "historico" && <ModalHistorico p={dialogo.p} podeEditar={podeEditar} onFechar={fechar} onSalvo={() => (fechar(), onMudou())} />}
       {dialogo?.tipo === "valor" && <ModalValorBase p={dialogo.p} motivos={motivosValorBase} onFechar={fechar} onSalvo={() => (fechar(), onMudou())} />}
       {dialogo?.tipo === "encerrar" && <ModalEncerrar p={dialogo.p} onFechar={fechar} onSalvo={() => (fechar(), onMudou())} />}
     </div>
@@ -203,7 +177,8 @@ const mensagemDe = (e: unknown, padrao: string) => (axios.isAxiosError(e) ? e.re
 
 // Adesão em lote, no espírito da alocação de consultores: escolhe o departamento (só os da área do ciclo atual), marca vários
 // integrantes ativos (a marcação ACUMULA entre departamentos) e salva uma vez. Data de assinatura e ciclos já cumpridos valem para todos;
-// o Valor Hora Base é de cada um. Quem já está no plano aparece desabilitado. O POST /participantes/lote é tudo ou nada.
+// o Valor Hora Base é de cada um e vem preenchido com o valor-hora do contrato (editável). Quem já está no plano aparece desabilitado.
+// O POST /participantes/lote é tudo ou nada.
 type Marcado = { nome: string; valor: string };
 
 // "1.234,56" e "150,5" no formato brasileiro; sem vírgula, o ponto é decimal ("150.50").
@@ -211,6 +186,9 @@ const valorDe = (texto: string) => {
   const t = texto.replace(/R\$\s*/i, "").trim();
   return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
 };
+
+// Valor sugerido pelo contrato, no formato do campo ("105,39"); vazio sem contrato.
+const textoDeValor = (v: number | null | undefined) => (v == null ? "" : v.toFixed(2).replace(".", ","));
 
 function ModalAdesao({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () => void }) {
   const { mostrar } = useToast();
@@ -237,20 +215,23 @@ function ModalAdesao({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () 
   const semValor = lista.filter((m) => !(valorDe(m.valor) > 0));
   const invalido = semCiclo || lista.length === 0 || semValor.length > 0 || !/^\d{4}-\d{2}-\d{2}$/.test(dataAdesao);
 
-  function alternar(codfor: number, nome: string) {
+  function alternar({ codfor, nome, valorHora }: OpcoesAdesao["departamentos"][number]["integrantes"][number]) {
     setMarcados((atual) => {
       const novo = { ...atual };
       if (novo[codfor]) delete novo[codfor];
-      else novo[codfor] = { nome, valor: "" };
+      else novo[codfor] = { nome, valor: textoDeValor(valorHora) };
       return novo;
     });
   }
 
-  // "Aplicar valor a todos": copia o primeiro valor preenchido para todas as linhas marcadas (o papel do "Distribuir igualmente").
+  // "Aplicar valor a todos": copia o primeiro valor preenchido na ORDEM DA TELA para as linhas marcadas que estão VAZIAS; quem já tem
+  // valor (o sugerido pelo contrato ou o digitado) não é sobrescrito. Sem valor entre os visíveis, vale o de um marcado fora da vista
+  // (outro departamento ou escondido pela busca).
+  const valorParaAplicar = [...filtradas.map((o) => marcados[o.codfor]), ...lista].find((m) => m && valorDe(m.valor) > 0)?.valor;
+  const temVazio = lista.some((m) => m.valor.trim() === "");
   function aplicarATodos() {
-    const base = lista.find((m) => valorDe(m.valor) > 0)?.valor;
-    if (!base) return;
-    setMarcados((atual) => Object.fromEntries(Object.entries(atual).map(([k, m]) => [k, { ...m, valor: base }])));
+    if (!valorParaAplicar) return;
+    setMarcados((atual) => Object.fromEntries(Object.entries(atual).map(([k, m]) => [k, m.valor.trim() === "" ? { ...m, valor: valorParaAplicar } : m])));
   }
 
   async function enviar(e: FormEvent) {
@@ -326,7 +307,7 @@ function ModalAdesao({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () 
                   <button
                     type="button"
                     onClick={aplicarATodos}
-                    disabled={lista.length < 2 || !lista.some((m) => valorDe(m.valor) > 0)}
+                    disabled={!valorParaAplicar || !temVazio}
                     className="text-[11.5px] font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"
                   >
                     Aplicar valor a todos
@@ -343,7 +324,7 @@ function ModalAdesao({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () 
                       const m = marcados[o.codfor];
                       return (
                         <label key={o.codfor} className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 transition ${o.jaNoPlano ? "opacity-60" : m ? "bg-primary/5" : "hover:bg-surface-2"}`}>
-                          <input type="checkbox" checked={!!m || o.jaNoPlano} disabled={o.jaNoPlano} onChange={() => alternar(o.codfor, o.nome)} className="h-4 w-4 flex-none accent-primary" />
+                          <input type="checkbox" checked={!!m || o.jaNoPlano} disabled={o.jaNoPlano} onChange={() => alternar(o)} className="h-4 w-4 flex-none accent-primary" />
                           <Avatar nome={o.nome} fotoUrl={o.fotoUrl} size="sm" />
                           <span className="min-w-0 flex-1 truncate text-sm text-foreground">{o.nome}</span>
                           {o.jaNoPlano ? (
@@ -365,6 +346,7 @@ function ModalAdesao({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () 
                     })}
                   </div>
                 )}
+                <p className="mt-1.5 text-[11.5px] text-muted">Valor sugerido: valor-hora do contrato (o mesmo da Home). Pode ajustar.</p>
                 {lista.length > 0 && semValor.length > 0 && <p className="mt-1.5 text-[12px] text-muted">Falta o Valor Hora Base de {semValor.map((m) => m.nome).join(", ")}.</p>}
               </div>
             )}
@@ -380,9 +362,66 @@ function ModalAdesao({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () 
   );
 }
 
+function ModalHistorico({ p, podeEditar, onFechar, onSalvo }: { p: ParticipanteDto; podeEditar: boolean; onFechar: () => void; onSalvo: () => void }) {
+  const { mostrar } = useToast();
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function ajustar() {
+    setEnviando(true);
+    setErro(null);
+    try {
+      await axios.post(`/api/plano-evolucao/participantes/${p.id}/valor-base/correcao`);
+      mostrar("Valor ajustado para o do contrato.", "success");
+      onSalvo();
+    } catch (e) {
+      setErro(mensagemDe(e, "Não foi possível ajustar o valor."));
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onFechar} title="Histórico do Valor Hora Base" subtitulo={p.nome}>
+      <div className="space-y-4">
+        {p.historicoBase?.length ? (
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {p.historicoBase.map((h) => (
+              <li key={h.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 px-3 py-2 text-[13px] text-muted">
+                <span className="font-mono tabular-nums text-foreground">{brl2(h.valorHoraBase)}</span>
+                <span>desde {dataBr(h.desde)}</span>
+                <span>{h.motivoRotulo}</span>
+                {h.observacao && <span className="w-full">{h.observacao}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[13px] text-muted">Nenhum valor lançado.</p>
+        )}
+        <p className="text-[12px] text-muted">O histórico nunca é reescrito: cada mudança é uma linha nova.</p>
+        {podeEditar && p.podeCorrigirBase && (
+          <p className="text-[12px] text-muted">
+            O valor lançado difere do contrato ({brl2(p.valorHoraContrato ?? null)}). O ajuste entra como "Correção", com a mesma data, e só pode ser feito enquanto houver um único registro.
+          </p>
+        )}
+        {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onFechar} disabled={enviando} className={botaoSecundario}>
+            Fechar
+          </button>
+          {podeEditar && p.podeCorrigirBase && (
+            <button type="button" onClick={ajustar} disabled={enviando} className={botaoPrimario}>
+              {enviando ? "Salvando…" : `Ajustar para ${brl2(p.valorHoraContrato ?? null)}`}
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function ModalValorBase({ p, motivos, onFechar, onSalvo }: { p: ParticipanteDto; motivos: CiclosResposta["motivosValorBase"]; onFechar: () => void; onSalvo: () => void }) {
   const { mostrar } = useToast();
-  const [valor, setValor] = useState("");
+  const [valor, setValor] = useState(() => textoDeValor(p.valorHoraContrato));
   const [desde, setDesde] = useState("");
   const [motivo, setMotivo] = useState("reajuste");
   const [observacao, setObservacao] = useState("");
@@ -432,6 +471,7 @@ function ModalValorBase({ p, motivos, onFechar, onSalvo }: { p: ParticipanteDto;
           <label htmlFor="vb-obs" className="mb-1 block text-[13px] font-medium text-foreground">Observação <span className="text-muted">(opcional)</span></label>
           <input id="vb-obs" value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={300} className={campo} />
         </div>
+        {p.valorHoraContrato != null && <p className="text-[12px] text-muted">Valor sugerido: valor-hora do contrato (o mesmo da Home). Pode ajustar.</p>}
         <p className="text-[12px] text-muted">O histórico nunca é reescrito: o valor anterior continua registrado e a mudança entra na auditoria.</p>
         {erro && <AvisoFechavel className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{erro}</AvisoFechavel>}
         <Rodape enviando={enviando} invalido={invalido} rotulo="Lançar valor" onFechar={onFechar} />
