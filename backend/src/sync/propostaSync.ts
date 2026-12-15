@@ -104,6 +104,22 @@ function dataTipada(row: PropostaRow, inicio: Date) {
   };
 }
 
+// stapro, pripro, preent e hispro são do CaxHub desde 15/12/2026 (decisão do Vitor, FORA do padrão): a tela Histórico da Gestão Propostas é quem os altera.
+// O sync só os grava quando a proposta é NOVA; depois não toca neles (nem o lote, nem o upsert por linha, nem o diff de auditoria).
+export const CAMPOS_DO_CAXHUB = ["stapro", "pripro", "preent", "hispro"] as const;
+
+// Campos que o sync de entrada monitora: os auditados da proposta menos os que pertencem ao CaxHub (senão cada sync acusaria "alteração"
+// em toda proposta em que o valor do CaxHub e o do Senior divergem).
+const CAMPOS_AUDITADOS_SYNC: Record<string, string> = Object.fromEntries(
+  Object.entries(CAMPOS_AUDITADOS_PROPOSTA).filter(([campo]) => !(CAMPOS_DO_CAXHUB as readonly string[]).includes(campo)),
+);
+
+function dadoSemCamposDoCaxHub<T extends Record<string, unknown>>(data: T): Omit<T, (typeof CAMPOS_DO_CAXHUB)[number]> {
+  const copia: Record<string, unknown> = { ...data };
+  for (const campo of CAMPOS_DO_CAXHUB) delete copia[campo];
+  return copia as Omit<T, (typeof CAMPOS_DO_CAXHUB)[number]>;
+}
+
 const COLUNAS: ColunaUpsert[] = [
   { nome: "codemp", cast: "int" }, { nome: "codpro", cast: "int" }, { nome: "codcli", cast: "int" },
   { nome: "qtdhor", cast: "int" }, { nome: "datpro", cast: "date" }, { nome: "usuger", cast: "int" },
@@ -194,7 +210,7 @@ export async function processarLinhasProposta(rows: PropostaRow[], inicio: Date 
     const existente = existentePorChave.get(`${row.codemp}-${row.codpro}`) ?? null;
     const data = dataTipada(row, inicio);
     const ehNova = existente === null;
-    const { alteracoes, algumaMudanca } = diffCampos(CAMPOS_AUDITADOS_PROPOSTA, existente, paraDiff(data));
+    const { alteracoes, algumaMudanca } = diffCampos(CAMPOS_AUDITADOS_SYNC, existente, paraDiff(data));
 
     if (!ehNova && !algumaMudanca) {
       linhasSemMudanca.push(linhaDe(row));
@@ -208,6 +224,7 @@ export async function processarLinhasProposta(rows: PropostaRow[], inicio: Date 
     tabela: "propostas",
     colunas: COLUNAS,
     colunasPk: ["codemp", "codpro"],
+    colunasSoNaCriacao: [...CAMPOS_DO_CAXHUB],
     carimbo: inicio,
     tamanhoLote: tamanhoLoteConfigurado(JOB_NAME),
   });
@@ -215,7 +232,7 @@ export async function processarLinhasProposta(rows: PropostaRow[], inicio: Date 
   for (const { row, data, ehNova, alteracoes } of linhasComMudanca) {
     const upsert = prisma.proposta.upsert({
       where: { codemp_codpro: { codemp: row.codemp, codpro: row.codpro } },
-      update: data,
+      update: dadoSemCamposDoCaxHub(data),
       create: data,
     });
 

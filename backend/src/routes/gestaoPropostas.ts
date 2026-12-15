@@ -1,13 +1,15 @@
 import { buscarImpedimentosDeFinalizar, mensagemDosImpedimentos } from "../domain/impedimentosDeFinalizar";
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { randomUUID } from "crypto";
+import { Prisma } from "@prisma/client";
 import { AuthenticatedRequest, requireAuth } from "../auth/middleware";
 import { extrasDaConsulta } from "../consultas/camposRelacionados";
 import { ErroEntradaConsulta } from "../consultas/consultaColunas";
 import { prisma } from "../db/prisma";
-import { criarEventoAuditoria } from "../audit/registrarEvento";
+import { criarEventoAuditoria, diffCampos, paraDiff, type DiffEntry } from "../audit/registrarEvento";
 import { entidadeIdProposta } from "../audit/identidadeEntidade";
 import { ENTIDADES_AUDITORIA, EVENTOS_AUDITORIA } from "../audit/taxonomia";
-import { resolverContextoConsultor } from "../domain/contextoProjeto";
+import { nomeConsultor, resolverContextoConsultor } from "../domain/contextoProjeto";
 import { ITENS_DOS_DEPARTAMENTOS } from "../domain/eficienciaDados";
 import { resolverAcessoGestaoPropostas, type AcessoGestaoPropostas } from "../domain/gestaoPropostasAcesso";
 import {
@@ -21,6 +23,8 @@ import {
   DEPEXE_LABELS,
   lerMotivo,
   MODPRO_LABELS,
+  PRIPRO_LABELS,
+  priproLabel,
   SITPRO_APROVADA,
   SITPRO_CANCELADA,
   SITPRO_DECLINADA,
@@ -31,8 +35,19 @@ import {
   SITPRO_REJEITADA,
   sitproLabel,
   sitproTone,
+  STAPRO_LABELS,
+  staproLabel,
 } from "../domain/propostasDominio";
 import { integracaoErpTone, sitratToneEfetivo } from "../domain/ratDominio";
+import {
+  dataParaIso,
+  diffCamposProposta,
+  LIMITE_HISPRO,
+  LIMITE_RESPONSABILIDADE,
+  LIMITE_TEXTO,
+  lerRegistro,
+  normalizarCamposAtuais,
+} from "../domain/propostaHistorico";
 import {
   consultaRatsLista,
   ORDEM_PADRAO_RATS,
@@ -515,5 +530,414 @@ gestaoPropostasRouter.get("/propostas/:codemp/:codpro/situacao", async (req, res
     });
   } catch (erro) {
     erroInterno(res, erro, "situacao");
+  }
+});
+
+// ---------- Histórico da proposta (15/12/2026) ----------
+// O que foi alinhado com o cliente ou passado ao suporte: registro com tipo (cadastro do admin), alvos do cronograma e consultores, e, no mesmo
+// salvamento, a alteração de Status, Prioridade, Previsão de Entrega e Histórico da proposta (campos do CaxHub: o sync não os sobrescreve, ver
+// CAMPOS_DO_CAXHUB). 100% CaxHub: nada é lido nem gravado na USU_TE777PROOB. Quem vê a tela registra, no recorte que já tem; registro salvo não se
+// edita nem se exclui.
+
+type RegistroComRelacoes = Prisma.PropostaHistoricoGetPayload<{ include: { tipo: true; alvos: true; consultores: true } }>;
+
+function registroParaResposta(r: RegistroComRelacoes, alvosRemovidos: Set<string>) {
+  return {
+    id: r.id,
+    tipo: { id: r.tipo.id, nome: r.tipo.nome },
+    texto: r.texto,
+    alteracoes: r.alteracoes,
+    criadoPorNome: r.criadoPorNome,
+    criadoEm: r.criadoEm,
+    alvos: r.alvos.map((a) => ({
+      id: a.id,
+      tipoAlvo: a.tipoAlvo,
+      rotulo: a.rotulo,
+      // Nó apagado do cronograma (a FK virou nula) ou item que saiu da proposta: o rótulo copiado continua, a tela marca "removido".
+      removido: a.tipoAlvo === "item" ? alvosRemovidos.has(`item:${a.seqite}`) : a.estruturaAtividadeId == null,
+    })),
+    consultores: r.consultores.map((c) => ({ codfor: c.codfor, nome: c.nome, responsabilidade: c.responsabilidade })),
+  };
+}
+
+async function itensRemovidosDe({ codemp, codpro }: ChaveProposta, registros: RegistroComRelacoes[]): Promise<Set<string>> {
+  const seqites = [...new Set(registros.flatMap((r) => r.alvos.filter((a) => a.tipoAlvo === "item" && a.seqite != null).map((a) => a.seqite as number)))];
+  if (seqites.length === 0) return new Set();
+  const vivos = await prisma.propostaItem.findMany({ where: { codemp, codpro, seqite: { in: seqites }, removidoEmSenior: null }, select: { seqite: true } });
+  const vivosSet = new Set(vivos.map((i) => i.seqite));
+  return new Set(seqites.filter((s) => !vivosSet.has(s)).map((s) => `item:${s}`));
+}
+
+const INCLUDE_REGISTRO = { tipo: true, alvos: { orderBy: { id: "asc" as const } }, consultores: { orderBy: { nome: "asc" as const } } };
+
+/** Proposta existente e dentro do recorte da pessoa; senão responde 404 e devolve null. */
+async function propostaDoHistorico(chave: ChaveProposta, res: Response) {
+  const proposta = await prisma.proposta.findUnique({
+    where: { codemp_codpro: chave },
+    select: { stapro: true, pripro: true, preent: true, hispro: true, removidoEmSenior: true },
+  });
+  if (!proposta || !(await propostaNoEscopo(chave.codemp, chave.codpro, acessoDe(res).departamentos))) {
+    res.status(404).json({ error: "Proposta não encontrada" });
+    return null;
+  }
+  return proposta;
+}
+
+function camposDaProposta(bruto: { stapro: number | null; pripro: number | null; preent: Date | null; hispro: string | null }) {
+  const p = normalizarCamposAtuais(bruto);
+  return {
+    stapro: p.stapro,
+    staproLabel: staproLabel(p.stapro),
+    pripro: p.pripro,
+    priproLabel: priproLabel(p.pripro),
+    preent: dataParaIso(p.preent),
+    hispro: p.hispro,
+  };
+}
+
+// GET /propostas/:codemp/:codpro/historico — a linha do tempo (mais novo primeiro) e os valores de agora dos 4 campos.
+gestaoPropostasRouter.get("/propostas/:codemp/:codpro/historico", async (req, res) => {
+  try {
+    const chave = lerChave(req, res);
+    if (!chave) return;
+    const proposta = await propostaDoHistorico(chave, res);
+    if (!proposta) return;
+    const registros = await prisma.propostaHistorico.findMany({
+      where: chave,
+      include: INCLUDE_REGISTRO,
+      orderBy: [{ criadoEm: "desc" }, { id: "desc" }],
+    });
+    const removidos = await itensRemovidosDe(chave, registros);
+    res.json({ proposta: camposDaProposta(proposta), registros: registros.map((r) => registroParaResposta(r, removidos)) });
+  } catch (erro) {
+    erroInterno(res, erro, "historico-listar");
+  }
+});
+
+const rotuloDoItem = (seqite: number, despro: string | null) => {
+  const texto = (despro ?? "").replace(/\s+/g, " ").trim();
+  return `Item ${seqite}${texto ? ` — ${texto.length > 120 ? `${texto.slice(0, 117)}...` : texto}` : ""}`;
+};
+
+// GET /propostas/:codemp/:codpro/historico/opcoes — o que o formulário oferece: tipos ativos, alvos do cronograma (lista achatada, a tela monta a árvore),
+// consultores (os alocados na proposta primeiro) e os domínios de Status e Prioridade (sempre do backend, nunca lista fixa na tela).
+gestaoPropostasRouter.get("/propostas/:codemp/:codpro/historico/opcoes", async (req, res) => {
+  try {
+    const chave = lerChave(req, res);
+    if (!chave) return;
+    if (!(await propostaDoHistorico(chave, res))) return;
+
+    const [tipos, itens, nos, posicoes, alocacoes, consultoresBrutos] = await Promise.all([
+      prisma.propostaHistoricoTipo.findMany({ where: { ativo: true }, orderBy: [{ ordem: "asc" }, { nome: "asc" }], select: { id: true, nome: true, descricao: true } }),
+      prisma.propostaItem.findMany({ where: { ...chave, removidoEmSenior: null }, orderBy: { seqite: "asc" }, select: { seqite: true, despro: true } }),
+      prisma.estruturaAtividade.findMany({ where: chave, orderBy: [{ ordem: "asc" }, { id: "asc" }], select: { id: true, parentId: true, seqite: true, tipo: true, nome: true, ordem: true } }),
+      prisma.propostaItemPosicao.findMany({ where: chave, select: { seqite: true, parentId: true } }),
+      prisma.atividadeConsultor.findMany({ where: { ...chave, sitreg: "A" }, select: { codfor: true }, distinct: ["codfor"] }),
+      prisma.consultor.findMany({ where: { sitfor: "A", removidoEmSenior: null, codfor: { not: null } }, select: { codfor: true, nomcom: true, nomfor: true } }),
+    ]);
+
+    const seqitesVivos = new Set(itens.map((i) => i.seqite));
+    const paiDoItem = new Map(posicoes.map((p) => [p.seqite, p.parentId]));
+    const alvos = [
+      ...itens.map((i) => ({
+        chave: `item:${i.seqite}`,
+        tipoAlvo: "item" as const,
+        seqite: i.seqite,
+        estruturaAtividadeId: null,
+        parentKey: paiDoItem.has(i.seqite) ? `no:${paiDoItem.get(i.seqite)}` : null,
+        rotulo: rotuloDoItem(i.seqite, i.despro),
+        ordem: i.seqite,
+      })),
+      // Pasta raiz (seqite nulo) e nós ligados a um item vivo; o que pendura num item removido do Senior some, como no Cronograma.
+      ...nos
+        .filter((n) => n.seqite == null || seqitesVivos.has(n.seqite))
+        .map((n) => ({
+          chave: `no:${n.id}`,
+          tipoAlvo: (n.seqite == null ? "pasta_raiz" : n.tipo === "atividade" ? "atividade" : "pasta") as "pasta_raiz" | "pasta" | "atividade",
+          seqite: n.seqite,
+          estruturaAtividadeId: n.id,
+          parentKey: n.parentId != null ? `no:${n.parentId}` : n.seqite != null ? `item:${n.seqite}` : null,
+          rotulo: n.nome,
+          ordem: n.ordem,
+        })),
+    ];
+
+    const alocados = new Set(alocacoes.map((a) => a.codfor));
+    const porCodfor = new Map<number, { codfor: number; nome: string; alocadoNaProposta: boolean }>();
+    for (const c of consultoresBrutos) {
+      if (c.codfor == null || porCodfor.has(c.codfor)) continue;
+      porCodfor.set(c.codfor, { codfor: c.codfor, nome: nomeConsultor(c), alocadoNaProposta: alocados.has(c.codfor) });
+    }
+    const consultores = [...porCodfor.values()].sort((a, b) => Number(b.alocadoNaProposta) - Number(a.alocadoNaProposta) || a.nome.localeCompare(b.nome, "pt-BR"));
+
+    res.json({
+      tipos,
+      alvos,
+      consultores,
+      status: Object.entries(STAPRO_LABELS).map(([valor, label]) => ({ valor: Number(valor), label })),
+      prioridades: Object.entries(PRIPRO_LABELS).map(([valor, label]) => ({ valor: Number(valor), label })),
+      limites: { texto: LIMITE_TEXTO, responsabilidade: LIMITE_RESPONSABILIDADE, hispro: LIMITE_HISPRO },
+    });
+  } catch (erro) {
+    erroInterno(res, erro, "historico-opcoes");
+  }
+});
+
+// POST /propostas/:codemp/:codpro/historico — cria o registro e, se algum dos 4 campos mudou, altera a proposta, tudo numa transação só.
+// Os rótulos de alvos e consultores são relidos do banco (nunca o que a tela mandou). Não há PUT nem DELETE: o histórico só cresce.
+gestaoPropostasRouter.post("/propostas/:codemp/:codpro/historico", async (req, res) => {
+  try {
+    const chave = lerChave(req, res);
+    if (!chave) return;
+    const proposta = await propostaDoHistorico(chave, res);
+    if (!proposta) return;
+
+    const lido = lerRegistro(req.body);
+    if (!lido.ok) {
+      res.status(400).json({ error: lido.erro });
+      return;
+    }
+    const pedido = lido.dados;
+
+    const tipo = await prisma.propostaHistoricoTipo.findUnique({ where: { id: pedido.tipoId } });
+    if (!tipo || !tipo.ativo) {
+      res.status(400).json({ error: "Tipo de informação inválido ou inativo" });
+      return;
+    }
+
+    // Alvos: precisam ser desta proposta e do tipo declarado.
+    const idsDosNos = pedido.alvos.filter((a) => a.tipoAlvo !== "item").map((a) => a.estruturaAtividadeId as number);
+    const nos = idsDosNos.length
+      ? await prisma.estruturaAtividade.findMany({ where: { id: { in: idsDosNos }, ...chave }, select: { id: true, seqite: true, tipo: true, nome: true } })
+      : [];
+    const noPorId = new Map(nos.map((n) => [n.id, n]));
+    const seqitesPedidos = pedido.alvos.filter((a) => a.tipoAlvo === "item").map((a) => a.seqite as number);
+    const itens = seqitesPedidos.length
+      ? await prisma.propostaItem.findMany({ where: { ...chave, seqite: { in: seqitesPedidos }, removidoEmSenior: null }, select: { seqite: true, despro: true } })
+      : [];
+    const itemPorSeqite = new Map(itens.map((i) => [i.seqite, i]));
+
+    const alvosParaGravar: { tipoAlvo: string; seqite: number | null; estruturaAtividadeId: number | null; rotulo: string }[] = [];
+    for (const a of pedido.alvos) {
+      if (a.tipoAlvo === "item") {
+        const item = itemPorSeqite.get(a.seqite as number);
+        if (!item) {
+          res.status(400).json({ error: "Há um item do cronograma que não pertence a esta proposta" });
+          return;
+        }
+        alvosParaGravar.push({ tipoAlvo: "item", seqite: item.seqite, estruturaAtividadeId: null, rotulo: rotuloDoItem(item.seqite, item.despro).slice(0, 200) });
+        continue;
+      }
+      const no = noPorId.get(a.estruturaAtividadeId as number);
+      const tipoCerto = no && (a.tipoAlvo === "atividade" ? no.tipo === "atividade" : a.tipoAlvo === "pasta_raiz" ? no.tipo === "pasta" && no.seqite == null : no.tipo === "pasta" && no.seqite != null);
+      if (!no || !tipoCerto) {
+        res.status(400).json({ error: "Há um alvo do cronograma que não pertence a esta proposta" });
+        return;
+      }
+      alvosParaGravar.push({ tipoAlvo: a.tipoAlvo, seqite: no.seqite, estruturaAtividadeId: no.id, rotulo: no.nome.slice(0, 200) });
+    }
+
+    // Consultores: cada codfor precisa existir no cadastro.
+    const codfors = pedido.consultores.map((c) => c.codfor);
+    const cadastro = codfors.length
+      ? await prisma.consultor.findMany({ where: { codfor: { in: codfors }, removidoEmSenior: null }, select: { codfor: true, nomcom: true, nomfor: true } })
+      : [];
+    const nomePorCodfor = new Map(cadastro.filter((c) => c.codfor != null).map((c) => [c.codfor as number, nomeConsultor(c)]));
+    if (codfors.some((c) => !nomePorCodfor.has(c))) {
+      res.status(400).json({ error: "Há um consultor que não está no cadastro" });
+      return;
+    }
+
+    const diff = diffCamposProposta(proposta, pedido.campos);
+    const usuarioId = (req as AuthenticatedRequest).user!.userId;
+    const usuario = await prisma.user.findUnique({ where: { id: usuarioId }, select: { nome: true } });
+    const correlationId = (req as AuthenticatedRequest).correlationId ?? randomUUID();
+    const entidadeId = entidadeIdProposta(chave.codemp, chave.codpro);
+    const entidadeRotulo = `Proposta ${chave.codemp}/${chave.codpro}`;
+
+    const criado = await prisma.$transaction(async (tx) => {
+      const registro = await tx.propostaHistorico.create({
+        data: {
+          ...chave,
+          tipoId: tipo.id,
+          texto: pedido.texto,
+          alteracoes: diff.algumaMudanca ? (diff.alteracoes as unknown as Prisma.InputJsonValue) : undefined,
+          criadoPorId: usuarioId,
+          criadoPorNome: (usuario?.nome ?? `Usuário ${usuarioId}`).slice(0, 150),
+          alvos: { create: alvosParaGravar },
+          consultores: { create: pedido.consultores.map((c) => ({ codfor: c.codfor, nome: (nomePorCodfor.get(c.codfor) as string).slice(0, 150), responsabilidade: c.responsabilidade })) },
+        },
+        include: INCLUDE_REGISTRO,
+      });
+      if (diff.algumaMudanca) {
+        await tx.proposta.update({ where: { codemp_codpro: chave }, data: diff.novos });
+        await criarEventoAuditoria(
+          {
+            origem: "tela",
+            usuarioId,
+            codemp: chave.codemp,
+            codpro: chave.codpro,
+            entidadeTipo: ENTIDADES_AUDITORIA.PROPOSTA,
+            entidadeId,
+            entidadeRotulo,
+            eventoTipo: EVENTOS_AUDITORIA.PROPOSTA_ALTERADA,
+            alteracoes: diff.alteracoes,
+            metadata: { origemTela: "historico", historicoId: registro.id },
+            correlationId,
+          },
+          tx,
+        );
+      }
+      await criarEventoAuditoria(
+        {
+          origem: "tela",
+          usuarioId,
+          codemp: chave.codemp,
+          codpro: chave.codpro,
+          entidadeTipo: ENTIDADES_AUDITORIA.PROPOSTA,
+          entidadeId,
+          entidadeRotulo,
+          eventoTipo: EVENTOS_AUDITORIA.PROPOSTA_HISTORICO_REGISTRADO,
+          alteracoes: null,
+          metadata: { historicoId: registro.id, tipo: tipo.nome, alvos: alvosParaGravar.length, consultores: pedido.consultores.length },
+          correlationId,
+        },
+        tx,
+      );
+      return registro;
+    });
+
+    const depois = await prisma.proposta.findUnique({ where: { codemp_codpro: chave }, select: { stapro: true, pripro: true, preent: true, hispro: true } });
+    res.status(201).json({ registro: registroParaResposta(criado, new Set()), proposta: camposDaProposta(depois ?? proposta) });
+  } catch (erro) {
+    erroInterno(res, erro, "historico-registrar");
+  }
+});
+
+// ---------- Cadastro dos tipos de registro (só admin) ----------
+function exigirAdmin(req: Request, res: Response, next: NextFunction): void {
+  if ((req as AuthenticatedRequest).user!.role !== "admin") {
+    res.status(403).json({ error: "Sem permissão para acessar este recurso" });
+    return;
+  }
+  next();
+}
+
+const CAMPOS_TIPO_HISTORICO: Record<string, string> = { nome: "Nome", descricao: "Descrição", ativo: "Ativo", ordem: "Ordem" };
+
+function lerTipoHistorico(b: Record<string, unknown>): { ok: true; dados: { nome: string; descricao: string | null; ativo: boolean; ordem: number } } | { ok: false; erro: string } {
+  const nome = typeof b.nome === "string" ? b.nome.trim() : "";
+  if (nome === "") return { ok: false, erro: "Informe o nome do tipo" };
+  if (nome.length > 80) return { ok: false, erro: "O nome aceita até 80 caracteres" };
+  const descricao = typeof b.descricao === "string" ? b.descricao.trim() : "";
+  if (descricao.length > 250) return { ok: false, erro: "A descrição aceita até 250 caracteres" };
+  const ordem = b.ordem === undefined || b.ordem === null || b.ordem === "" ? 0 : Number(b.ordem);
+  if (!Number.isInteger(ordem) || ordem < 0 || ordem > 9999) return { ok: false, erro: "A ordem deve ser um número inteiro entre 0 e 9999" };
+  return { ok: true, dados: { nome, descricao: descricao === "" ? null : descricao, ativo: b.ativo === undefined ? true : b.ativo === true, ordem } };
+}
+
+function tipoParaResposta(t: { id: number; nome: string; descricao: string | null; ativo: boolean; ordem: number; _count: { registros: number } }) {
+  return { id: t.id, nome: t.nome, descricao: t.descricao, ativo: t.ativo, ordem: t.ordem, emUso: t._count.registros };
+}
+
+const nomeDoTipoEmUso = (nome: string, ignorarId?: number) =>
+  prisma.propostaHistoricoTipo.findFirst({ where: { nome: { equals: nome, mode: "insensitive" }, ...(ignorarId ? { id: { not: ignorarId } } : {}) }, select: { id: true } });
+
+function auditarTipo(req: Request, eventoTipo: (typeof EVENTOS_AUDITORIA)[keyof typeof EVENTOS_AUDITORIA], tipo: { id: number; nome: string }, alteracoes: Record<string, DiffEntry> | null, tx: Pick<typeof prisma, "auditEvento">) {
+  const r = req as AuthenticatedRequest;
+  return criarEventoAuditoria(
+    {
+      origem: "tela",
+      usuarioId: r.user!.userId,
+      entidadeTipo: ENTIDADES_AUDITORIA.PROPOSTA_HISTORICO_TIPO,
+      entidadeId: String(tipo.id),
+      entidadeRotulo: `Tipo de registro ${tipo.nome}`,
+      eventoTipo,
+      alteracoes,
+      correlationId: r.correlationId ?? randomUUID(),
+    },
+    tx,
+  );
+}
+
+gestaoPropostasRouter.get("/historico-tipos", exigirAdmin, async (_req, res) => {
+  try {
+    const tipos = await prisma.propostaHistoricoTipo.findMany({ include: { _count: { select: { registros: true } } }, orderBy: [{ ordem: "asc" }, { nome: "asc" }] });
+    res.json({ tipos: tipos.map(tipoParaResposta) });
+  } catch (erro) {
+    erroInterno(res, erro, "historico-tipos-listar");
+  }
+});
+
+gestaoPropostasRouter.post("/historico-tipos", exigirAdmin, async (req, res) => {
+  try {
+    const lido = lerTipoHistorico((req.body ?? {}) as Record<string, unknown>);
+    if (!lido.ok) {
+      res.status(400).json({ error: lido.erro });
+      return;
+    }
+    if (await nomeDoTipoEmUso(lido.dados.nome)) {
+      res.status(409).json({ error: "Já existe um tipo com este nome" });
+      return;
+    }
+    const criado = await prisma.$transaction(async (tx) => {
+      const t = await tx.propostaHistoricoTipo.create({ data: { ...lido.dados, criadoPorId: (req as AuthenticatedRequest).user!.userId }, include: { _count: { select: { registros: true } } } });
+      await auditarTipo(req, EVENTOS_AUDITORIA.PROPOSTA_HISTORICO_TIPO_CRIADO, t, diffCampos(CAMPOS_TIPO_HISTORICO, null, paraDiff({ ...lido.dados })).alteracoes, tx);
+      return t;
+    });
+    res.status(201).json({ tipo: tipoParaResposta(criado) });
+  } catch (erro) {
+    erroInterno(res, erro, "historico-tipos-criar");
+  }
+});
+
+gestaoPropostasRouter.put("/historico-tipos/:id", exigirAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const atual = Number.isInteger(id) ? await prisma.propostaHistoricoTipo.findUnique({ where: { id } }) : null;
+    if (!atual) {
+      res.status(404).json({ error: "Tipo não encontrado" });
+      return;
+    }
+    const lido = lerTipoHistorico((req.body ?? {}) as Record<string, unknown>);
+    if (!lido.ok) {
+      res.status(400).json({ error: lido.erro });
+      return;
+    }
+    if (await nomeDoTipoEmUso(lido.dados.nome, atual.id)) {
+      res.status(409).json({ error: "Já existe um tipo com este nome" });
+      return;
+    }
+    const diff = diffCampos(CAMPOS_TIPO_HISTORICO, paraDiff({ nome: atual.nome, descricao: atual.descricao, ativo: atual.ativo, ordem: atual.ordem }), paraDiff({ ...lido.dados }));
+    const salvo = await prisma.$transaction(async (tx) => {
+      const t = await tx.propostaHistoricoTipo.update({ where: { id: atual.id }, data: lido.dados, include: { _count: { select: { registros: true } } } });
+      if (diff.algumaMudanca) await auditarTipo(req, EVENTOS_AUDITORIA.PROPOSTA_HISTORICO_TIPO_ALTERADO, t, diff.alteracoes, tx);
+      return t;
+    });
+    res.json({ tipo: tipoParaResposta(salvo) });
+  } catch (erro) {
+    erroInterno(res, erro, "historico-tipos-alterar");
+  }
+});
+
+gestaoPropostasRouter.delete("/historico-tipos/:id", exigirAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const atual = Number.isInteger(id) ? await prisma.propostaHistoricoTipo.findUnique({ where: { id }, include: { _count: { select: { registros: true } } } }) : null;
+    if (!atual) {
+      res.status(404).json({ error: "Tipo não encontrado" });
+      return;
+    }
+    if (atual._count.registros > 0) {
+      res.status(409).json({ error: "Este tipo já tem registros: inative em vez de excluir" });
+      return;
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.propostaHistoricoTipo.delete({ where: { id: atual.id } });
+      await auditarTipo(req, EVENTOS_AUDITORIA.PROPOSTA_HISTORICO_TIPO_EXCLUIDO, atual, null, tx);
+    });
+    res.json({ ok: true });
+  } catch (erro) {
+    erroInterno(res, erro, "historico-tipos-excluir");
   }
 });

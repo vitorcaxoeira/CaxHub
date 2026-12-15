@@ -97,10 +97,13 @@ async function cenarioA_diffApenasWhitelist() {
 
   const alterada = linhaBase(CODPRO_A);
   alterada.qtdhor = 200; // monitorado
-  alterada.pripro = 1; // monitorado
+  alterada.executor = 5; // monitorado (pripro é do CaxHub desde 15/12/2026: o sync não toca nele)
   alterada.forfat = 3; // monitorado
   alterada.hispro = "histórico mudou também, mas não é monitorado";
+  alterada.pripro = 1; // campo do CaxHub: o sync não grava nem audita
   await processarLinhasProposta([alterada]);
+  const depois = await prisma.proposta.findUnique({ where: { codemp_codpro: { codemp: CODEMP, codpro: CODPRO_A } } });
+  assert(depois?.pripro === 2 && depois?.hispro === "histórico não monitorado", "pripro e hispro (do CaxHub) não são sobrescritos pelo sync");
 
   const eventos = await prisma.auditEvento.findMany({ where: { codemp: CODEMP, codpro: CODPRO_A } });
   assert(eventos.length === 1, `gerou exatamente 1 evento (gerou ${eventos.length})`);
@@ -108,7 +111,7 @@ async function cenarioA_diffApenasWhitelist() {
   assert(evento?.eventoTipo === EVENTOS_AUDITORIA.PROPOSTA_ALTERADA, "evento é PROPOSTA_ALTERADA");
   const alteracoes = (evento?.alteracoes ?? {}) as Record<string, unknown>;
   assert(Object.keys(alteracoes).length === 3, `diff tem 3 campos (tem ${Object.keys(alteracoes).length})`);
-  assert(!("hispro" in alteracoes), "campo fora da whitelist (hispro) não aparece no diff");
+  assert(!("hispro" in alteracoes) && !("pripro" in alteracoes), "campos fora da whitelist (hispro, pripro) não aparecem no diff");
 }
 
 async function cenarioB_splitDeStatus() {

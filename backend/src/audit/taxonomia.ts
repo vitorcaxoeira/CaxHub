@@ -38,6 +38,8 @@ export const ENTIDADES_AUDITORIA = {
   BONIFICACAO_RESULTADO: "bonificacao_resultado",
   // Registro das leituras do Kyria (Administração › Integração Kyria › Leituras): a limpeza dos logs (entidadeId = "todas" ou o nome do job).
   KYRIA_LEITURA: "kyria_leitura",
+  // Tipos de registro do Histórico da proposta (Gestão Propostas): cadastro do admin.
+  PROPOSTA_HISTORICO_TIPO: "proposta_historico_tipo",
 } as const;
 export type EntidadeAuditoriaTipo = (typeof ENTIDADES_AUDITORIA)[keyof typeof ENTIDADES_AUDITORIA];
 
@@ -338,5 +340,11 @@ export const EVENTOS_AUDITORIA = {
 
   // Registro das leituras do Kyria.
   KYRIA_LEITURAS_LIMPAS: "KYRIA_LEITURAS_LIMPAS",
+
+  // Histórico da proposta (Gestão Propostas): um registro novo (entidade PROPOSTA) e o cadastro dos tipos de registro.
+  PROPOSTA_HISTORICO_REGISTRADO: "PROPOSTA_HISTORICO_REGISTRADO",
+  PROPOSTA_HISTORICO_TIPO_CRIADO: "PROPOSTA_HISTORICO_TIPO_CRIADO",
+  PROPOSTA_HISTORICO_TIPO_ALTERADO: "PROPOSTA_HISTORICO_TIPO_ALTERADO",
+  PROPOSTA_HISTORICO_TIPO_EXCLUIDO: "PROPOSTA_HISTORICO_TIPO_EXCLUIDO",
 } as const;
 export type EventoAuditoriaTipo = (typeof EVENTOS_AUDITORIA)[keyof typeof EVENTOS_AUDITORIA];

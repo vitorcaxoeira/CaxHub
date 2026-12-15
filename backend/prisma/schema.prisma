@@ -700,6 +700,8 @@ model Proposta {
   /// Domínio "USU_TRatForFat": 00=Mediante RAT, 01=Finalização, 02=Antecipado, 03=Sem Faturamento, 04=Misto (Parte Antecipada e com RAT), 05=Faturamento Via Contrato, 06=Antecipado Saldo Finalização
   forfat           Int?
   dscfpg           String?   @db.VarChar(200)
+  /// hispro, stapro, pripro e preent são do CaxHub desde 12/2026 (decisão do Vitor, fora do padrão): o sync grava só na criação da proposta
+  /// e a tela Histórico (Gestão Propostas) é quem altera depois. O Senior fica com o valor antigo.
   hispro           String?   @db.VarChar(999)
   obspro           String?   @db.VarChar(999)
   preent           DateTime? @db.Date
@@ -1254,6 +1256,7 @@ model EstruturaAtividade {
 
   alocacoes         AtividadeConsultor[]
   itensPosicionados PropostaItemPosicao[]
+  historicoAlvos    PropostaHistoricoAlvo[]
 
   @@index([codemp, codpro, seqite])
   @@map("estrutura_atividades")
@@ -6201,4 +6204,69 @@ model TreinamentoPdiSessao {
   @@index([codemp, codfor, fim])
   @@index([acaoId])
   @@map("treinamento_pdi_sessoes")
+}
+
+// Histórico da proposta (Gestão Propostas › Histórico, 15/12/2026): o que foi alinhado com o cliente ou passado ao suporte, com alvos do cronograma e
+// consultores que participaram. 100% CaxHub: NADA é lido nem gravado na USU_TE777PROOB do Senior. Registro salvo não se edita nem se exclui.
+model PropostaHistoricoTipo {
+  id           Int      @id @default(autoincrement())
+  nome         String   @db.VarChar(80) // único sem distinguir maiúsculas: índice em lower(nome) na migration
+  descricao    String?  @db.VarChar(250)
+  ativo        Boolean  @default(true)
+  ordem        Int      @default(0)
+  criadoPorId  Int?     @map("criado_por_id") // User.id, sem FK: o histórico sobrevive ao usuário
+  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(6)
+  atualizadoEm DateTime @updatedAt @map("atualizado_em") @db.Timestamptz(6)
+
+  registros PropostaHistorico[]
+
+  @@map("proposta_historico_tipos")
+}
+
+model PropostaHistorico {
+  id            Int                   @id @default(autoincrement())
+  codemp        Int
+  codpro        Int
+  tipoId        Int                   @map("tipo_id")
+  tipo          PropostaHistoricoTipo @relation(fields: [tipoId], references: [id])
+  texto         String                @db.VarChar(4000)
+  /// {campo: {de, para, rotuloDe, rotuloPara}} dos campos da proposta (stapro, pripro, preent, hispro) que este registro mudou; nulo se nenhum.
+  alteracoes    Json?
+  criadoPorId   Int?                  @map("criado_por_id") // User.id, sem FK
+  criadoPorNome String                @map("criado_por_nome") @db.VarChar(150)
+  criadoEm      DateTime              @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  alvos       PropostaHistoricoAlvo[]
+  consultores PropostaHistoricoConsultor[]
+
+  @@index([codemp, codpro, criadoEm(sort: Desc)])
+  @@map("proposta_historicos")
+}
+
+model PropostaHistoricoAlvo {
+  id                   Int                 @id @default(autoincrement())
+  historicoId          Int                 @map("historico_id")
+  historico            PropostaHistorico   @relation(fields: [historicoId], references: [id], onDelete: Cascade)
+  /// "pasta_raiz" | "item" | "pasta" | "atividade"
+  tipoAlvo             String              @map("tipo_alvo") @db.VarChar(12)
+  seqite               Int?
+  estruturaAtividadeId Int?                @map("estrutura_atividade_id")
+  estruturaAtividade   EstruturaAtividade? @relation(fields: [estruturaAtividadeId], references: [id], onDelete: SetNull)
+  /// Cópia do nome no momento do registro: sobrevive se o nó for renomeado ou apagado.
+  rotulo               String              @db.VarChar(200)
+
+  @@index([historicoId])
+  @@map("proposta_historico_alvos")
+}
+
+model PropostaHistoricoConsultor {
+  id               Int               @id @default(autoincrement())
+  historicoId      Int               @map("historico_id")
+  historico        PropostaHistorico @relation(fields: [historicoId], references: [id], onDelete: Cascade)
+  codfor           Int
+  nome             String            @db.VarChar(150)
+  responsabilidade String?           @db.VarChar(500)
+
+  @@unique([historicoId, codfor])
+  @@map("proposta_historico_consultores")
 }
