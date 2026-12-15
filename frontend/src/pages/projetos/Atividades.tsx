@@ -9,7 +9,7 @@ import { usePadroesTela } from "../../components/ui/padroesFiltros/usePadroesTel
 import { IndicadoresProjetos, IndicadoresProjetosData, KpisAtividades, SituacaoKpi } from "../../components/projetos/IndicadoresProjetos";
 import { AtividadeDetalhe } from "../../components/projetos/AtividadeDetalhe";
 import { ModalObservacaoAtividade } from "../../components/projetos/ModalObservacaoAtividade";
-import { DescricaoDaEmAndamento, ROTA_AJUSTAR_DESCRICOES, useRecusaDeInicio } from "../../components/projetos/useRecusaDeInicio";
+import { DescricaoDaEmAndamento, ROTA_AJUSTAR_DESCRICOES, mensagemDePausadas, useRecusaDeInicio } from "../../components/projetos/useRecusaDeInicio";
 import { CalendarioAtividades } from "../../components/projetos/CalendarioAtividades";
 import { TimelineAtividades } from "../../components/projetos/TimelineAtividades";
 import { WorkloadConsultores } from "../../components/projetos/WorkloadConsultores";
@@ -543,23 +543,22 @@ export function Atividades() {
       // Regra de 1 atividade em andamento por consultor: arrastar um card pra "Em Andamento"
       // com outro já lá pausa o outro automaticamente — mesmo aviso que o botão Iniciar já
       // mostra (ver iniciarAtividade), pra não sumir uma atividade sem explicação.
-      if (data?.pausada) {
-        toast.mostrar(
-          `Atividade ${data.pausada.titulo} foi pausada para iniciar a Proposta ${alvo?.codpro ?? atividadeId}`,
-          "warning"
-        );
-      }
+      const avisoPausadas = mensagemDePausadas(data?.pausadas, alvo?.codpro ?? atividadeId);
+      if (avisoPausadas) toast.mostrar(avisoPausadas, "warning");
       // Só vem preenchido quando o card ENTROU em execução perto do teto (ver
       // avaliarEntradaEmExecucao) — arrastar pra qualquer outra raia nunca avisa.
       if (data?.aviso) toast.mostrar(data.aviso, "warning");
       // Saiu de execução DEPOIS do limite: o servidor cortou o fim no teto/expediente e o
       // tempo além disso não foi registrado — sem este aviso ele sumiria sem explicação.
       if (data?.fimCortado) toast.mostrar(data.fimCortado, "warning");
-      atualizarLinhas([atividadeId, data?.pausada?.id]);
+      atualizarLinhas([atividadeId, ...((data?.pausadas ?? []) as { id: number }[]).map((p) => p.id)]);
       carregarIndicadores();
     } catch (err: any) {
       setAtividades(anterior);
-      if (recusaDeInicio.tratarRecusa(err, (extras) => executarMovimentacao(atividadeId, novaColunaId, observacao, extras))) return;
+      if (
+        recusaDeInicio.tratarRecusa(err, (extras) => executarMovimentacao(atividadeId, novaColunaId, observacao, extras), `Proposta ${alvo?.codpro ?? atividadeId}`)
+      )
+        return;
       // Teto estourado volta 409 e é o caso mais provável aqui — o toast dá mais destaque
       // que a faixa de erro do topo, que passa despercebida depois de arrastar um card.
       const mensagem = err.response?.data?.error ?? "Falha ao mover atividade";
@@ -613,12 +612,8 @@ export function Atividades() {
     }
     try {
       const { data } = await axios.post(`/api/atividades/${atividadeId}/start`, daEmAndamento);
-      if (data.pausada) {
-        toast.mostrar(
-          `Atividade ${data.pausada.titulo} foi pausada para iniciar a Proposta ${alvo?.codpro ?? atividadeId}`,
-          "warning"
-        );
-      }
+      const avisoPausadas = mensagemDePausadas(data.pausadas, alvo?.codpro ?? atividadeId);
+      if (avisoPausadas) toast.mostrar(avisoPausadas, "warning");
       // Teto de horas perto do fim: a atividade iniciou, mas o consultor precisa saber
       // agora — descobrir só na hora de confirmar o apontamento seria tarde.
       if (data.aviso) toast.mostrar(data.aviso, "warning");
@@ -630,11 +625,11 @@ export function Atividades() {
       } finally {
         eventoDestaTela.current = false;
       }
-      atualizarLinhas([atividadeId, data.pausada?.id]);
+      atualizarLinhas([atividadeId, ...((data.pausadas ?? []) as { id: number }[]).map((p) => p.id)]);
       carregarIndicadores();
     } catch (err: any) {
       setAtividades(anterior);
-      if (!recusaDeInicio.tratarRecusa(err, (extras) => iniciarAtividade(atividadeId, extras))) {
+      if (!recusaDeInicio.tratarRecusa(err, (extras) => iniciarAtividade(atividadeId, extras), `Proposta ${alvo?.codpro ?? atividadeId}`)) {
         toast.mostrar(err.response?.data?.error ?? "Falha ao iniciar atividade", "destructive");
       }
     } finally {

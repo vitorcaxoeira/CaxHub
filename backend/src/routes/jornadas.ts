@@ -9,6 +9,7 @@ import {
 } from "../domain/contextoProjeto";
 import { MAX_DIAS_RETROATIVOS, diasRetroativosDoConsultor, janelaDoConsultor } from "../domain/janelaRetroativa";
 import { MAX_TOLERANCIA_TETO_MIN, toleranciaTetoDoConsultor } from "../domain/toleranciaTeto";
+import { chavesDoConsultor } from "../domain/configuracaoApontamento";
 import { criarEventoAuditoria, diffCampos } from "../audit/registrarEvento";
 import { ENTIDADES_AUDITORIA, EVENTOS_AUDITORIA } from "../audit/taxonomia";
 import { entidadeIdConsultor } from "../audit/identidadeEntidade";
@@ -78,6 +79,17 @@ function podeEditarRetroativo(
   const ehOProprio = ctx.contexto.consultor?.codemp === codemp && ctx.contexto.consultor?.codfor === codfor;
   if (ehOProprio) return false;
   return alvo.depexe != null ? gerenciaDepartamento(ctx.role, ctx.contexto, alvo.depexe) : ctx.role === "admin";
+}
+
+// As duas chaves de apontamento (editar os próprios apontamentos e execução simultânea) são só do
+// ADMIN — nem o líder do departamento as altera — e nunca no próprio registro do admin.
+function podeEditarChavesAdmin(
+  ctx: NonNullable<Awaited<ReturnType<typeof contextoDoUsuario>>>,
+  alvo: { depexe: number | null },
+  codemp: number,
+  codfor: number
+): boolean {
+  return ctx.role === "admin" && podeEditarRetroativo(ctx, alvo, codemp, codfor);
 }
 
 // Minutos desde a meia-noite, ou null. Aceita null/"" pra "não trabalha neste período".
@@ -169,10 +181,12 @@ jornadasRouter.get("/:codemp/:codfor", async (req: AuthenticatedRequest, res) =>
       codfor,
       podeVerConfiguracao: veConfiguracao,
       podeEditarConfiguracao: podeEditarRetroativo(ctx, alvo, codemp, codfor),
+      podeEditarChavesAdmin: podeEditarChavesAdmin(ctx, alvo, codemp, codfor),
       ...(veConfiguracao
         ? {
             diasRetroativos: await diasRetroativosDoConsultor(codemp, codfor),
             toleranciaTetoMin: await toleranciaTetoDoConsultor(codemp, codfor),
+            ...(await chavesDoConsultor(codemp, codfor)),
           }
         : {}),
       dias: DIAS_SEMANA.map((diaSemana) => {
@@ -291,6 +305,8 @@ jornadasRouter.put("/:codemp/:codfor", async (req: AuthenticatedRequest, res) =>
 // só hoje) e `toleranciaTetoMin` (folga do teto na confirmação de sessão). Os dois são opcionais,
 // mas ao menos um é obrigatório. Exceção a uma ordem da Diretoria, então só admin ou o líder do
 // departamento do consultor, nunca ele mesmo, e fica na auditoria com de/para.
+// `permiteEditarProprios` e `permiteExecucaoSimultanea` (booleanos, também opcionais) só o ADMIN altera:
+// o líder que os enviar com valor diferente do atual recebe 403.
 jornadasRouter.put("/:codemp/:codfor/configuracao-apontamento", async (req: AuthenticatedRequest, res) => {
   try {
     const codemp = Number(req.params.codemp);
@@ -301,8 +317,16 @@ jornadasRouter.put("/:codemp/:codfor/configuracao-apontamento", async (req: Auth
     }
     const dias = req.body?.diasRetroativos === undefined ? undefined : Number(req.body.diasRetroativos);
     const tolerancia = req.body?.toleranciaTetoMin === undefined ? undefined : Number(req.body.toleranciaTetoMin);
-    if (dias === undefined && tolerancia === undefined) {
-      res.status(400).json({ error: "Informe diasRetroativos e/ou toleranciaTetoMin" });
+    const lerBooleano = (v: unknown): boolean | undefined | null =>
+      v === undefined ? undefined : typeof v === "boolean" ? v : null; // null = tipo inválido
+    const editarProprios = lerBooleano(req.body?.permiteEditarProprios);
+    const execucaoSimultanea = lerBooleano(req.body?.permiteExecucaoSimultanea);
+    if (editarProprios === null || execucaoSimultanea === null) {
+      res.status(400).json({ error: "permiteEditarProprios e permiteExecucaoSimultanea devem ser verdadeiro ou falso" });
+      return;
+    }
+    if (dias === undefined && tolerancia === undefined && editarProprios === undefined && execucaoSimultanea === undefined) {
+      res.status(400).json({ error: "Informe ao menos um campo da configuração de apontamento" });
       return;
     }
     if (dias !== undefined && (!Number.isInteger(dias) || dias < 0 || dias > MAX_DIAS_RETROATIVOS)) {
@@ -330,12 +354,33 @@ jornadasRouter.put("/:codemp/:codfor/configuracao-apontamento", async (req: Auth
       return;
     }
 
-    const [diasAntes, toleranciaAntes] = await Promise.all([
+    const [diasAntes, toleranciaAntes, chavesAntes] = await Promise.all([
       diasRetroativosDoConsultor(codemp, codfor),
       toleranciaTetoDoConsultor(codemp, codfor),
+      chavesDoConsultor(codemp, codfor),
     ]);
+    // Reenviar o valor que já está gravado não é "alterar": a tela manda o card inteiro no Salvar do líder.
+    const mudaChave =
+      (editarProprios !== undefined && editarProprios !== chavesAntes.permiteEditarProprios) ||
+      (execucaoSimultanea !== undefined && execucaoSimultanea !== chavesAntes.permiteExecucaoSimultanea);
+    if (mudaChave && !podeEditarChavesAdmin(ctx, alvo, codemp, codfor)) {
+      res.status(403).json({ error: "Só o administrador pode alterar estas permissões — e nunca no próprio registro" });
+      return;
+    }
     const diasDepois = dias ?? diasAntes;
     const toleranciaDepois = tolerancia ?? toleranciaAntes;
+    const editarPropriosDepois = editarProprios ?? chavesAntes.permiteEditarProprios;
+    const execucaoSimultaneaDepois = execucaoSimultanea ?? chavesAntes.permiteExecucaoSimultanea;
+    const diffEditarProprios = diffCampos(
+      { permiteEditarProprios: "Pode editar os próprios apontamentos" },
+      { permiteEditarProprios: chavesAntes.permiteEditarProprios },
+      { permiteEditarProprios: editarPropriosDepois }
+    );
+    const diffSimultanea = diffCampos(
+      { permiteExecucaoSimultanea: "Pode executar atividades ao mesmo tempo" },
+      { permiteExecucaoSimultanea: chavesAntes.permiteExecucaoSimultanea },
+      { permiteExecucaoSimultanea: execucaoSimultaneaDepois }
+    );
     const diffDias = diffCampos({ diasRetroativos: "Dias retroativos" }, { diasRetroativos: diasAntes }, { diasRetroativos: diasDepois });
     const diffTolerancia = diffCampos(
       { toleranciaTetoMin: "Tolerância do teto (min)" },
@@ -346,13 +391,29 @@ jornadasRouter.put("/:codemp/:codfor/configuracao-apontamento", async (req: Auth
     await prisma.$transaction(async (tx) => {
       await tx.configuracaoApontamentoConsultor.upsert({
         where: { codemp_codfor: { codemp, codfor } },
-        create: { codemp, codfor, diasRetroativos: diasDepois, toleranciaTetoMin: toleranciaDepois, atualizadoPor: ctx.user.id },
-        update: { diasRetroativos: diasDepois, toleranciaTetoMin: toleranciaDepois, atualizadoPor: ctx.user.id },
+        create: {
+          codemp,
+          codfor,
+          diasRetroativos: diasDepois,
+          toleranciaTetoMin: toleranciaDepois,
+          permiteEditarProprios: editarPropriosDepois,
+          permiteExecucaoSimultanea: execucaoSimultaneaDepois,
+          atualizadoPor: ctx.user.id,
+        },
+        update: {
+          diasRetroativos: diasDepois,
+          toleranciaTetoMin: toleranciaDepois,
+          permiteEditarProprios: editarPropriosDepois,
+          permiteExecucaoSimultanea: execucaoSimultaneaDepois,
+          atualizadoPor: ctx.user.id,
+        },
       });
       // Um evento por assunto alterado, cada um com o seu de/para.
       for (const [diff, eventoTipo] of [
         [diffDias, EVENTOS_AUDITORIA.APONTAMENTO_RETROATIVO_ALTERADO],
         [diffTolerancia, EVENTOS_AUDITORIA.APONTAMENTO_TOLERANCIA_TETO_ALTERADA],
+        [diffEditarProprios, EVENTOS_AUDITORIA.APONTAMENTO_EDICAO_PROPRIA_ALTERADA],
+        [diffSimultanea, EVENTOS_AUDITORIA.APONTAMENTO_EXECUCAO_SIMULTANEA_ALTERADA],
       ] as const) {
         if (!diff.algumaMudanca) continue;
         await criarEventoAuditoria(
@@ -373,7 +434,14 @@ jornadasRouter.put("/:codemp/:codfor/configuracao-apontamento", async (req: Auth
       }
     });
 
-    res.json({ codemp, codfor, diasRetroativos: diasDepois, toleranciaTetoMin: toleranciaDepois });
+    res.json({
+      codemp,
+      codfor,
+      diasRetroativos: diasDepois,
+      toleranciaTetoMin: toleranciaDepois,
+      permiteEditarProprios: editarPropriosDepois,
+      permiteExecucaoSimultanea: execucaoSimultaneaDepois,
+    });
   } catch (error) {
     handleError(res, error, "configuracao-apontamento");
   }

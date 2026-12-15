@@ -5,6 +5,8 @@ import { prisma } from "../db/prisma";
 import { resolverContextoConsultor, podeExecutarAcao, consultoresFiltraveis, codforsDoTime } from "../domain/contextoProjeto";
 import { formatarMinutos, saldoDaAtividade } from "../domain/tetoAtividade";
 import { toleranciaTetoDoConsultor } from "../domain/toleranciaTeto";
+import { recusarSeForaDaJanela } from "../domain/janelaRetroativa";
+import { permiteEditarProprios } from "../domain/configuracaoApontamento";
 import { diaBrasilComoData, paraHoraBrasil } from "../domain/fusoBrasil";
 import {
   enfileirar,
@@ -677,6 +679,9 @@ apontamentosRouter.get("/sessoes-pendentes", async (req: AuthenticatedRequest, r
     const { role, contexto } = ctx;
     const meuCodfor = contexto.consultor?.codfor ?? null;
     const codforsPermitidos = role === "admin" ? null : await codforsDoTime(role, contexto);
+    // Chave da Meta diária (só o admin liga): o consultor mantém a própria sessão pendente.
+    const possoEditarMinhas =
+      contexto.consultor != null && meuCodfor != null && (await permiteEditarProprios(contexto.consultor.codemp, meuCodfor));
     // Vê mais de uma pessoa (e por isso precisa de nome/coluna/filtro de consultor na tela):
     // admin, sempre; gestor, quando tem pelo menos um departamento gerenciado.
     const mostrarConsultor = role === "admin" || contexto.departamentosGerenciados.length > 0;
@@ -886,6 +891,7 @@ apontamentosRouter.get("/sessoes-pendentes", async (req: AuthenticatedRequest, r
               souAdmin: role === "admin",
               souDono: s.atividade.codfor === meuCodfor,
               consultorNoMeuTime: codforsPermitidos?.has(s.atividade.codfor) ?? false,
+              permiteEditarProprios: possoEditarMinhas,
             }) === null,
           // Mesma previsão de erro acima, agora pro bloqueio de apontamento — confirmar essa
           // sessão vai recusar 409 (ver confirmarSessao).
@@ -1542,6 +1548,7 @@ apontamentosRouter.patch("/:id/sessao", requireRole("admin"), async (req: Authen
     const conflitos = await conflitosDoIntervalo(atividade.codemp, atividade.codfor, inicio, fim, {
       ignorarSessaoId: sessao.id,
       ignorarRatItemId: ratItem.id,
+      codpro: atividade.codpro,
     });
     if (conflitos.length > 0) {
       res.status(409).json({ error: mensagemDeConflito(conflitos) });
@@ -1649,13 +1656,15 @@ apontamentosRouter.patch("/:id/sessao", requireRole("admin"), async (req: Authen
   }
 });
 
-// PATCH /:id/sessao-pendente — manutenção de uma sessão AINDA NÃO confirmada, pelo admin ou pelo gestor do consultor (nunca na
-// própria sessão, ver motivoBloqueioManutencaoPendente). Dois modos: alterar data/início/fim/descrição, ou
+// PATCH /:id/sessao-pendente — manutenção de uma sessão AINDA NÃO confirmada, pelo admin ou pelo gestor do consultor (na própria
+// sessão só com a chave `permiteEditarProprios` da Meta diária, ver motivoBloqueioManutencaoPendente). Dois modos: alterar data/início/fim/descrição, ou
 // `dividirNaMeiaNoite` — o Senior aceita um dia por apontamento, então a sessão fica com o 1º dia (até 23:59) e cada dia seguinte
 // vira outra sessão pendente da mesma atividade. Nada vai ao Senior aqui: quem envia é a confirmação, que também é quem exige a
 // descrição — por isso ela é opcional nesta rota (em branco mantém a atual).
 //
 // Como na manutenção do admin, a janela de dias retroativos e o bloqueio de apontamento não valem: é correção de gestão.
+// Exceção: quando o consultor edita a PRÓPRIA sessão (chave ligada) ninguém aprova, então vale a janela de dias retroativos, no dia
+// original E nos novos, e o horário não pode ficar no futuro. O admin não passa por essas travas.
 apontamentosRouter.patch("/:id/sessao-pendente", async (req: AuthenticatedRequest, res) => {
   try {
     const sessaoId = Number(req.params.id);
@@ -1670,14 +1679,18 @@ apontamentosRouter.patch("/:id/sessao-pendente", async (req: AuthenticatedReques
     }
 
     const sessao = await prisma.atividadeSessaoExecucao.findUnique({ where: { id: sessaoId }, include: { atividade: true } });
+    const souDono = sessao != null && ctx.contexto.consultor?.codfor === sessao.atividade.codfor;
     // 404, e não 403: quem não pode também não descobre que o apontamento existe.
     const bloqueio =
       sessao &&
       motivoBloqueioManutencaoPendente({
         souAdmin: ctx.role === "admin",
-        souDono: ctx.contexto.consultor?.codfor === sessao.atividade.codfor,
+        souDono,
         consultorNoMeuTime: (await codforsDoTime(ctx.role, ctx.contexto))?.has(sessao.atividade.codfor) ?? false,
+        permiteEditarProprios: souDono && (await permiteEditarProprios(sessao.atividade.codemp, sessao.atividade.codfor)),
       });
+    // Edição da própria sessão por quem não é admin: sem gestor para aprovar, valem as travas abaixo.
+    const editandoAPropria = souDono && ctx.role !== "admin";
     if (!sessao || sessao.excluidaEm != null || bloqueio) {
       res.status(404).json({ error: "Apontamento não encontrado" });
       return;
@@ -1762,10 +1775,22 @@ apontamentosRouter.patch("/:id/sessao-pendente", async (req: AuthenticatedReques
           return;
         }
       }
+      if (editandoAPropria) {
+        if (trechos.some((t) => t.fim.getTime() > Date.now())) {
+          res.status(400).json({ error: "O horário não pode estar no futuro." });
+          return;
+        }
+        const foraDaJanela = await recusarSeForaDaJanela(atividade.codemp, atividade.codfor, [sessao.inicio, ...trechos.map((t) => t.inicio)]);
+        if (foraDaJanela) {
+          res.status(foraDaJanela.status).json(foraDaJanela.body);
+          return;
+        }
+      }
       // Conflito com outro apontamento do MESMO consultor, ignorando a própria sessão.
       for (const trecho of trechos) {
         const conflitos = await conflitosDoIntervalo(atividade.codemp, atividade.codfor, trecho.inicio, trecho.fim, {
           ignorarSessaoId: sessao.id,
+          codpro: atividade.codpro,
         });
         if (conflitos.length > 0) {
           res.status(409).json({ error: mensagemDeConflito(conflitos) });
@@ -1830,7 +1855,14 @@ apontamentosRouter.patch("/:id/sessao-pendente", async (req: AuthenticatedReques
             ...(horarioMudou ? { horario: { de, para, rotulo: "Data e horário" } } : {}),
             ...(descricaoMudou ? { descricao: { de: sessao.observacao, para: descricaoInformada, rotulo: "Descrição" } } : {}),
           },
-          metadata: { sessaoId, pendente: true, dividida: dividir, sessoesCriadas: criadas, codforDoConsultor: atividade.codfor },
+          metadata: {
+            sessaoId,
+            pendente: true,
+            dividida: dividir,
+            sessoesCriadas: criadas,
+            codforDoConsultor: atividade.codfor,
+            ...(editandoAPropria ? { proprio: true } : {}),
+          },
           correlationId: req.correlationId!,
         },
         tx

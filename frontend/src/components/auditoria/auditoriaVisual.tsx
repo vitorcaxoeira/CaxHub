@@ -514,6 +514,20 @@ export const CONFIG_EVENTO_AUDITORIA: Record<string, ConfigEvento> = {
     icone: IconeEdicao,
     resumo: (e) => `Alterou a tolerância do teto na confirmação — ${rotuloEntidade(e)}`,
   },
+  // Admin liberou (ou fechou) a edição da própria sessão pendente pelo consultor. De/para em `alteracoes`.
+  APONTAMENTO_EDICAO_PROPRIA_ALTERADA: {
+    tone: "warning",
+    rotuloGrupo: "Edição dos próprios apontamentos",
+    icone: IconeEdicao,
+    resumo: (e) => `Alterou a permissão de editar os próprios apontamentos — ${rotuloEntidade(e)}`,
+  },
+  // Admin liberou (ou fechou) a execução de atividades de propostas diferentes ao mesmo tempo.
+  APONTAMENTO_EXECUCAO_SIMULTANEA_ALTERADA: {
+    tone: "warning",
+    rotuloGrupo: "Execução simultânea",
+    icone: IconeEdicao,
+    resumo: (e) => `Alterou a permissão de executar atividades ao mesmo tempo — ${rotuloEntidade(e)}`,
+  },
   // Pedido de mudança nas 3 flags de configuração da proposta (Cronograma) e a decisão de
   // quem tem alçada — mesmo tom das outras 3 famílias de solicitação (warning/success/
   // destructive). A mudança da flag em si (aprovada) ainda gera o evento PRÓPRIO dela

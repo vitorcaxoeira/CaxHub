@@ -1204,6 +1204,8 @@ atividadesRouter.patch("/:id/mover", async (req: AuthenticatedRequest, res) => {
       observacao: req.body?.observacao,
       observacaoEmAndamento: req.body?.observacaoEmAndamento,
       sessaoEmAndamentoId: req.body?.sessaoEmAndamentoId,
+      emAndamentoVistas: req.body?.emAndamentoVistas,
+      interromper: req.body?.interromper,
     });
     if (decisao.recusa) {
       res.status(decisao.recusa.status).json(decisao.recusa.corpo);
@@ -1220,6 +1222,7 @@ atividadesRouter.patch("/:id/mover", async (req: AuthenticatedRequest, res) => {
       agora,
       observacaoFechamento: decisao.observacaoFechamento,
       observacaoDaPausada: decisao.observacaoDaPausada,
+      interromper: decisao.interromper,
     });
     await prisma.$transaction(operacoes);
 
@@ -1241,6 +1244,7 @@ atividadesRouter.patch("/:id/mover", async (req: AuthenticatedRequest, res) => {
       colunaId: colunaIdNovo,
       aviso: entradaEmExecucao?.mensagem ?? null,
       pausada: pausada ? { id: pausada.id, titulo: `Proposta ${pausada.codpro}` } : null,
+      pausadas: pausadas.map((p) => ({ id: p.id, titulo: `Proposta ${p.codpro}` })),
       // Preenchido só quando o card saiu de execução DEPOIS do limite e o fim foi cortado
       // nele — a tela avisa, senão o tempo some sem explicação.
       fimCortado: fimAjustadoParaLimite ? mensagemFimCortado(fimAjustadoParaLimite) : null,
@@ -1348,6 +1352,8 @@ atividadesRouter.post("/:id/start", async (req: AuthenticatedRequest, res) => {
       observacao: req.body?.observacao,
       observacaoEmAndamento: req.body?.observacaoEmAndamento,
       sessaoEmAndamentoId: req.body?.sessaoEmAndamentoId,
+      emAndamentoVistas: req.body?.emAndamentoVistas,
+      interromper: req.body?.interromper,
     });
     if (decisao.recusa) {
       res.status(decisao.recusa.status).json(decisao.recusa.corpo);
@@ -1370,6 +1376,7 @@ atividadesRouter.post("/:id/start", async (req: AuthenticatedRequest, res) => {
       agora,
       observacaoFechamento: decisao.observacaoFechamento,
       observacaoDaPausada: decisao.observacaoDaPausada,
+      interromper: decisao.interromper,
     });
 
     await prisma.$transaction(operacoes);
@@ -1387,6 +1394,7 @@ atividadesRouter.post("/:id/start", async (req: AuthenticatedRequest, res) => {
       colunaId: colunaEmAndamento.id,
       sessaoInicio: agora.toISOString(),
       pausada: pausada ? { id: pausada.id, titulo: `Proposta ${pausada.codpro}` } : null,
+      pausadas: pausadas.map((p) => ({ id: p.id, titulo: `Proposta ${p.codpro}` })),
       aviso: entrada.mensagem,
     });
   } catch (error) {
@@ -1467,44 +1475,47 @@ atividadesRouter.get("/minha-sessao-aberta", async (req: AuthenticatedRequest, r
     const meuCodfor = ctx.contexto.consultor?.codfor;
     // Usuário sem Consultor vinculado não executa atividade nenhuma — nada a vigiar.
     if (meuCodfor == null) {
-      res.json({ sessao: null });
+      res.json({ sessao: null, sessoes: [] });
       return;
     }
 
-    const sessao = await prisma.atividadeSessaoExecucao.findFirst({
+    // Normalmente uma só; mais de uma só com a execução simultânea ligada (Meta diária). `sessao` segue sendo a mais recente, para
+    // quem ainda lê um único valor; `sessoes` traz todas, da mais antiga para a mais nova.
+    const abertas = await prisma.atividadeSessaoExecucao.findMany({
       where: { fim: null, atividade: { codfor: meuCodfor } },
       include: { atividade: true },
+      orderBy: { inicio: "asc" },
     });
-    if (!sessao) {
-      res.json({ sessao: null });
+    if (abertas.length === 0) {
+      res.json({ sessao: null, sessoes: [] });
       return;
     }
+    const sessoes = [];
+    for (const sessao of abertas) {
+      // Se um `pagehide` tinha marcado esta sessão pra fechar, e o app está aqui perguntando
+      // por ela — o vigia só consulta isto de dentro do app rodando —, a intenção não se
+      // confirmou. É este cancelamento, e não nenhum estado guardado no navegador, que
+      // tolera o F5 (ver POST /:id/agendar-parada e sync/pararSessoesAoFecharPagina.ts).
+      if (sessao.fechamentoSolicitadoEm != null) {
+        await prisma.atividadeSessaoExecucao.update({
+          where: { id: sessao.id },
+          data: { fechamentoSolicitadoEm: null, fechamentoDetalhe: Prisma.DbNull },
+        });
+      }
 
-    // Se um `pagehide` tinha marcado esta sessão pra fechar, e o app está aqui perguntando
-    // por ela — o vigia só consulta isto de dentro do app rodando —, a intenção não se
-    // confirmou. É este cancelamento, e não nenhum estado guardado no navegador, que
-    // tolera o F5 (ver POST /:id/agendar-parada e sync/pararSessoesAoFecharPagina.ts).
-    if (sessao.fechamentoSolicitadoEm != null) {
-      await prisma.atividadeSessaoExecucao.update({
-        where: { id: sessao.id },
-        data: { fechamentoSolicitadoEm: null, fechamentoDetalhe: Prisma.DbNull },
-      });
-    }
-
-    const jornada = await prisma.jornadaConsultor.findUnique({
-      where: {
-        codemp_codfor_diaSemana: {
-          codemp: sessao.atividade.codemp,
-          codfor: sessao.atividade.codfor,
-          diaSemana: diaSemanaDaSessao(sessao.inicio),
+      const jornada = await prisma.jornadaConsultor.findUnique({
+        where: {
+          codemp_codfor_diaSemana: {
+            codemp: sessao.atividade.codemp,
+            codfor: sessao.atividade.codfor,
+            diaSemana: diaSemanaDaSessao(sessao.inicio),
+          },
         },
-      },
-    });
-    const limite = await limiteDaSessaoAberta(sessao, sessao.atividade, jornada);
-    const referencias = await referenciasDaAtividade(sessao.atividade);
+      });
+      const limite = await limiteDaSessaoAberta(sessao, sessao.atividade, jornada);
+      const referencias = await referenciasDaAtividade(sessao.atividade);
 
-    res.json({
-      sessao: {
+      sessoes.push({
         atividadeId: sessao.atividade.id,
         codpro: sessao.atividade.codpro,
         inicio: sessao.inicio.toISOString(),
@@ -1528,8 +1539,10 @@ atividadesRouter.get("/minha-sessao-aberta", async (req: AuthenticatedRequest, r
         itemDescricao: referencias.itemDescricao,
         interna: referencias.interna,
         nota: sessao.observacao?.trim() || null,
-      },
-    });
+      });
+    }
+
+    res.json({ sessao: sessoes[sessoes.length - 1], sessoes });
   } catch (error) {
     handleError(res, error, "minha-sessao-aberta");
   }

@@ -190,6 +190,7 @@ solicitacoesAjusteRouter.post("/", async (req: AuthenticatedRequest, res) => {
     const conflitos = await conflitosDoIntervalo(atividade.codemp, atividade.codfor, inicio, fim, {
       ignorarSessaoId: sessaoId,
       ignorarRatItemId: sessao.ratItemId ?? undefined,
+      codpro: atividade.codpro,
     });
     if (conflitos.length > 0) {
       res.status(409).json({ error: mensagemDeConflito(conflitos), conflitos });
@@ -481,6 +482,7 @@ async function decidirUma(
     const conflitos = await conflitosDoIntervalo(atividade.codemp, atividade.codfor, inicio, fim, {
       ignorarSessaoId: sessao.id,
       ignorarRatItemId: sessao.ratItemId ?? undefined,
+      codpro: atividade.codpro,
     });
     if (conflitos.length > 0) return { status: 409, body: { error: mensagemDeConflito(conflitos), conflitos } };
     const duracaoNova = Math.round((fim.getTime() - inicio.getTime()) / 60000);

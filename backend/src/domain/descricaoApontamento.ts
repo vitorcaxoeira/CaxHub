@@ -1,6 +1,7 @@
 import { prisma } from "../db/prisma";
 import { ContextoConsultor, podeExecutarAcao } from "./contextoProjeto";
 import { CODCLI_EMPRESA_PROPRIA } from "./propostasDominio";
+import { permiteExecucaoSimultanea } from "./configuracaoApontamento";
 
 // Descrição de apontamento (27/11/2026, pedido do gestor Alessandro trazido pelo Vitor): todo apontamento tem uma descrição escrita pelo PRÓPRIO
 // consultor, com contexto. Regra (decisão do Vitor): pelo menos 30 caracteres e DIFERENTE da descrição da atividade, que passa a ser mostrada
@@ -173,11 +174,36 @@ export interface PedidoDeMovimentacao {
   /** Descrição da OUTRA atividade em andamento, que este início pausa, e a sessão a que ela pertence. */
   observacaoEmAndamento?: unknown;
   sessaoEmAndamentoId?: unknown;
+  /** Só com a chave de execução simultânea: as sessões abertas que o consultor VIU na lista (confere se ela mudou) e as que escolheu interromper. */
+  emAndamentoVistas?: unknown;
+  interromper?: unknown;
+}
+
+/** Uma atividade em execução do mesmo consultor, como a tela a mostra ao pedir a escolha (execução simultânea). */
+export interface EmExecucaoParaEscolha {
+  sessaoId: number;
+  atividadeId: number;
+  titulo: string;
+  codpro: number;
+  /** Mesma proposta da que vai iniciar: não pode seguir em execução junto, é interrompida obrigatoriamente. */
+  mesmaProposta: boolean;
+  /** Proposta interna: interromper não exige descrição (a sessão herda a da atividade). */
+  interna: boolean;
+  inicio: string;
+  descricaoAtividade: string | null;
+  itemDescricao: string | null;
+  nota: string | null;
 }
 
 export type DecisaoDeMovimentacao =
   | { recusa: { status: number; corpo: Record<string, unknown> } }
-  | { recusa: null; observacaoFechamento: string | null; observacaoDaPausada: { sessaoId: number; texto: string } | null };
+  | {
+      recusa: null;
+      observacaoFechamento: string | null;
+      observacaoDaPausada: { sessaoId: number; texto: string } | null;
+      /** Execução simultânea: as sessões escolhidas para interromper, cada uma com o texto que o consultor escreveu. */
+      interromper: { sessaoId: number; texto: string }[];
+    };
 
 const textoDigitado = (valor: unknown) => (typeof valor === "string" ? valor.trim() : "");
 
@@ -193,6 +219,7 @@ export async function avaliarDescricaoDaMovimentacao(pedido: PedidoDeMovimentaca
   const { atividade, souDono, abreSessao } = pedido;
   let observacaoFechamento: string | null = null;
   let observacaoDaPausada: { sessaoId: number; texto: string } | null = null;
+  const interromper: { sessaoId: number; texto: string }[] = [];
 
   // 1) A movimentação fecha uma sessão desta atividade: o dono precisa descrevê-la (o digitado ou a nota que ele já salvou).
   const sessaoAberta = await prisma.atividadeSessaoExecucao.findFirst({ where: { atividadeId: atividade.id, fim: null } });
@@ -203,11 +230,18 @@ export async function avaliarDescricaoDaMovimentacao(pedido: PedidoDeMovimentaca
     observacaoFechamento = digitado || null;
   }
 
-  if (!abreSessao) return { recusa: null, observacaoFechamento, observacaoDaPausada };
+  if (!abreSessao) return { recusa: null, observacaoFechamento, observacaoDaPausada, interromper };
 
   // 2) Vai abrir sessão: o consultor não pode ter apontamento pendente sem descrição.
   const pendentes = await sessoesSemDescricao(atividade.codfor);
   if (pendentes.length > 0) return { recusa: { status: 409, corpo: respostaDescricaoPendente(pendentes.length, souDono) } };
+
+  // 3) Execução simultânea ligada (Meta diária, só o admin liga): em vez de pausar tudo, ele escolhe quais interromper.
+  if (souDono && (await permiteExecucaoSimultanea(atividade.codemp, atividade.codfor))) {
+    const escolha = await avaliarEscolhaDeExecucaoSimultanea(pedido);
+    if ("recusa" in escolha) return escolha;
+    return { recusa: null, observacaoFechamento, observacaoDaPausada, interromper: escolha.interromper };
+  }
 
   // 3) Há outra atividade dele em andamento, que vai ser pausada: ele conta o que fez nela ANTES de iniciar a nova.
   if (souDono) {
@@ -246,7 +280,84 @@ export async function avaliarDescricaoDaMovimentacao(pedido: PedidoDeMovimentaca
     }
   }
 
-  return { recusa: null, observacaoFechamento, observacaoDaPausada };
+  return { recusa: null, observacaoFechamento, observacaoDaPausada, interromper };
+}
+
+const idsDoCorpo = (valor: unknown): Set<number> | null =>
+  Array.isArray(valor) ? new Set(valor.map(Number).filter((n) => Number.isInteger(n))) : null;
+
+/**
+ * Execução simultânea: com outras atividades do consultor em execução, o início só segue depois que ele viu a lista e escolheu quais
+ * interromper. Recusa com 409 `escolher_em_andamento` (e a lista) quando ele ainda não viu, quando a lista mudou desde que viu (outro
+ * monitor, parada automática), ou quando deixou em execução uma da MESMA proposta. Cada interrompida (fora as de proposta interna) precisa
+ * da descrição do que foi feito, pela mesma regra de sempre.
+ */
+async function avaliarEscolhaDeExecucaoSimultanea(
+  pedido: PedidoDeMovimentacao
+): Promise<DecisaoDeMovimentacao | { interromper: { sessaoId: number; texto: string }[] }> {
+  const { atividade } = pedido;
+  const abertas = await prisma.atividadeSessaoExecucao.findMany({
+    where: { fim: null, atividadeId: { not: atividade.id }, atividade: { codfor: atividade.codfor } },
+    include: { atividade: true },
+    orderBy: { inicio: "asc" },
+  });
+  if (abertas.length === 0) return { interromper: [] };
+
+  const referencias = await carregarReferencias(abertas.map((s) => s.atividade));
+  const lista: EmExecucaoParaEscolha[] = abertas.map((s) => {
+    const ref = referencias(s.atividade);
+    return {
+      sessaoId: s.id,
+      atividadeId: s.atividadeId,
+      titulo: `Proposta ${s.atividade.codpro}`,
+      codpro: s.atividade.codpro,
+      mesmaProposta: s.atividade.codemp === atividade.codemp && s.atividade.codpro === atividade.codpro,
+      interna: ref.interna,
+      inicio: s.inicio.toISOString(),
+      descricaoAtividade: ref.descricaoAtividade,
+      itemDescricao: ref.itemDescricao,
+      nota: s.observacao,
+    };
+  });
+  const pedirEscolha = (error: string): DecisaoDeMovimentacao => ({
+    recusa: { status: 409, corpo: { codigo: "escolher_em_andamento", error, emAndamento: lista } },
+  });
+
+  const vistas = idsDoCorpo(pedido.emAndamentoVistas);
+  if (!vistas) {
+    const n = abertas.length;
+    return pedirEscolha(`Você tem ${n} ${n === 1 ? "atividade" : "atividades"} em execução. Escolha quais interromper antes de iniciar outra.`);
+  }
+  if (vistas.size !== abertas.length || !abertas.every((s) => vistas.has(s.id))) {
+    return pedirEscolha("As atividades em execução mudaram desde que você abriu a lista. Confira de novo antes de iniciar.");
+  }
+
+  // [{ sessaoId, observacao }] — o texto do que foi feito em cada uma interrompida.
+  const escolhidas = new Map<number, string>();
+  if (Array.isArray(pedido.interromper)) {
+    for (const item of pedido.interromper) {
+      const sessaoId = Number((item as { sessaoId?: unknown })?.sessaoId);
+      if (Number.isInteger(sessaoId)) escolhidas.set(sessaoId, textoDigitado((item as { observacao?: unknown })?.observacao));
+    }
+  }
+
+  const interromper: { sessaoId: number; texto: string }[] = [];
+  for (const item of lista) {
+    const escolhida = escolhidas.has(item.sessaoId);
+    if (item.mesmaProposta && !escolhida) {
+      return pedirEscolha(`A atividade em execução da proposta ${item.codpro} é da mesma proposta e precisa ser interrompida para iniciar esta.`);
+    }
+    if (!escolhida) continue;
+    const texto = escolhidas.get(item.sessaoId) ?? "";
+    // Interna em execução é interrompida sem pergunta: a sessão herda a descrição da atividade.
+    if (!item.interna) {
+      const sessao = abertas.find((s) => s.id === item.sessaoId)!;
+      const erro = erroDaDescricao(texto, referencias(sessao.atividade));
+      if (erro) return recusarDescricao(`Proposta ${item.codpro}: ${erro}`);
+    }
+    interromper.push({ sessaoId: item.sessaoId, texto });
+  }
+  return { interromper };
 }
 
 /** Corpo do 409 de início bloqueado, para a tela mostrar a mensagem e o botão que leva a Meus Apontamentos. */

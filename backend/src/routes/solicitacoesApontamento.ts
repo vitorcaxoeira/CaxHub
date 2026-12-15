@@ -182,7 +182,9 @@ solicitacoesApontamentoRouter.post("/", async (req: AuthenticatedRequest, res) =
       return;
     }
 
-    const conflitos = await conflitosDoIntervalo(atividade.codemp, atividade.codfor, inicio, fim);
+    const conflitos = await conflitosDoIntervalo(atividade.codemp, atividade.codfor, inicio, fim, {
+      codpro: atividade.codpro,
+    });
     if (conflitos.length > 0) {
       res.status(409).json({ error: mensagemDeConflito(conflitos), conflitos });
       return;
@@ -508,6 +510,7 @@ async function decidirUma(id: number, opts: OpcoesDecisao, req: AuthenticatedReq
     // conflito que o consultor não conseguiu enviar.
     const conflitos = await conflitosDoIntervalo(atividade.codemp, atividade.codfor, inicio, fim, {
       ignorarSolicitacaoId: id,
+      codpro: atividade.codpro,
     });
     if (conflitos.length > 0) return { status: 409, body: { error: mensagemDeConflito(conflitos), conflitos } };
   }

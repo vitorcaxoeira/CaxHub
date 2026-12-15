@@ -131,6 +131,11 @@ export const EVENTOS_AUDITORIA = {
   // Tolerância (minutos) do teto na confirmação de sessões, por consultor. Mesma entidade e mesmo
   // de/para do evento acima. Ver domain/toleranciaTeto.ts.
   APONTAMENTO_TOLERANCIA_TETO_ALTERADA: "APONTAMENTO_TOLERANCIA_TETO_ALTERADA",
+  // Chaves da Meta diária ligadas só pelo admin: o consultor editar a própria sessão pendente e
+  // executar atividades de propostas diferentes ao mesmo tempo. Mesma entidade e de/para dos
+  // eventos acima. Ver domain/configuracaoApontamento.ts.
+  APONTAMENTO_EDICAO_PROPRIA_ALTERADA: "APONTAMENTO_EDICAO_PROPRIA_ALTERADA",
+  APONTAMENTO_EXECUCAO_SIMULTANEA_ALTERADA: "APONTAMENTO_EXECUCAO_SIMULTANEA_ALTERADA",
 
   // Módulo Gestão de Solicitações — Solicitações de Viagem. Entidade própria (SOLICITACAO_VIAGEM);
   // quando há proposta vinculada o evento também leva codemp/codpro e aparece no histórico dela.

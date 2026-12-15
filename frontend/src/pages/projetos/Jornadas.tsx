@@ -74,6 +74,12 @@ export function Jornadas() {
   const [toleranciaTetoSalva, setToleranciaTetoSalva] = useState(5);
   const [podeVerConfiguracao, setPodeVerConfiguracao] = useState(false);
   const [podeEditarConfiguracao, setPodeEditarConfiguracao] = useState(false);
+  // As duas permissões abaixo só o ADMIN liga (e nunca no próprio registro): `podeEditarChavesAdmin` vem da API.
+  const [permiteEditarProprios, setPermiteEditarProprios] = useState(false);
+  const [permiteEditarPropriosSalvo, setPermiteEditarPropriosSalvo] = useState(false);
+  const [permiteExecucaoSimultanea, setPermiteExecucaoSimultanea] = useState(false);
+  const [permiteExecucaoSimultaneaSalvo, setPermiteExecucaoSimultaneaSalvo] = useState(false);
+  const [podeEditarChavesAdmin, setPodeEditarChavesAdmin] = useState(false);
   const [salvandoConfiguracao, setSalvandoConfiguracao] = useState(false);
 
   useEffect(() => {
@@ -108,6 +114,11 @@ export function Jornadas() {
         setToleranciaTetoSalva(data.toleranciaTetoMin ?? 5);
         setPodeVerConfiguracao(data.podeVerConfiguracao === true);
         setPodeEditarConfiguracao(data.podeEditarConfiguracao === true);
+        setPermiteEditarProprios(data.permiteEditarProprios === true);
+        setPermiteEditarPropriosSalvo(data.permiteEditarProprios === true);
+        setPermiteExecucaoSimultanea(data.permiteExecucaoSimultanea === true);
+        setPermiteExecucaoSimultaneaSalvo(data.permiteExecucaoSimultanea === true);
+        setPodeEditarChavesAdmin(data.podeEditarChavesAdmin === true);
         setErro(null);
       })
       .catch((err) => setErro(err.response?.data?.error ?? "Falha ao carregar a jornada"))
@@ -161,9 +172,15 @@ export function Jornadas() {
       await axios.put(`/api/jornadas/${selecionado.codemp}/${selecionado.codfor}/configuracao-apontamento`, {
         diasRetroativos: dias,
         toleranciaTetoMin: tolerancia,
+        // Quem não é admin não envia as permissões: o servidor as recusaria (403) mesmo com o valor igual ao gravado.
+        ...(podeEditarChavesAdmin ? { permiteEditarProprios, permiteExecucaoSimultanea } : {}),
       });
       setDiasRetroativosSalvo(dias);
       setToleranciaTetoSalva(tolerancia);
+      if (podeEditarChavesAdmin) {
+        setPermiteEditarPropriosSalvo(permiteEditarProprios);
+        setPermiteExecucaoSimultaneaSalvo(permiteExecucaoSimultanea);
+      }
       toast.mostrar(`Configuração de apontamento de ${selecionado.nome} salva.`, "success");
     } catch (err) {
       const mensagem = axios.isAxiosError(err) ? err.response?.data?.error : null;
@@ -348,7 +365,44 @@ export function Jornadas() {
                 <span className="text-sm text-muted">minutos</span>
               </div>
             </div>
+
+            <div>
+              <p className="text-sm font-medium text-foreground">Editar os próprios apontamentos</p>
+              <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-muted">
+                <input
+                  type="checkbox"
+                  checked={permiteEditarProprios}
+                  onChange={(e) => setPermiteEditarProprios(e.target.checked)}
+                  disabled={!podeEditarChavesAdmin}
+                  className="mt-0.5 accent-primary"
+                />
+                <span>
+                  {selecionado.nome} pode alterar as próprias <span className="text-foreground">sessões pendentes</span> em Apontamentos
+                  (data, horário e descrição), pelo ID da sessão. Vale a janela de dias retroativos.
+                </span>
+              </label>
+            </div>
+
+            <div>
+              <p className="text-sm font-medium text-foreground">Execução simultânea</p>
+              <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-muted">
+                <input
+                  type="checkbox"
+                  checked={permiteExecucaoSimultanea}
+                  onChange={(e) => setPermiteExecucaoSimultanea(e.target.checked)}
+                  disabled={!podeEditarChavesAdmin}
+                  className="mt-0.5 accent-primary"
+                />
+                <span>
+                  {selecionado.nome} pode manter <span className="text-foreground">atividades de propostas diferentes em execução ao
+                  mesmo tempo</span> e apontar no mesmo horário nelas. Ao iniciar outra, escolhe quais interromper.
+                </span>
+              </label>
+            </div>
           </div>
+          {!podeEditarChavesAdmin && (
+            <p className="mt-3 text-[12px] text-muted">As duas últimas permissões só o administrador altera, e nunca no próprio registro.</p>
+          )}
 
           {podeEditarConfiguracao ? (
             <div className="mt-4 flex justify-end">
@@ -356,7 +410,10 @@ export function Jornadas() {
                 onClick={salvarConfiguracao}
                 disabled={
                   salvandoConfiguracao ||
-                  (diasRetroativos === String(diasRetroativosSalvo) && toleranciaTeto === String(toleranciaTetoSalva))
+                  (diasRetroativos === String(diasRetroativosSalvo) &&
+                    toleranciaTeto === String(toleranciaTetoSalva) &&
+                    permiteEditarProprios === permiteEditarPropriosSalvo &&
+                    permiteExecucaoSimultanea === permiteExecucaoSimultaneaSalvo)
                 }
                 className="rounded-md bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
