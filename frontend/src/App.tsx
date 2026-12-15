@@ -50,6 +50,7 @@ import { Aprovacoes } from "./pages/projetos/Aprovacoes";
 import { MeusApontamentos } from "./pages/projetos/MeusApontamentos";
 import { Alocacao } from "./pages/projetos/Alocacao";
 import { GestaoPropostas } from "./pages/projetos/GestaoPropostas";
+import { HistoricoTipos } from "./pages/projetos/HistoricoTipos";
 import { Eficiencia } from "./pages/projetos/Eficiencia";
 import { MinhasAcoes } from "./pages/projetos/MinhasAcoes";
 import { MeuPlano } from "./pages/projetos/MeuPlano";
@@ -376,6 +377,10 @@ export default function App() {
                   (Sidebar, `gestorOuAdmin` + `ouPapeis`) e o exigirAcessoGestaoPropostas do backend. Ao mudar quem entra, ampliar as três camadas. */}
               <Route element={<RequireGestorOuAdmin papeis={["comercial"]} />}>
                 <Route path="/projetos/gestao-propostas" element={<GestaoPropostas />} />
+              </Route>
+              {/* Tipos de Histórico (15/12/2026): o cadastro dos tipos de registro do Histórico da proposta, só do admin (routes/gestaoPropostas.ts: exigirAdmin). */}
+              <Route element={<RequireRole roles={["admin"]} />}>
+                <Route path="/projetos/gestao-propostas/tipos-historico" element={<HistoricoTipos />} />
               </Route>
               {/* Comercial › Gestão de Metas: admin ou gestor do departamento 2 (Comercial). Gestor não é Role (vem de
                   DepartamentoGestor), então a guarda é dinâmica. Em sincronia com o item do menu (Sidebar, `gestorComercial`) e o

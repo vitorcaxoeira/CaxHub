@@ -18,6 +18,7 @@ import { useSincronizarErp } from "../../hooks/useSincronizarErp";
 import { formatHoras } from "../../utils/horas";
 import { formatMoeda } from "../../utils/moeda";
 import { AvisoFechavel } from "../../components/ui/AvisoFechavel";
+import { ModalHistoricoProposta } from "../../components/gestaoPropostas/ModalHistoricoProposta";
 
 // Gestão Propostas (09/11/2026): gestão das propostas — o que foi vendido × o que as RATs executaram, o que é faturável, e as ações que mudam a
 // SITUAÇÃO da proposta (Finalizar: Em Execução -> Executada; Em Execução: Executada -> Em Execução). A mudança só vale quando o Senior confirma:
@@ -102,6 +103,7 @@ interface AcoesGestao {
   estaSincronizando: (chave: string) => boolean;
   podeMudarSituacao: boolean;
   pedirAcao: (row: PropostaRow, acao: Acao) => void;
+  abrirHistorico: (row: PropostaRow) => void;
 }
 
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
@@ -378,6 +380,8 @@ const COLUNAS: DefColuna<PropostaRow, AcoesGestao>[] = [
               <DropdownMenu.Item onSelect={() => a.sincronizar(row)} disabled={a.estaSincronizando(chave)}>
                 {a.estaSincronizando(chave) ? "Sincronizando..." : "Sinc. ERP"}
               </DropdownMenu.Item>
+              {/* Histórico (15/12/2026): registros do que foi alinhado com o cliente / passado ao suporte; vale para todos que veem a tela. */}
+              <DropdownMenu.Item onSelect={() => a.abrirHistorico(row)}>Histórico</DropdownMenu.Item>
               {/* Ações de situação: só o admin (o backend recusa os demais com 403). Líder e papel comercial ficam só com o Sinc. ERP. */}
               {a.podeMudarSituacao && (
                 <DropdownMenu.Item onSelect={() => a.pedirAcao(row, "finalizar")} disabled={motivoFinalizar != null} title={motivoFinalizar ?? undefined}>
@@ -902,6 +906,7 @@ export function GestaoPropostas() {
   }
 
   const [alvo, setAlvo] = useState<{ row: PropostaRow; acao: Acao } | null>(null);
+  const [historicoDe, setHistoricoDe] = useState<PropostaRow | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [erroAcao, setErroAcao] = useState<string | null>(null);
 
@@ -1052,6 +1057,7 @@ export function GestaoPropostas() {
               setErroAcao(null);
               setAlvo({ row, acao });
             },
+            abrirHistorico: setHistoricoDe,
           }}
           chaveLinha={(r) => `${r.codemp}-${r.codpro}`}
           detalhe={(r) => (
@@ -1069,6 +1075,17 @@ export function GestaoPropostas() {
           exportavel="gestao-propostas"
           imprimir={{ titulo }}
           pdf={{ titulo, arquivo: "gestao-propostas" }}
+        />
+      )}
+
+      {historicoDe && (
+        <ModalHistoricoProposta
+          proposta={{ codemp: historicoDe.codemp, codpro: historicoDe.codpro, cliente: historicoDe.cliente, despro: historicoDe.despro }}
+          onFechar={(alterou) => {
+            setHistoricoDe(null);
+            // Status, prioridade, previsão e histórico da proposta podem ter mudado: busca a lista de novo.
+            if (alterou) carregar();
+          }}
         />
       )}
 

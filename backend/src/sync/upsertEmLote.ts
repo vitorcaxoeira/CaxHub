@@ -45,6 +45,11 @@ export interface OpcoesUpsertEmLote {
   /** Linhas por INSERT. Default 1000 (Vitor sugeriu 100 — já captura ~97% do ganho; 1000 é
    * grátis, com 8x de margem sob o teto de parâmetros). Nunca ultrapassa esse teto. */
   tamanhoLote?: number;
+  /**
+   * Colunas (snake_case, fora da PK) que entram no INSERT mas NUNCA no DO UPDATE: o Senior preenche só na criação da linha e, depois,
+   * o valor é do CaxHub (ex.: stapro/pripro/preent/hispro da proposta, 15/12/2026). Omitir = todas as colunas são atualizadas (o normal).
+   */
+  colunasSoNaCriacao?: string[];
 }
 
 export interface ResultadoUpsertEmLote {
@@ -109,11 +114,7 @@ export async function upsertEmLote(linhas: LinhaUpsert[], opcoes: OpcoesUpsertEm
   for (const linha of linhas) porChave.set(linha.chave, linha);
   const linhasUnicas = [...porChave.values()];
 
-  const colunasNaoPk = opcoes.colunas.filter((c) => !opcoes.colunasPk.includes(c.nome));
-  const setUpdate = [
-    ...colunasNaoPk.map((c) => `"${c.nome}" = EXCLUDED."${c.nome}"`),
-    ...(opcoes.carimbo ? ['"visto_em_sync" = EXCLUDED."visto_em_sync"', '"removido_em_senior" = NULL'] : []),
-  ];
+  const setUpdate = montarSetUpdate(opcoes);
   if (setUpdate.length === 0) {
     throw new Error(`upsertEmLote(${opcoes.tabela}): nenhuma coluna fora da PK pra atualizar — DO UPDATE ficaria vazio`);
   }
@@ -138,6 +139,15 @@ export async function upsertEmLote(linhas: LinhaUpsert[], opcoes: OpcoesUpsertEm
   }
 
   return { linhasProcessadas: linhasUnicas.length, lotes };
+}
+
+/** As atribuições do DO UPDATE SET: toda coluna fora da PK e fora de `colunasSoNaCriacao`, mais o carimbo de varredura quando há. */
+export function montarSetUpdate(opcoes: Pick<OpcoesUpsertEmLote, "colunas" | "colunasPk" | "colunasSoNaCriacao" | "carimbo">): string[] {
+  const colunasNaoPk = opcoes.colunas.filter((c) => !opcoes.colunasPk.includes(c.nome) && !(opcoes.colunasSoNaCriacao ?? []).includes(c.nome));
+  return [
+    ...colunasNaoPk.map((c) => `"${c.nome}" = EXCLUDED."${c.nome}"`),
+    ...(opcoes.carimbo ? ['"visto_em_sync" = EXCLUDED."visto_em_sync"', '"removido_em_senior" = NULL'] : []),
+  ];
 }
 
 async function executarLote(
@@ -175,7 +185,7 @@ async function diagnosticarFalha(
   }
 }
 
-function montarStatement(
+export function montarStatement(
   opcoes: OpcoesUpsertEmLote,
   lote: LinhaUpsert[],
   colunasInsert: string[],

@@ -127,6 +127,20 @@ export function priproLabel(pripro: number | null): string {
   return PRIPRO_LABELS[pripro] ?? `Prioridade ${pripro}`;
 }
 
+// Domínio "USU_StaPro" do Senior (status do projeto/proposta). Desde 15/12/2026 o campo é do CaxHub (ver CAMPOS_DO_CAXHUB em sync/propostaSync.ts).
+export const STAPRO_LABELS: Record<number, string> = {
+  1: "Novo",
+  2: "Agendado",
+  3: "Iniciada",
+  4: "Em Homologação",
+  5: "Parado",
+  6: "Comercial",
+};
+export function staproLabel(stapro: number | null): string {
+  if (stapro === null) return "—";
+  return STAPRO_LABELS[stapro] ?? `Status ${stapro}`;
+}
+
 // Domínio "USU_LDepExe" do Senior (departamento executor) — presente tanto em
 // Proposta quanto em PropostaItem (mesmo domínio, granularidades diferentes).
 export const DEPEXE_LABELS: Record<number, string> = {

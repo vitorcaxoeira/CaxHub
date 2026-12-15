@@ -185,7 +185,9 @@ const groups: NavGroup[] = [
       { to: "/projetos/alocacao", label: "Alocação", gestorOuAdmin: true },
       // Gestão das propostas (horas × RAT, faturável, ações de situação só do admin). Admin, papel comercial e qualquer líder de departamento (que
       // vê só os departamentos dele). Em sincronia com o RequireGestorOuAdmin de App.tsx e o exigirAcessoGestaoPropostas de routes/gestaoPropostas.ts.
-      { to: "/projetos/gestao-propostas", label: "Gestão Propostas", gestorOuAdmin: true, ouPapeis: ["comercial"] },
+      { to: "/projetos/gestao-propostas", label: "Gestão Propostas", gestorOuAdmin: true, ouPapeis: ["comercial"], end: true },
+      // Cadastro dos tipos do registro de Histórico da proposta (15/12/2026): só o admin. Em sincronia com o RequireRole de App.tsx e o exigirAdmin do backend.
+      { to: "/projetos/gestao-propostas/tipos-historico", label: "Tipos de Histórico", roles: ["admin"] },
       { to: "/projetos/auditoria", label: "Auditoria", gestorOuAdmin: true },
       // Descontos abatidos da nota dos consultores. Cada item traz o próprio filtro (`descontos`): o consultor vê só os lançamentos e
       // parcelas dele; o gestor de área, os do time; admin e administrativo administram.
@@ -431,6 +433,7 @@ const ICONE_DA_ROTA: Record<string, LucideIcon> = {
   "/projetos/descontos/parcelas": ListChecks,
   "/projetos/descontos/fechamentos": CalendarCheck,
   "/projetos/descontos/tipos": Tags,
+  "/projetos/gestao-propostas/tipos-historico": Tags,
   "/bonificacao": CalendarCheck,
   "/bonificacao/resultados": ListChecks,
   "/bonificacao/horas-kyria": Timer,
