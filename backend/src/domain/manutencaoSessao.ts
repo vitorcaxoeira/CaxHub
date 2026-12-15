@@ -1,5 +1,5 @@
 // Regras puras da manutenção de sessão: a já confirmada (PATCH /apontamentos/:id/sessao, só admin) e a ainda pendente de
-// confirmação (PATCH /apontamentos/:id/sessao-pendente, admin e gestor do consultor). Ficam à parte do router para serem testáveis sem Prisma nem rede.
+// confirmação (PATCH /apontamentos/:id/sessao-pendente, admin, gestor do consultor e o próprio consultor com a chave ligada). Ficam à parte do router para serem testáveis sem Prisma nem rede.
 
 import { doDiaBrasil, paraHoraBrasil } from "./fusoBrasil";
 
@@ -57,9 +57,15 @@ export function motivoBloqueioManutencao(ctx: {
 
 // Sessão ainda NÃO confirmada: o admin mantém qualquer uma; o gestor, as dos consultores do time dele — nunca a própria, que
 // segue pelo "Pedir ajuste de horário" para ninguém aprovar o próprio horário. Mesma função na listagem e no PATCH. `null` = pode.
-export function motivoBloqueioManutencaoPendente(ctx: { souAdmin: boolean; souDono: boolean; consultorNoMeuTime: boolean }): string | null {
+// A chave `permiteEditarProprios` (Meta diária, só o admin liga) libera o dono em sessão pendente própria.
+export function motivoBloqueioManutencaoPendente(ctx: {
+  souAdmin: boolean;
+  souDono: boolean;
+  consultorNoMeuTime: boolean;
+  permiteEditarProprios?: boolean;
+}): string | null {
   if (ctx.souAdmin) return null;
-  if (ctx.souDono) return "Na sua própria sessão, use \"Pedir ajuste de horário\".";
+  if (ctx.souDono) return ctx.permiteEditarProprios ? null : "Na sua própria sessão, use \"Pedir ajuste de horário\".";
   if (!ctx.consultorNoMeuTime) return "Somente o administrador ou o gestor do consultor pode alterar a sessão.";
   return null;
 }

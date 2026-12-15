@@ -16,6 +16,10 @@ import { CampoDescricaoApontamento } from "./CampoDescricaoApontamento";
 //
 // Só o teto de horas continua encerrando na hora, sem pergunta: ali não há o que responder,
 // as horas acabaram, e liberar mais é autorização do gestor.
+//
+// Com a execução simultânea liberada (Meta diária) pode haver mais de uma sessão aberta. O vigia guarda todas e trata UMA por vez
+// (`sessao`): a de teto vencido primeiro, depois a de limite vencido mais antigo; as demais esperam a vez, e o fechar da página
+// agenda a parada de cada uma.
 
 interface SessaoVigiada {
   atividadeId: number;
@@ -63,7 +67,7 @@ function formatarContagem(ms: number): string {
 }
 
 export function VigiaFimDeJornada() {
-  const [sessao, setSessao] = useState<SessaoVigiada | null>(null);
+  const [sessoes, setSessoes] = useState<SessaoVigiada[]>([]);
   const [minutos, setMinutos] = useState(15);
   const [enviando, setEnviando] = useState(false);
   // Passo 2 do alerta: quem clica "Encerrar agora" descreve o que fez, igual ao Parar
@@ -76,12 +80,12 @@ export function VigiaFimDeJornada() {
   // não volta. A chave inclui o início, pra uma sessão NOVA poder ser encerrada depois.
   const encerrando = useRef<string | null>(null);
 
-  // Espelha `sessao` a cada render pro listener de `pagehide` (registrado uma vez só, ver
-  // abaixo) sempre ler a sessão ATUAL no instante do fechamento — sem isto, o listener
-  // fecharia sobre a sessão de quando a página abriu, mesma classe de bug do commit
+  // Espelha `sessoes` a cada render pro listener de `pagehide` (registrado uma vez só, ver
+  // abaixo) sempre ler as sessões ATUAIS no instante do fechamento — sem isto, o listener
+  // fecharia sobre as sessões de quando a página abriu, mesma classe de bug do commit
   // 6464c34 desta semana (closure obsoleta presa num efeito com `[]` de dependência).
-  const sessaoRef = useRef<SessaoVigiada | null>(null);
-  sessaoRef.current = sessao;
+  const sessoesRef = useRef<SessaoVigiada[]>([]);
+  sessoesRef.current = sessoes;
 
   // O navegador não distingue "fechei a aba" de "dei F5" — os dois disparam `pagehide`.
   // Por isso isto NÃO para a atividade: só avisa o servidor "posso estar fechando"
@@ -101,16 +105,17 @@ export function VigiaFimDeJornada() {
   // autentica por header Authorization (sendBeacon não deixa setar headers).
   useEffect(() => {
     function aoFechar(e: PageTransitionEvent) {
-      const atual = sessaoRef.current;
-      if (!atual) return;
       const token = localStorage.getItem("token");
       if (!token) return;
-      fetch(`/api/atividades/${atual.atividadeId}/agendar-parada`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ persisted: e.persisted, visibilityState: document.visibilityState, rota: location.pathname }),
-        keepalive: true,
-      }).catch(() => {});
+      // Uma chamada por sessão aberta: cada uma é cancelada pelo servidor se alguma página do app voltar a perguntar por ela.
+      for (const atual of sessoesRef.current) {
+        fetch(`/api/atividades/${atual.atividadeId}/agendar-parada`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ persisted: e.persisted, visibilityState: document.visibilityState, rota: location.pathname }),
+          keepalive: true,
+        }).catch(() => {});
+      }
     }
     window.addEventListener("pagehide", aoFechar);
     return () => window.removeEventListener("pagehide", aoFechar);
@@ -119,7 +124,7 @@ export function VigiaFimDeJornada() {
   const consultar = useCallback(async () => {
     try {
       const { data } = await axios.get("/api/atividades/minha-sessao-aberta");
-      setSessao(data.sessao);
+      setSessoes(Array.isArray(data.sessoes) ? data.sessoes : data.sessao ? [data.sessao] : []);
     } catch {
       // Silencioso de propósito: é um vigia de fundo em toda tela do sistema. Falha de
       // rede aqui não pode virar erro na cara de quem está fazendo outra coisa.
@@ -153,11 +158,24 @@ export function VigiaFimDeJornada() {
   }, [consultar]);
 
   // Relógio de 1s só enquanto há sessão vigiada — é o que faz a contagem regressiva andar.
+  const temSessao = sessoes.length > 0;
   useEffect(() => {
-    if (!sessao) return;
+    if (!temSessao) return;
     const intervalo = setInterval(() => setAgora(Date.now()), 1000);
     return () => clearInterval(intervalo);
-  }, [sessao]);
+  }, [temSessao]);
+
+  // A sessão tratada agora: com limite vencido, a de teto primeiro (encerra sem perguntar) e depois a de limite mais antigo; sem
+  // nenhuma vencida, a primeira (só serve para a contagem e o fechar da página, que olham a lista inteira).
+  const sessao = (() => {
+    const vencidas = sessoes.filter((s) => s.limite != null && agora >= new Date(s.limite).getTime());
+    vencidas.sort(
+      (a, b) =>
+        Number(b.motivo === "teto_atingido") - Number(a.motivo === "teto_atingido") ||
+        new Date(a.limite!).getTime() - new Date(b.limite!).getTime()
+    );
+    return vencidas[0] ?? sessoes[0] ?? null;
+  })();
 
   const limiteMs = sessao?.limite ? new Date(sessao.limite).getTime() : null;
   const prazoMs = sessao?.prazoResposta ? new Date(sessao.prazoResposta).getTime() : null;
@@ -200,7 +218,7 @@ export function VigiaFimDeJornada() {
           observacao: texto,
         });
         if (data?.encerrada) toast.mostrar(`Proposta ${sessao.codpro}: ${data.mensagem}`, "warning");
-        setSessao(null);
+        setSessoes((atuais) => atuais.filter((s) => s.atividadeId !== sessao.atividadeId));
         setDescrevendo(false);
         setObservacao("");
         avisarSessaoAlterada();

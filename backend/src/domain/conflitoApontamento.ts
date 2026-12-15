@@ -1,5 +1,6 @@
 import { prisma } from "../db/prisma";
 import { doDiaBrasil, paraHoraBrasil } from "./fusoBrasil";
+import { permiteExecucaoSimultanea } from "./configuracaoApontamento";
 
 // Conflito de horário de um apontamento: o consultor não pode ter trabalhado duas coisas
 // no mesmo intervalo. Consultado no envio de uma solicitação avulsa e de novo na aprovação
@@ -19,6 +20,11 @@ import { doDiaBrasil, paraHoraBrasil } from "./fusoBrasil";
 //
 // O recorte é por CONSULTOR, não por atividade: trabalhar duas coisas ao mesmo tempo
 // atravessa propostas, e é justamente o caso que a hora dobrada esconde.
+//
+// Exceção, por consultor: com a chave `permiteExecucaoSimultanea` ligada (Meta diária, só o admin
+// liga) e a proposta do intervalo informada em `opcoes.codpro`, o que está em OUTRA proposta deixa
+// de ser conflito — a mesma proposta continua conflitando. A chave vale pelo estado ATUAL: se for
+// desligada depois, uma sessão já sobreposta volta a acusar conflito quando alguém a ajustar.
 
 export interface ConflitoApontamento {
   origem: "sessao" | "apontamento" | "solicitacao_pendente";
@@ -73,14 +79,20 @@ export async function conflitosDoIntervalo(
   // `ignorarSessaoId` pula a sessão; `ignorarRatItemId` pula o apontamento que ELA gerou.
   // Os dois andam juntos ao corrigir o horário de um apontamento já confirmado: sem o
   // segundo, o pedido colide com o próprio RatItem e nunca passa.
-  opcoes: { ignorarSolicitacaoId?: number; ignorarSessaoId?: number; ignorarRatItemId?: number } = {}
+  opcoes: { ignorarSolicitacaoId?: number; ignorarSessaoId?: number; ignorarRatItemId?: number; codpro?: number } = {}
 ): Promise<ConflitoApontamento[]> {
+  const soMesmaProposta = opcoes.codpro != null && (await permiteExecucaoSimultanea(codemp, codfor));
+  // Só o que é da mesma proposta conta quando a chave está ligada; sem proposta conhecida, conta (na dúvida, conflita).
+  const contaConflito = (codproDoOutro: number | null | undefined) =>
+    !soMesmaProposta || codproDoOutro == null || codproDoOutro === opcoes.codpro;
+
   const atividadesDoConsultor = await prisma.atividadeConsultor.findMany({
     where: { codemp, codfor },
     select: { id: true, codpro: true, seqite: true },
   });
   const idsAtividade = atividadesDoConsultor.map((a) => a.id);
   const rotuloAtividade = new Map(atividadesDoConsultor.map((a) => [a.id, `proposta ${a.codpro}, item ${a.seqite}`]));
+  const propostaDaAtividade = new Map(atividadesDoConsultor.map((a) => [a.id, a.codpro]));
 
   const [sessoes, ratItens, pendentes] = await Promise.all([
     idsAtividade.length > 0
@@ -120,6 +132,7 @@ export async function conflitosDoIntervalo(
   const conflitos: ConflitoApontamento[] = [];
 
   for (const s of sessoes) {
+    if (!contaConflito(propostaDaAtividade.get(s.atividadeId))) continue;
     if (!seSobrepoem(inicio, fim, s.inicio, s.fim!)) continue;
     conflitos.push({
       origem: "sessao",
@@ -131,6 +144,7 @@ export async function conflitosDoIntervalo(
 
   for (const r of ratItens) {
     if (r.datati == null || r.horini == null || r.horfim == null) continue;
+    if (!contaConflito(r.codpro)) continue;
     const rInicio = instanteDoRatItem(r.datati, r.horini);
     const rFim = instanteDoRatItem(r.datati, r.horfim);
     if (!seSobrepoem(inicio, fim, rInicio, rFim)) continue;
@@ -143,6 +157,7 @@ export async function conflitosDoIntervalo(
   }
 
   for (const p of pendentes) {
+    if (!contaConflito(propostaDaAtividade.get(p.atividadeId))) continue;
     if (!seSobrepoem(inicio, fim, p.inicioSolicitado, p.fimSolicitado)) continue;
     conflitos.push({
       origem: "solicitacao_pendente",

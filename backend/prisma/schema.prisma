@@ -1101,6 +1101,12 @@ model ConfiguracaoApontamentoConsultor {
   // Sem linha na tabela vale o mesmo 5 (domain/toleranciaTeto.ts).
   toleranciaTetoMin Int @default(5)
 
+  // Chaves ligadas SÓ pelo admin (Meta diária). Padrão desligado: sem linha na tabela vale false.
+  // permiteEditarProprios: o consultor mantém a própria sessão PENDENTE em Meus Apontamentos.
+  // permiteExecucaoSimultanea: mais de uma atividade em execução e mesmo horário em propostas diferentes.
+  permiteEditarProprios     Boolean @default(false)
+  permiteExecucaoSimultanea Boolean @default(false)
+
   atualizadoEm  DateTime @updatedAt
   atualizadoPor Int?
   usuario       User?    @relation(fields: [atualizadoPor], references: [id], onDelete: SetNull)

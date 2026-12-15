@@ -2,7 +2,7 @@ import axios from "axios";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AtividadeKanban } from "../../components/projetos/KanbanBoard";
 import { ModalObservacaoAtividade } from "../../components/projetos/ModalObservacaoAtividade";
-import { DescricaoDaEmAndamento, ROTA_AJUSTAR_DESCRICOES, useRecusaDeInicio } from "../../components/projetos/useRecusaDeInicio";
+import { DescricaoDaEmAndamento, ROTA_AJUSTAR_DESCRICOES, mensagemDePausadas, useRecusaDeInicio } from "../../components/projetos/useRecusaDeInicio";
 import {
   DetalheVigiaAlerta,
   EVENTO_SESSAO_ALTERADA,
@@ -224,8 +224,11 @@ function Pilula({
   onParar,
   onEditarNota,
   onExpandir,
+  outras = 0,
 }: {
   atividade: AtividadeKanban | null;
+  /** Quantas OUTRAS atividades estão em execução junto (execução simultânea liberada na Meta diária). */
+  outras?: number;
   processando: boolean;
   onParar: (a: AtividadeKanban) => void;
   onEditarNota: (a: AtividadeKanban) => void;
@@ -242,6 +245,7 @@ function Pilula({
           </span>
           <span data-tauri-drag-region className="min-w-0 flex-1 truncate text-xs text-foreground" title={atividade.cliente}>
             {atividade.codpro} · {atividade.cliente}
+            {outras > 0 && <span className="ml-1 text-muted" title="Outras atividades em execução. Expanda para ver.">+{outras}</span>}
           </span>
           <span
             data-tauri-drag-region
@@ -351,8 +355,8 @@ export function JanelaFlutuante() {
   const recusaDeInicio = useRecusaDeInicio(() => abrirNoNavegador(`${window.location.origin}${ROTA_AJUSTAR_DESCRICOES}`));
   // Espelham estado pra serem lidos dentro de timers e callbacks de longa vida (sem closure velha).
   const prefsRef = useRef<Preferencias | null>(null);
-  // undefined = ainda não carregou; null = carregou e nada estava em execução.
-  const emAndamentoAnteriorRef = useRef<{ id: number; codpro: number } | null | undefined>(undefined);
+  // undefined = ainda não carregou; lista vazia = carregou e nada estava em execução.
+  const emAndamentoAnteriorRef = useRef<{ id: number; codpro: number }[] | undefined>(undefined);
   const silenciarAteRef = useRef(0);
   const [codfor, setCodfor] = useState<number | null>(null);
   const [semAcesso, setSemAcesso] = useState(false);
@@ -422,19 +426,26 @@ export function JanelaFlutuante() {
   // parada no navegador, pausada porque outra foi iniciada lá, ou encerrada pelo servidor. Sem
   // este aviso o cronômetro some da janela e a pessoa só percebe olhando.
   function avisarSeEncerradaFora(lista: AtividadeKanban[]) {
-    const atual = lista.find((a) => a.coluna?.nome === RAIA_EM_ANDAMENTO && a.sessaoAtualInicio) ?? null;
-    const anterior = emAndamentoAnteriorRef.current;
-    emAndamentoAnteriorRef.current = atual ? { id: atual.id, codpro: atual.codpro } : null;
-    if (!anterior) return; // primeira leitura, ou nada estava em execução
-    if (atual && atual.id === anterior.id) return;
+    const atuais = lista.filter((a) => a.coluna?.nome === RAIA_EM_ANDAMENTO && a.sessaoAtualInicio);
+    const anteriores = emAndamentoAnteriorRef.current;
+    emAndamentoAnteriorRef.current = atuais.map((a) => ({ id: a.id, codpro: a.codpro }));
+    if (!anteriores) return; // primeira leitura
+    const idsAtuais = new Set(atuais.map((a) => a.id));
+    const idsAnteriores = new Set(anteriores.map((a) => a.id));
+    const encerradas = anteriores.filter((a) => !idsAtuais.has(a.id));
+    if (encerradas.length === 0) return;
     if (Date.now() < silenciarAteRef.current) return;
     if (!estaNoApp() || prefsRef.current?.alertasJornada !== true) return;
-    void notificar(
-      "CaxHub",
-      atual
-        ? `Proposta ${anterior.codpro} foi pausada: a Proposta ${atual.codpro} foi iniciada fora desta janela.`
-        : `Proposta ${anterior.codpro} não está mais em execução: foi parada fora desta janela.`
-    );
+    // Uma nova que não estava na leitura anterior = foi iniciada fora desta janela (e as encerradas foram pausadas por ela).
+    const nova = atuais.find((a) => !idsAnteriores.has(a.id)) ?? null;
+    for (const anterior of encerradas) {
+      void notificar(
+        "CaxHub",
+        nova
+          ? `Proposta ${anterior.codpro} foi pausada: a Proposta ${nova.codpro} foi iniciada fora desta janela.`
+          : `Proposta ${anterior.codpro} não está mais em execução: foi parada fora desta janela.`
+      );
+    }
   }
 
   const carregar = useCallback(async () => {
@@ -478,10 +489,12 @@ export function JanelaFlutuante() {
     };
   }, [codfor, carregar]);
 
-  const emAndamento = useMemo(
-    () => linhas.find((a) => a.coluna?.nome === RAIA_EM_ANDAMENTO && a.sessaoAtualInicio) ?? null,
+  // Normalmente uma; mais de uma só com a execução simultânea liberada pelo admin (Meta diária).
+  const emExecucao = useMemo(
+    () => linhas.filter((a) => a.coluna?.nome === RAIA_EM_ANDAMENTO && a.sessaoAtualInicio),
     [linhas]
   );
+  const emAndamento = emExecucao[0] ?? null;
   const aFazer = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return linhas
@@ -502,7 +515,7 @@ export function JanelaFlutuante() {
   // a atividade em execução muda (começou, parou, trocou).
   const semAtividadeDesdeRef = useRef(Date.now());
   const ultimoAvisoRef = useRef(0);
-  const idEmAndamento = emAndamento?.id ?? null;
+  const idEmAndamento = emExecucao.map((a) => a.id).join(",");
   useEffect(() => {
     semAtividadeDesdeRef.current = Date.now();
     ultimoAvisoRef.current = 0;
@@ -572,16 +585,15 @@ export function JanelaFlutuante() {
     setProcessando(a.id);
     try {
       const { data } = await axios.post(`/api/atividades/${a.id}/start`, daEmAndamento);
-      if (data.pausada) {
-        toast.mostrar(`Atividade ${data.pausada.titulo} foi pausada para iniciar a Proposta ${a.codpro}`, "warning");
-      }
+      const avisoPausadas = mensagemDePausadas(data.pausadas, a.codpro);
+      if (avisoPausadas) toast.mostrar(avisoPausadas, "warning");
       if (data.aviso) toast.mostrar(data.aviso, "warning");
       // Iniciar fora do expediente cria uma sessão com limite já vencido: o vigia precisa
       // consultar agora pra abrir o alerta, não só no próximo tique de 30s.
       avisarSessaoAlterada();
       await carregar();
     } catch (err: any) {
-      if (!recusaDeInicio.tratarRecusa(err, (extras) => void iniciar(a, extras))) {
+      if (!recusaDeInicio.tratarRecusa(err, (extras) => void iniciar(a, extras), `Proposta ${a.codpro}`)) {
         toast.mostrar(err.response?.data?.error ?? "Falha ao iniciar atividade", "destructive");
       }
       await carregar();
@@ -712,6 +724,7 @@ export function JanelaFlutuante() {
             onParar={pedirParada}
             onEditarNota={pedirNota}
             onExpandir={() => setModo("expandida")}
+            outras={Math.max(0, emExecucao.length - 1)}
           />
         </div>
       ) : (
@@ -723,13 +736,16 @@ export function JanelaFlutuante() {
             </div>
           ) : (
             <>
-              {emAndamento ? (
-                <CartaoEmAndamento
-                  atividade={emAndamento}
-                  processando={processando === emAndamento.id}
-                  onParar={pedirParada}
-                  onEditarNota={pedirNota}
-                />
+              {emExecucao.length > 0 ? (
+                emExecucao.map((a) => (
+                  <CartaoEmAndamento
+                    key={a.id}
+                    atividade={a}
+                    processando={processando === a.id}
+                    onParar={pedirParada}
+                    onEditarNota={pedirNota}
+                  />
+                ))
               ) : (
                 <div className="rounded-lg border border-dashed border-border p-3 text-center text-xs text-muted">
                   Nenhuma atividade em andamento

@@ -6,6 +6,7 @@ import { entidadeIdAtividade } from "../audit/identidadeEntidade";
 import { limiteDaSessaoAberta, MotivoLimite } from "./limiteSessao";
 import { diaSemanaDaSessao } from "./jornadaConsultor";
 import { MAX_DESCRICAO, descricaoHerdada, referenciasDaAtividade } from "./descricaoApontamento";
+import { permiteExecucaoSimultanea } from "./configuracaoApontamento";
 
 // Nomes reais das raias do quadro (ver backend/prisma/seed.ts) — mesma regra de negócio
 // espelhada em frontend/src/lib/atividade-acoes.ts. Duas runtimes diferentes (sem pacote
@@ -89,12 +90,19 @@ export interface ContextoMovimentacao {
   // da sessão de propósito: se a que estava em andamento já tiver sido fechada por outro
   // caminho, o texto não cai numa sessão diferente da que o consultor descreveu.
   observacaoDaPausada?: { sessaoId: number; texto: string } | null;
+  // Execução simultânea (Meta diária, só o admin liga): as sessões abertas que o consultor ESCOLHEU interromper ao iniciar esta,
+  // cada uma com o texto que ele escreveu. Com a chave ligada só elas (e as da mesma proposta) são pausadas; as demais seguem abertas.
+  interromper?: { sessaoId: number; texto: string }[] | null;
 }
 
 export interface AtividadePausada {
   id: number;
   codpro: number;
 }
+
+// Mesma proposta = mesma empresa e mesmo número: duas atividades dela não rodam juntas, nem com a execução simultânea ligada.
+const mesmaProposta = (a: { codemp: number; codpro: number }, b: { codemp: number; codpro: number }) =>
+  a.codemp === b.codemp && a.codpro === b.codpro;
 
 export interface FimAjustadoParaLimite {
   // Quantos minutos além do limite foram descartados ao cortar o fim da sessão.
@@ -135,7 +143,7 @@ export interface ResultadoMovimentacao {
 // chama decide quando/como executar (um array próprio, ou combinado com outra chamada
 // desta mesma função, ex.: pausar uma atividade pra iniciar outra na mesma transação).
 export async function montarOperacoesMovimentacao(ctx: ContextoMovimentacao): Promise<ResultadoMovimentacao> {
-  const { atividade, colunaAnterior, colunaNova, usuarioId, origemSessao, correlationId, agora, observacaoFechamento, origemEvento, motivoParada, gatilhoParada, observacaoDaPausada } = ctx;
+  const { atividade, colunaAnterior, colunaNova, usuarioId, origemSessao, correlationId, agora, observacaoFechamento, origemEvento, motivoParada, gatilhoParada, observacaoDaPausada, interromper } = ctx;
 
   const sessaoAbertaAntes = await prisma.atividadeSessaoExecucao.findFirst({
     where: { atividadeId: atividade.id, fim: null },
@@ -273,12 +281,21 @@ export async function montarOperacoesMovimentacao(ctx: ContextoMovimentacao): Pr
   // Bug real corrigido em 13/08/2026: só o /start tinha essa checagem: arrastar um segundo
   // card pelo quadro (drag-and-drop, sem passar pelo /start) abria uma segunda sessão sem
   // fechar a primeira.
+  //
+  // Exceção por consultor (`permiteExecucaoSimultanea`, Meta diária): com a chave ligada só pausa as sessões que o consultor escolheu
+  // interromper (`interromper`) e as da MESMA proposta, sempre — mesmo que o caminho não tenha passado pela pergunta (defesa). As de
+  // outras propostas seguem abertas.
   const pausadas: AtividadePausada[] = [];
   if (colunaNova.contaComoExecucao) {
-    const sessoesDeOutras = await prisma.atividadeSessaoExecucao.findMany({
+    const simultanea = await permiteExecucaoSimultanea(atividade.codemp, atividade.codfor);
+    const escolhidas = new Map((interromper ?? []).map((i) => [i.sessaoId, i.texto]));
+    const todasAbertas = await prisma.atividadeSessaoExecucao.findMany({
       where: { fim: null, atividadeId: { not: atividade.id }, atividade: { codfor: atividade.codfor } },
       include: { atividade: { include: { coluna: true } } },
     });
+    const sessoesDeOutras = simultanea
+      ? todasAbertas.filter((s) => escolhidas.has(s.id) || mesmaProposta(s.atividade, atividade))
+      : todasAbertas;
 
     if (sessoesDeOutras.length > 0) {
       const colunaAFazer = await prisma.quadroColuna.findFirst({ where: { nome: RAIA_A_FAZER } });
@@ -316,7 +333,9 @@ export async function montarOperacoesMovimentacao(ctx: ContextoMovimentacao): Pr
         const duracaoOutraMin = Math.round((fimOutra.getTime() - sessaoOutra.inicio.getTime()) / 60000);
         // Mesma regra do fechamento principal acima: o que o consultor digitou agora pra
         // ESTA sessão ou a nota já salva nela; senão, só a interna herda a da atividade.
-        const textoDaPausada = observacaoDaPausada?.sessaoId === sessaoOutra.id ? observacaoDaPausada.texto.trim() : "";
+        const textoDaPausada = (
+          escolhidas.get(sessaoOutra.id) ?? (observacaoDaPausada?.sessaoId === sessaoOutra.id ? observacaoDaPausada.texto : "")
+        ).trim();
         const observacaoOutra =
           textoDaPausada || sessaoOutra.observacao?.trim() || descricaoHerdada(await referenciasDaAtividade(atividadeOutra));
 
@@ -355,7 +374,9 @@ export async function montarOperacoesMovimentacao(ctx: ContextoMovimentacao): Pr
               coluna: nomeColunaOutra,
               duracaoMinutos: duracaoOutraMin,
               observacao: observacaoOutra,
-              motivo: "Pausada automaticamente: o mesmo consultor iniciou outra atividade.",
+              motivo: simultanea
+                ? "Interrompida ao iniciar outra atividade (execução simultânea)."
+                : "Pausada automaticamente: o mesmo consultor iniciou outra atividade.",
             },
           })
         );
