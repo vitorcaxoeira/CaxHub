@@ -62,8 +62,35 @@ export interface ItemBarra {
   /** Linha pequena sob o rótulo (ex.: "12 pessoas"). */
   detalhe?: string;
   cor?: CorSerie;
-  /** Valor de comparação (ex.: ano anterior): barra fina em cinza sob a principal. */
+  /** Valor de comparação (ex.: ano anterior): barra laranja (cor de aviso do tema) com trilho claro, logo sob a principal.
+   * Com ao menos um item comparado, a lista vira "modo comparação": linhas zebradas e, no lugar do número anterior, o selo de variação
+   * (▲ +346% / ▼ -46% / NOVO). O número anterior fica no tooltip e na legenda (LegendaComparacao) do card. */
   anterior?: number | null;
+}
+
+/** Selo (pílula) de variação do valor contra o anterior: ▲ verde, ▼ vermelho, "NOVO" (azul) quando não havia nada antes. */
+function SeloVariacao({ valor, anterior }: { valor: number | null; anterior: number }) {
+  const v = valor ?? 0;
+  const pilula = (cor: string, children: ReactNode) => (
+    <span
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-semibold tabular-nums"
+      style={{ color: cor, background: `color-mix(in srgb, ${cor} 14%, transparent)` }}
+    >
+      {children}
+    </span>
+  );
+  if (anterior === 0) return v === 0 ? null : pilula("var(--info)", <span className="font-bold tracking-wide">NOVO</span>);
+  const pct = Math.round(((v - anterior) / Math.abs(anterior)) * 100);
+  if (pct === 0) return pilula("var(--muted)", "= 0%");
+  const subiu = pct > 0;
+  return pilula(
+    subiu ? "var(--success)" : "var(--destructive)",
+    <>
+      <span aria-hidden className="text-[8px]">{subiu ? "▲" : "▼"}</span>
+      {subiu ? "+" : ""}
+      {pct}%
+    </>
+  );
 }
 
 export function BarrasH({
@@ -87,26 +114,33 @@ export function BarrasH({
   const { ref, rola, estilo } = useAlturaDeLinhas<HTMLUListElement>(linhasVisiveis, lista.length);
   if (!lista.length) return <VazioRh>{vazio}</VazioRh>;
   const max = maximo ?? Math.max(...lista.map((i) => Math.max(Math.abs(i.valor ?? 0), Math.abs(i.anterior ?? 0))), 1);
+  const comparando = lista.some((i) => i.anterior != null);
   return (
     <ul
       ref={ref}
-      className={cn("space-y-2", rola && "relative -mx-1 overflow-y-auto px-1 pr-3")}
+      className={cn(comparando ? "space-y-1.5" : "space-y-2", rola && cn("relative -mx-1 overflow-y-auto px-1", comparando ? "pr-1.5" : "pr-3"))}
       style={estilo}
       tabIndex={rola ? 0 : undefined}
     >
-      {lista.map((i) => {
+      {lista.map((i, idx) => {
         const pct = Math.min(100, (Math.abs(i.valor ?? 0) / max) * 100);
         const abrir = aoClicar?.(i);
         const Raiz = abrir ? "button" : "div";
         const texto = i.texto ?? (i.valor == null ? "—" : formato(i.valor));
         const comparado = i.anterior == null ? "" : ` (anterior: ${formato(i.anterior)})`;
         return (
-          <li key={i.rotulo} title={abrir ? `${i.rotulo}: ${texto}${comparado}. Ver os dados de origem` : `${i.rotulo}: ${texto}${comparado}`}>
+          <li
+            key={i.rotulo}
+            // Cada linha é um "cartão" com contorno; o zebrado é só um tom levemente mais escuro nas linhas pares.
+            className={cn(comparando && "rounded-lg border border-border px-3 py-2")}
+            style={comparando && idx % 2 === 1 ? { background: "color-mix(in srgb, var(--foreground) 3.5%, var(--surface))" } : undefined}
+            title={abrir ? `${i.rotulo}: ${texto}${comparado}. Ver os dados de origem` : `${i.rotulo}: ${texto}${comparado}`}>
             <Raiz
               type={abrir ? "button" : undefined}
               onClick={abrir}
               className={cn(
-                "grid w-full grid-cols-[minmax(0,13rem)_1fr_auto] items-center gap-3 text-left text-[12.5px]",
+                "grid w-full items-center text-left text-[12.5px]",
+                comparando ? "grid-cols-[minmax(0,12rem)_1fr_4rem_5.5rem] gap-2.5" : "grid-cols-[minmax(0,13rem)_1fr_auto] gap-3",
                 abrir && "-mx-1 cursor-pointer rounded px-1 py-0.5 hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               )}
             >
@@ -114,20 +148,21 @@ export function BarrasH({
               <p className="truncate text-foreground">{i.rotulo}</p>
               {i.detalhe && <p className="truncate text-[11px] text-muted">{i.detalhe}</p>}
             </div>
-            <div className="space-y-0.5">
-              <div className="h-2.5 overflow-hidden rounded-full bg-surface-2">
+            <div className="space-y-1">
+              <div className={cn("h-2.5 overflow-hidden rounded-full", !comparando && "bg-surface-2")} style={comparando ? { background: "color-mix(in srgb, var(--foreground) 10%, transparent)" } : undefined}>
                 <div className="h-full rounded-full transition-[width]" style={{ width: `${pct}%`, background: COR[i.cor ?? "primary"] }} />
               </div>
               {i.anterior != null && (
-                <div className="h-1 overflow-hidden rounded-full">
-                  <div className="h-full rounded-full transition-[width]" style={{ width: `${Math.min(100, (Math.abs(i.anterior) / max) * 100)}%`, background: COR.muted }} />
+                <div className="h-1.5 overflow-hidden rounded-full" style={{ background: "color-mix(in srgb, var(--warning) 18%, transparent)" }}>
+                  <div className="h-full rounded-full transition-[width]" style={{ width: `${Math.min(100, (Math.abs(i.anterior) / max) * 100)}%`, background: COR.warning }} />
                 </div>
               )}
             </div>
-            <span className={cn("min-w-14 text-right font-medium tabular-nums text-foreground", abrir && "underline decoration-dotted underline-offset-2")}>
+            <span className={cn("min-w-14 text-right font-medium tabular-nums text-foreground", comparando && "min-w-0 leading-tight", abrir && "underline decoration-dotted underline-offset-2")}>
               {texto}
-              {i.anterior != null && <span className="block text-[11px] font-normal text-muted">ant. {formato(i.anterior)}</span>}
+              {i.anterior != null && <span className="mt-0.5 block text-[11px] font-medium" style={{ color: COR.warning }}>{formato(i.anterior)}</span>}
             </span>
+            {comparando && <span className="flex justify-center">{i.anterior != null && <SeloVariacao valor={i.valor} anterior={i.anterior} />}</span>}
             </Raiz>
           </li>
         );
@@ -514,6 +549,22 @@ export function Legenda({ series }: { series: { nome: string; cor: CorSerie; tip
   );
 }
 
+/** Legenda de duas séries comparadas (ano atual x anterior), para o canto do título do Painel (prop acao) de um BarrasH com `anterior`. */
+export function LegendaComparacao({ atual = "Atual", anterior = "Anterior" }: { atual?: string; anterior?: string }) {
+  return (
+    <div className="flex items-center gap-3 text-[11.5px] text-muted">
+      <span className="flex items-center gap-1.5">
+        <span className="h-2 w-3.5 rounded-full" style={{ background: COR.primary }} />
+        {atual}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="h-2 w-3.5 rounded-full" style={{ background: COR.warning }} />
+        {anterior}
+      </span>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Matriz com cor por intensidade (turnover por local e mês, calor por dia).
 // ---------------------------------------------------------------------------------------------
@@ -775,5 +826,5 @@ export function LinhaDoTempo({
 }
 
 export function GradeDePaineis({ children, colunas = 2 }: { children: ReactNode; colunas?: 1 | 2 | 3 }) {
-  return <div className={cn("grid gap-5", colunas === 2 && "lg:grid-cols-2", colunas === 3 && "lg:grid-cols-3")}>{children}</div>;
+  return <div className={cn("grid gap-3", colunas === 2 && "lg:grid-cols-2", colunas === 3 && "lg:grid-cols-3")}>{children}</div>;
 }

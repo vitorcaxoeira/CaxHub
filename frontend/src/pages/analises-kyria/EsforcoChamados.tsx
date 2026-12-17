@@ -2,7 +2,7 @@ import { useFiltrosChamados } from "../../components/analisesKyria/FiltrosChamad
 import { CabecalhoChamados, CorpoChamados, useConsultaChamados } from "../../components/analisesKyria/comum";
 import { GradeKpis, Kpi, Painel } from "../../components/rh/blocos";
 import { fmtHoras, fmtVariacao } from "../../components/rh/formato";
-import { BarrasH, Colunas } from "../../components/rh/graficos";
+import { BarrasH, Colunas, LegendaComparacao } from "../../components/rh/graficos";
 
 // Análises Kyria › Esforço em Chamados (16/12/2026): horas apontadas no Kyria, pela data de início do apontamento. Os filtros valem sobre o
 // chamado em que a hora foi apontada.
@@ -49,7 +49,7 @@ export function EsforcoChamados() {
               />
             </Painel>
 
-            <Painel titulo="Horas por pessoa" descricao="Quem apontou ao menos 30 minutos no período ou no ano anterior.">
+            <Painel titulo="Horas por pessoa" descricao="Quem apontou ao menos 30 minutos no período ou no ano anterior." acao={<LegendaComparacao />} corpoJusto>
               <BarrasH linhasVisiveis={15} itens={dados.porPessoa.map((p) => ({ rotulo: p.rotulo, valor: emHoras(p.atual), anterior: emHoras(p.anterior) }))} formato={fmtHoras} />
             </Painel>
           </>

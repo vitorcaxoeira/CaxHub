@@ -54,6 +54,7 @@
   --success-foreground: #FFFFFF;
   --warning: #B87A0B;
   --warning-foreground: #1A1200;
+  --info: #1F5FBF;
   --ring: #0E6B4F;
 }
 
@@ -73,6 +74,7 @@
   --success-foreground: #0B120F;
   --warning: #E0A537;
   --warning-foreground: #0B120F;
+  --info: #6AA4F0;
   --ring: #3FB98A;
 }
 

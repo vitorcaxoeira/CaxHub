@@ -2,7 +2,7 @@ import { useFiltrosChamados } from "../../components/analisesKyria/FiltrosChamad
 import { CabecalhoChamados, CorpoChamados, useConsultaChamados } from "../../components/analisesKyria/comum";
 import { GradeKpis, Kpi, Painel } from "../../components/rh/blocos";
 import { fmtDec, fmtInt } from "../../components/rh/formato";
-import { BarrasH, Colunas, GradeDePaineis, Rosca } from "../../components/rh/graficos";
+import { BarrasH, Colunas, GradeDePaineis, LegendaComparacao, Rosca } from "../../components/rh/graficos";
 
 // Análises Kyria › Abertura de Chamados (16/12/2026): o "Comparativo de Abertura de Chamados" do BI antigo sobre os chamados do Kyria.
 // Cada número compara os meses escolhidos do ano com os MESMOS meses do ano anterior, pela data de abertura.
@@ -63,19 +63,19 @@ export function AberturaChamados() {
               <Painel titulo="Acumulado no período">
                 <Colunas pontos={dados.porMes.map((m) => ({ rotulo: m.rotulo, valores: [m.acumAnterior, m.acumAtual] }))} series={series} />
               </Painel>
-              <Painel titulo="Por responsável">
+              <Painel titulo="Por responsável" acao={<LegendaComparacao />} corpoJusto>
                 <BarrasH itens={barras(dados.porResponsavel)} />
               </Painel>
-              <Painel titulo="Por cliente">
+              <Painel titulo="Por cliente" acao={<LegendaComparacao />} corpoJusto>
                 <BarrasH itens={barras(dados.porCliente)} />
               </Painel>
-              <Painel titulo="Por módulo" ajuda={AJUDA_CAMPOS}>
+              <Painel titulo="Por módulo" ajuda={AJUDA_CAMPOS} acao={<LegendaComparacao />} corpoJusto>
                 <BarrasH itens={barras(dados.porModulo)} />
               </Painel>
-              <Painel titulo="Por processo" ajuda={AJUDA_CAMPOS}>
+              <Painel titulo="Por processo" ajuda={AJUDA_CAMPOS} acao={<LegendaComparacao />} corpoJusto>
                 <BarrasH itens={barras(dados.porProcesso)} />
               </Painel>
-              <Painel titulo="Por serviço" ajuda={AJUDA_CAMPOS}>
+              <Painel titulo="Por serviço" ajuda={AJUDA_CAMPOS} acao={<LegendaComparacao />} corpoJusto>
                 <BarrasH itens={barras(dados.porServico)} />
               </Painel>
               <Painel titulo="Situação atual" descricao={`Dos chamados abertos em ${filtros.ano}, onde estão hoje.`}>

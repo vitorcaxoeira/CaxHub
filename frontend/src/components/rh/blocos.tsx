@@ -128,6 +128,7 @@ export function Painel({
   descricao,
   ajuda,
   acao,
+  corpoJusto,
   className,
   children,
 }: {
@@ -135,14 +136,17 @@ export function Painel({
   descricao?: ReactNode;
   ajuda?: ReactNode;
   acao?: ReactNode;
+  /** Corpo com respiro de 6 px nas laterais e embaixo (lista de linhas com contorno), em vez dos 16 px de gráfico e tabela. */
+  corpoJusto?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
     // min-w-0: o Painel costuma ser item de grid (GradeDePaineis); sem ele, a tabela de colunas configuráveis (largura fixa por coluna)
     // alarga o painel inteiro e estoura a página no celular, em vez de rolar dentro da própria tabela.
-    <section className={cn("min-w-0 rounded-lg border border-border bg-surface p-4", className)}>
-      <div className="mb-3 flex items-start justify-between gap-3">
+    <section className={cn("min-w-0 rounded-lg border border-border bg-surface", corpoJusto ? "px-1.5 pb-2 pt-4" : "p-4", className)}>
+      {/* Padrão de card do sistema (Vitor, 17/12/2026): cabeçalho em faixa, de ponta a ponta, separado do corpo por uma linha. */}
+      <div className={cn("-mt-4 mb-3 flex items-center justify-between gap-3 rounded-t-lg border-b border-border px-4 py-1.5", corpoJusto ? "-mx-1.5 mb-1.5" : "-mx-4")}>
         <div>
           <h2 className="font-display text-[15px] font-semibold text-foreground">{titulo}</h2>
           {descricao && <p className="mt-0.5 text-[12px] text-muted">{descricao}</p>}

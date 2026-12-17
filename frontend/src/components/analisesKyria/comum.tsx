@@ -58,7 +58,7 @@ export function CorpoChamados({ carregando, erro, temDados, children }: { carreg
     <>
       {erro && <Aviso tom="erro">{erro}</Aviso>}
       {!temDados && carregando && !erro ? (
-        <div className="space-y-5">
+        <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-24" />
@@ -67,7 +67,7 @@ export function CorpoChamados({ carregando, erro, temDados, children }: { carreg
           <Skeleton className="h-72" />
         </div>
       ) : (
-        <div className={cn("space-y-5 transition-opacity", carregando && "opacity-60")}>{children}</div>
+        <div className={cn("space-y-3 transition-opacity", carregando && "opacity-60")}>{children}</div>
       )}
     </>
   );
