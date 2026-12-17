@@ -40,6 +40,9 @@ export const ENTIDADES_AUDITORIA = {
   KYRIA_LEITURA: "kyria_leitura",
   // Tipos de registro do Histórico da proposta (Gestão Propostas): cadastro do admin.
   PROPOSTA_HISTORICO_TIPO: "proposta_historico_tipo",
+  // Configuração do SLA dos chamados do Kyria (Análises Kyria): regras por vigência (entidadeId = id da regra) e feriados extras
+  // (entidadeId = a data).
+  SLA_KYRIA: "sla_kyria",
 } as const;
 export type EntidadeAuditoriaTipo = (typeof ENTIDADES_AUDITORIA)[keyof typeof ENTIDADES_AUDITORIA];
 
@@ -351,5 +354,12 @@ export const EVENTOS_AUDITORIA = {
   PROPOSTA_HISTORICO_TIPO_CRIADO: "PROPOSTA_HISTORICO_TIPO_CRIADO",
   PROPOSTA_HISTORICO_TIPO_ALTERADO: "PROPOSTA_HISTORICO_TIPO_ALTERADO",
   PROPOSTA_HISTORICO_TIPO_EXCLUIDO: "PROPOSTA_HISTORICO_TIPO_EXCLUIDO",
+
+  // Configuração do SLA dos chamados do Kyria.
+  SLA_KYRIA_REGRA_CRIADA: "SLA_KYRIA_REGRA_CRIADA",
+  SLA_KYRIA_REGRA_ALTERADA: "SLA_KYRIA_REGRA_ALTERADA",
+  SLA_KYRIA_REGRA_EXCLUIDA: "SLA_KYRIA_REGRA_EXCLUIDA",
+  SLA_KYRIA_FERIADO_INCLUIDO: "SLA_KYRIA_FERIADO_INCLUIDO",
+  SLA_KYRIA_FERIADO_EXCLUIDO: "SLA_KYRIA_FERIADO_EXCLUIDO",
 } as const;
 export type EventoAuditoriaTipo = (typeof EVENTOS_AUDITORIA)[keyof typeof EVENTOS_AUDITORIA];

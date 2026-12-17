@@ -10,6 +10,7 @@ import { hojeBrasil } from "../domain/descontosDados";
 import { horasKyriaPorTime, isoDia } from "../domain/bonificacaoDados";
 import { casoSql, col, registrarListaConsultavel } from "./listaConsultavel";
 import { DEPEXE_LABELS } from "../domain/propostasDominio";
+import { analisesKyriaChamadosRouter } from "./analisesKyriaChamados";
 
 // Análises Kyria (02/12/2026) › Análise de Tempos: uma linha por consultor ligado ao Kyria (kyria_members → consultores), com as horas apontadas
 // no mês (CLT: ponto + extras do banco; PJ: horas do CaxHub), as horas no Kyria, o ocioso e o %. Mesmo acesso da Gestão de Bonificação
@@ -37,6 +38,9 @@ analisesKyriaRouter.use(async (req: Request, res: Response, next: NextFunction) 
     next(error);
   }
 });
+
+// Indicadores de Chamados (16/12/2026): recorte próprio, mais estreito que o das outras Análises Kyria (só admin, administrativo e gestor).
+analisesKyriaRouter.use("/chamados", analisesKyriaChamadosRouter);
 
 const qTexto = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const qInteiro = (v: unknown) => (typeof v === "string" && /^\d{1,9}$/.test(v) ? Number(v) : null);

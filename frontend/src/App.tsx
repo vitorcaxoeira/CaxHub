@@ -17,6 +17,12 @@ import { BonificacaoFechamento } from "./pages/bonificacao/BonificacaoFechamento
 import { BonificacaoResultados } from "./pages/bonificacao/BonificacaoResultados";
 import { BonificacaoHorasKyria } from "./pages/bonificacao/BonificacaoHorasKyria";
 import { AnaliseTempos } from "./pages/analises-kyria/AnaliseTempos";
+import { AberturaChamados } from "./pages/analises-kyria/AberturaChamados";
+import { SlaChamados } from "./pages/analises-kyria/SlaChamados";
+import { BacklogChamados } from "./pages/analises-kyria/BacklogChamados";
+import { EsforcoChamados } from "./pages/analises-kyria/EsforcoChamados";
+import { ClientesChamados } from "./pages/analises-kyria/ClientesChamados";
+import { ConfiguracaoSla } from "./pages/analises-kyria/ConfiguracaoSla";
 import { BonificacaoProcessos } from "./pages/bonificacao/BonificacaoProcessos";
 import { ThemeProvider } from "./theme/ThemeContext";
 import { ToastProvider } from "./components/ui/Toast";
@@ -293,6 +299,13 @@ export default function App() {
               <Route path="/bonificacao/resultados" element={<BonificacaoResultados />} />
               <Route path="/bonificacao/horas-kyria" element={<BonificacaoHorasKyria />} />
               <Route path="/analises-kyria/tempos" element={<AnaliseTempos />} />
+              {/* Indicadores de chamados: sem guarda de papel aqui (gestor não é Role); o backend responde 403 a quem não pode ver. */}
+              <Route path="/analises-kyria/chamados/abertura" element={<AberturaChamados />} />
+              <Route path="/analises-kyria/chamados/sla" element={<SlaChamados />} />
+              <Route path="/analises-kyria/chamados/backlog" element={<BacklogChamados />} />
+              <Route path="/analises-kyria/chamados/esforco" element={<EsforcoChamados />} />
+              <Route path="/analises-kyria/chamados/clientes" element={<ClientesChamados />} />
+              <Route path="/analises-kyria/chamados/configuracao-sla" element={<ConfiguracaoSla />} />
               <Route path="/bonificacao/processos" element={<BonificacaoProcessos />} />
               <Route path="/projetos/alocacao/:codemp/:codpro" element={<AlocacaoPropostaDetalhe />} />
               <Route path="/projetos/alocacao/:codemp/:codpro/cronograma" element={<CronogramaProposta />} />

@@ -2865,10 +2865,14 @@ model KyriaTicket {
   parentTicketId    String?               @map("parent_ticket_id")
   revision          Int
   sincronizadoEm    DateTime              @updatedAt @map("sincronizado_em")
+  /// Última leitura do histórico (job kyria-ticket-history-sync). Preenchida também quando o Kyria devolve histórico vazio.
+  historicoLidoEm   DateTime?             @map("historico_lido_em") @db.Timestamptz(6)
 
   horas        KyriaTicketHours?
   apontamentos KyriaTimeEntry[]
   etiquetas    KyriaTicketLabel[]
+  campos       KyriaTicketFieldValue[]
+  historico    KyriaTicketHistory[]
 
   @@map("kyria_tickets")
 }
@@ -2886,6 +2890,123 @@ model KyriaTicketLabel {
   @@id([ticketId, labelId])
   @@index([labelId])
   @@map("kyria_ticket_labels")
+}
+
+// Catálogo dos campos personalizados do chamado (GET /ticket-fields), 16/12/2026: dele saem os nomes e as opções de Módulo, Processo e
+// Natureza das telas Análises Kyria. Upsert por id a cada sync. `optionsJson` é o texto como veio da API: nos campos do tipo `select` é a lista
+// de opções (value/label); nos do tipo `label` é {"labelGroupId"}, e o nome sai de kyria_labels.
+model KyriaTicketField {
+  id             String      @id @db.VarChar(64)
+  teamId         String?     @map("team_id") @db.VarChar(64)
+  key            String      @db.VarChar(64)
+  name           String      @db.VarChar(255)
+  fieldType      String      @map("field_type") @db.VarChar(16)
+  optionsJson    String?     @map("options_json")
+  status         KyriaStatus
+  sortOrder      Int?        @map("sort_order")
+  sincronizadoEm DateTime    @updatedAt @map("sincronizado_em")
+
+  @@map("kyria_ticket_fields")
+}
+
+// Valores dos campos de cada chamado (GET /tickets/{ticketId}/field-values), job kyria-ticket-field-values-sync. Substituídos por inteiro a cada
+// leitura do chamado. Só os chamados abertos direto no Kyria têm valores (os migrados não). Campo sem FK (o catálogo pode chegar depois).
+model KyriaTicketFieldValue {
+  ticketId       String      @map("ticket_id") @db.VarChar(64)
+  ticket         KyriaTicket @relation(fields: [ticketId], references: [id])
+  fieldId        String      @map("field_id") @db.VarChar(64)
+  fieldKey       String      @map("field_key") @db.VarChar(64)
+  fieldType      String      @map("field_type") @db.VarChar(16)
+  valueText      String?     @map("value_text")
+  valueNumber    Decimal?    @map("value_number") @db.Decimal(18, 4)
+  valueBoolean   Boolean?    @map("value_boolean")
+  updatedAt      DateTime?   @map("updated_at") @db.Timestamptz(3)
+  sincronizadoEm DateTime    @default(now()) @map("sincronizado_em")
+
+  @@id([ticketId, fieldId])
+  @@index([fieldKey])
+  @@map("kyria_ticket_field_values")
+}
+
+// Histórico do chamado (GET /tickets/{ticketId}/history), job kyria-ticket-history-sync: mudanças de status, triagem, cronômetro e responsável.
+// Comentários, anexos, etiquetas e campos NÃO são gravados (texto do cliente e nenhum indicador usa). Base do SLA, do tempo até iniciar o
+// atendimento e dos reabertos. Os status vêm por NOME (não pela chave): status renomeado no Kyria deixa o histórico antigo sem casar.
+// Chamado aberto direto no Kyria é o que tem o evento `ticket_created` (os migrados não têm).
+model KyriaTicketHistory {
+  id             String      @id @db.VarChar(64)
+  ticketId       String      @map("ticket_id") @db.VarChar(64)
+  ticket         KyriaTicket @relation(fields: [ticketId], references: [id])
+  eventType      String      @map("event_type") @db.VarChar(48)
+  fieldName      String?     @map("field_name") @db.VarChar(64)
+  oldValue       String?     @map("old_value")
+  newValue       String?     @map("new_value")
+  createdAt      DateTime    @map("created_at") @db.Timestamptz(3)
+  sincronizadoEm DateTime    @default(now()) @map("sincronizado_em")
+
+  @@index([ticketId, createdAt])
+  @@map("kyria_ticket_history")
+}
+
+// Regras do SLA do termo de suporte (16/12/2026): config 100% nativa, por vigência, mantida na tela Análises Kyria › Configuração de SLA.
+// O chamado usa a regra vigente na data de ABERTURA. `expediente`: blocos de atendimento de segunda a sexta, [{"de":"08:00","ate":"12:00"}].
+// Feriados nacionais saem de domain/feriasCalculo.ts; aqui ficam só os extras (SlaKyriaFeriado).
+model SlaKyriaRegra {
+  id              Int       @id @default(autoincrement())
+  vigenciaInicio  DateTime  @map("vigencia_inicio") @db.Date
+  vigenciaFim     DateTime? @map("vigencia_fim") @db.Date
+  expediente      Json
+  percentualRisco Int       @default(80) @map("percentual_risco")
+  observacao      String?   @db.VarChar(500)
+  criadoEm        DateTime  @default(now()) @map("criado_em") @db.Timestamptz(6)
+  atualizadoEm    DateTime  @updatedAt @map("atualizado_em") @db.Timestamptz(6)
+
+  prazos    SlaKyriaPrazo[]
+  naturezas SlaKyriaNatureza[]
+  pausas    SlaKyriaStatusPausa[]
+
+  @@map("sla_kyria_regras")
+}
+
+// Prazos em horas úteis por prioridade: de solução e de início do atendimento (posicionamento).
+model SlaKyriaPrazo {
+  regraId      Int                  @map("regra_id")
+  regra        SlaKyriaRegra        @relation(fields: [regraId], references: [id], onDelete: Cascade)
+  prioridade   KyriaTicketPrioridade
+  solucaoHoras Decimal              @map("solucao_horas") @db.Decimal(6, 2)
+  inicioHoras  Decimal              @map("inicio_horas") @db.Decimal(6, 2)
+
+  @@id([regraId, prioridade])
+  @@map("sla_kyria_prazos")
+}
+
+// O que se mede em cada Natureza (valor do campo `natureza`): "solucao" (até o encerramento) ou "inicio" (até o primeiro atendimento).
+// Natureza que não está aqui, ou chamado sem Natureza, mede solução.
+model SlaKyriaNatureza {
+  regraId  Int           @map("regra_id")
+  regra    SlaKyriaRegra @relation(fields: [regraId], references: [id], onDelete: Cascade)
+  natureza String        @db.VarChar(64)
+  mede     String        @db.VarChar(8)
+
+  @@id([regraId, natureza])
+  @@map("sla_kyria_naturezas")
+}
+
+// Status que param o relógio (aguardando o cliente), pela chave do catálogo de status.
+model SlaKyriaStatusPausa {
+  regraId   Int           @map("regra_id")
+  regra     SlaKyriaRegra @relation(fields: [regraId], references: [id], onDelete: Cascade)
+  statusKey String        @map("status_key") @db.VarChar(64)
+
+  @@id([regraId, statusKey])
+  @@map("sla_kyria_status_pausa")
+}
+
+// Feriados além dos nacionais (ex.: municipal), que também não contam como hora útil no SLA.
+model SlaKyriaFeriado {
+  data      DateTime @id @db.Date
+  descricao String   @db.VarChar(120)
+
+  @@map("sla_kyria_feriados")
 }
 
 // Origem do apontamento de hora no Kyria: `automatic` = cronômetro do próprio ticket (entra e sai

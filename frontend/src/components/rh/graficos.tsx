@@ -62,6 +62,8 @@ export interface ItemBarra {
   /** Linha pequena sob o rótulo (ex.: "12 pessoas"). */
   detalhe?: string;
   cor?: CorSerie;
+  /** Valor de comparação (ex.: ano anterior): barra fina em cinza sob a principal. */
+  anterior?: number | null;
 }
 
 export function BarrasH({
@@ -84,7 +86,7 @@ export function BarrasH({
   const lista = itens.filter((i) => i.valor != null || i.texto);
   const { ref, rola, estilo } = useAlturaDeLinhas<HTMLUListElement>(linhasVisiveis, lista.length);
   if (!lista.length) return <VazioRh>{vazio}</VazioRh>;
-  const max = maximo ?? Math.max(...lista.map((i) => Math.abs(i.valor ?? 0)), 1);
+  const max = maximo ?? Math.max(...lista.map((i) => Math.max(Math.abs(i.valor ?? 0), Math.abs(i.anterior ?? 0))), 1);
   return (
     <ul
       ref={ref}
@@ -97,8 +99,9 @@ export function BarrasH({
         const abrir = aoClicar?.(i);
         const Raiz = abrir ? "button" : "div";
         const texto = i.texto ?? (i.valor == null ? "—" : formato(i.valor));
+        const comparado = i.anterior == null ? "" : ` (anterior: ${formato(i.anterior)})`;
         return (
-          <li key={i.rotulo} title={abrir ? `${i.rotulo}: ${texto}. Ver os dados de origem` : `${i.rotulo}: ${texto}`}>
+          <li key={i.rotulo} title={abrir ? `${i.rotulo}: ${texto}${comparado}. Ver os dados de origem` : `${i.rotulo}: ${texto}${comparado}`}>
             <Raiz
               type={abrir ? "button" : undefined}
               onClick={abrir}
@@ -111,15 +114,77 @@ export function BarrasH({
               <p className="truncate text-foreground">{i.rotulo}</p>
               {i.detalhe && <p className="truncate text-[11px] text-muted">{i.detalhe}</p>}
             </div>
-            <div className="h-2.5 overflow-hidden rounded-full bg-surface-2">
-              <div className="h-full rounded-full transition-[width]" style={{ width: `${pct}%`, background: COR[i.cor ?? "primary"] }} />
+            <div className="space-y-0.5">
+              <div className="h-2.5 overflow-hidden rounded-full bg-surface-2">
+                <div className="h-full rounded-full transition-[width]" style={{ width: `${pct}%`, background: COR[i.cor ?? "primary"] }} />
+              </div>
+              {i.anterior != null && (
+                <div className="h-1 overflow-hidden rounded-full">
+                  <div className="h-full rounded-full transition-[width]" style={{ width: `${Math.min(100, (Math.abs(i.anterior) / max) * 100)}%`, background: COR.muted }} />
+                </div>
+              )}
             </div>
-            <span className={cn("min-w-14 text-right font-medium tabular-nums text-foreground", abrir && "underline decoration-dotted underline-offset-2")}>{texto}</span>
+            <span className={cn("min-w-14 text-right font-medium tabular-nums text-foreground", abrir && "underline decoration-dotted underline-offset-2")}>
+              {texto}
+              {i.anterior != null && <span className="block text-[11px] font-normal text-muted">ant. {formato(i.anterior)}</span>}
+            </span>
             </Raiz>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Barras horizontais empilhadas: composição por linha (no prazo x fora, idade x situação).
+// ---------------------------------------------------------------------------------------------
+
+export function BarrasHEmpilhadas({
+  itens,
+  series,
+  formato = fmtInt,
+  linhasVisiveis = 10,
+  vazio = "Sem dados no período.",
+}: {
+  /** `valores` na ordem de `series`; `texto` substitui o total à direita. */
+  itens: { rotulo: string; valores: number[]; texto?: string; detalhe?: string }[];
+  series: { nome: string; cor: CorSerie }[];
+  formato?: (v: number) => string;
+  linhasVisiveis?: number;
+  vazio?: string;
+}) {
+  const soma = (v: number[]) => v.reduce((s, x) => s + x, 0);
+  const lista = itens.filter((i) => soma(i.valores) > 0);
+  const { ref, rola, estilo } = useAlturaDeLinhas<HTMLUListElement>(linhasVisiveis, lista.length);
+  if (!lista.length) return <VazioRh>{vazio}</VazioRh>;
+  const max = Math.max(...lista.map((i) => soma(i.valores)), 1);
+  return (
+    <div>
+      <ul ref={ref} className={cn("space-y-2", rola && "relative -mx-1 overflow-y-auto px-1 pr-3")} style={estilo} tabIndex={rola ? 0 : undefined}>
+        {lista.map((i) => (
+          <li
+            key={i.rotulo}
+            title={`${i.rotulo}: ${series.map((s, k) => `${s.nome} ${formato(i.valores[k] ?? 0)}`).join(", ")}`}
+            className="grid grid-cols-[minmax(0,13rem)_1fr_auto] items-center gap-3 text-[12.5px]"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-foreground">{i.rotulo}</p>
+              {i.detalhe && <p className="truncate text-[11px] text-muted">{i.detalhe}</p>}
+            </div>
+            <div className="h-2.5 overflow-hidden rounded-full bg-surface-2">
+              <div className="flex h-full min-w-1.5 overflow-hidden rounded-full" style={{ width: `${(soma(i.valores) / max) * 100}%` }}>
+                {series.map((s, k) => (
+                  <div key={s.nome} className="h-full" style={{ width: `${((i.valores[k] ?? 0) / soma(i.valores)) * 100}%`, background: COR[s.cor] }} />
+                ))}
+              </div>
+            </div>
+            <span className="min-w-14 text-right font-medium tabular-nums text-foreground">{i.texto ?? formato(soma(i.valores))}</span>
+          </li>
+        ))}
+      </ul>
+      <Legenda series={series} />
+    </div>
   );
 }
 

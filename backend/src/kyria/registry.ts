@@ -19,6 +19,9 @@ import {
   runKyriaCustomerHoursSync,
   mesesDoFiltro,
 } from "./customerHoursSync";
+import { JOB_NAME as KYRIA_TICKET_FIELDS_JOB, CRON_EXPR as KYRIA_TICKET_FIELDS_CRON, runKyriaTicketFieldsSync } from "./ticketFieldsSync";
+import { JOB_NAME as KYRIA_TICKET_FIELD_VALUES_JOB, CRON_EXPR as KYRIA_TICKET_FIELD_VALUES_CRON, runKyriaTicketFieldValuesSync } from "./ticketFieldValuesSync";
+import { JOB_NAME as KYRIA_TICKET_HISTORY_JOB, CRON_EXPR as KYRIA_TICKET_HISTORY_CRON, runKyriaTicketHistorySync } from "./ticketHistorySync";
 import { JOB_NAME as KYRIA_TICKET_LABELS_JOB, CRON_EXPR as KYRIA_TICKET_LABELS_CRON, runKyriaTicketLabelsSync } from "./ticketLabelsSync";
 import { JOB_NAME as KYRIA_TICKET_HOURS_JOB, CRON_EXPR as KYRIA_TICKET_HOURS_CRON, runKyriaTicketHoursSync } from "./ticketHoursSync";
 import { JOB_NAME as KYRIA_TIME_ENTRIES_JOB, CRON_EXPR as KYRIA_TIME_ENTRIES_CRON, runKyriaTimeEntriesSync } from "./timeEntriesSync";
@@ -160,5 +163,40 @@ export const KYRIA_SYNC_JOBS: KyriaSyncJobDescriptor[] = [
       mesesDoFiltro(filtros);
     },
     contarRegistros: () => prisma.kyriaTicketLabel.count(),
+  },
+  // Campos do chamado (catálogo) e, por chamado, os valores e o histórico (Análises Kyria › Indicadores de Chamados, 16/12/2026).
+  {
+    jobName: KYRIA_TICKET_FIELDS_JOB,
+    displayName: "Campos do chamado (catálogo)",
+    cronExpr: KYRIA_TICKET_FIELDS_CRON,
+    path: "/ticket-fields",
+    tabelaLocal: "kyria_ticket_fields",
+    run: runKyriaTicketFieldsSync,
+    contarRegistros: () => prisma.kyriaTicketField.count(),
+  },
+  // Uma chamada por chamado. "Sinc. Filtros" (meses completos, por data de abertura) faz a carga inicial.
+  {
+    jobName: KYRIA_TICKET_FIELD_VALUES_JOB,
+    displayName: "Campos de cada ticket",
+    cronExpr: KYRIA_TICKET_FIELD_VALUES_CRON,
+    path: "/tickets/{ticketId}/field-values",
+    tabelaLocal: "kyria_ticket_field_values",
+    run: runKyriaTicketFieldValuesSync,
+    validarFiltros: (filtros) => {
+      mesesDoFiltro(filtros);
+    },
+    contarRegistros: () => prisma.kyriaTicketFieldValue.count(),
+  },
+  {
+    jobName: KYRIA_TICKET_HISTORY_JOB,
+    displayName: "Histórico de cada ticket",
+    cronExpr: KYRIA_TICKET_HISTORY_CRON,
+    path: "/tickets/{ticketId}/history",
+    tabelaLocal: "kyria_ticket_history",
+    run: runKyriaTicketHistorySync,
+    validarFiltros: (filtros) => {
+      mesesDoFiltro(filtros);
+    },
+    contarRegistros: () => prisma.kyriaTicketHistory.count(),
   },
 ];

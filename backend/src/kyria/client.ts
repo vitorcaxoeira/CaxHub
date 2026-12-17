@@ -548,6 +548,72 @@ export async function listAllTicketLabels(ticketId: string, o: { leitura?: Leitu
 }
 
 // ---------------------------------------------------------------------------
+// GET /ticket-fields, /tickets/{ticketId}/field-values e /tickets/{ticketId}/history
+// ---------------------------------------------------------------------------
+
+/** Campo personalizado do chamado (catálogo). */
+export interface KyriaTicketField {
+  id: string;
+  teamId: string | null;
+  key: string;
+  name: string;
+  fieldType: string;
+  optionsJson: string | null;
+  status: "active" | "inactive";
+  sortOrder: number | null;
+}
+
+/** Valor de um campo em um chamado. */
+export interface KyriaTicketFieldValue {
+  fieldId: string;
+  fieldKey: string;
+  fieldType: string;
+  valueText: string | null;
+  valueNumber: number | null;
+  valueBoolean: boolean | null;
+  /** Epoch em milissegundos. */
+  updatedAt: number | null;
+}
+
+/** Evento do histórico de um chamado. */
+export interface KyriaTicketHistoryEntry {
+  id: string;
+  eventType: string;
+  fieldName: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  /** Epoch em milissegundos. */
+  createdAt: number;
+}
+
+/** Todas as páginas de uma listagem GET, seguindo `page.nextCursor`. */
+async function todasAsPaginas<T>(rota: string, operacao: string, leitura?: LeituraKyria | null): Promise<T[]> {
+  const itens: T[] = [];
+  let cursor: string | undefined;
+
+  while (true) {
+    const pagina: { data: T[]; page: KyriaPage } = await getKyria(rota, { limit: LIMITE_MAXIMO_KYRIA, cursor }, { operacao, tentativasMax: TENTATIVAS_RATE_LIMIT, esperaPadraoS: 5, leitura });
+    itens.push(...pagina.data);
+    if (!pagina.page.hasMore || !pagina.page.nextCursor) break;
+    cursor = pagina.page.nextCursor;
+  }
+
+  return itens;
+}
+
+export function listAllTicketFields(o: { leitura?: LeituraKyria | null } = {}): Promise<KyriaTicketField[]> {
+  return todasAsPaginas<KyriaTicketField>("/ticket-fields", "listTicketFields", o.leitura);
+}
+
+export function listAllTicketFieldValues(ticketId: string, o: { leitura?: LeituraKyria | null } = {}): Promise<KyriaTicketFieldValue[]> {
+  return todasAsPaginas<KyriaTicketFieldValue>(`/tickets/${encodeURIComponent(ticketId)}/field-values`, "listTicketFieldValues", o.leitura);
+}
+
+export function listAllTicketHistory(ticketId: string, o: { leitura?: LeituraKyria | null } = {}): Promise<KyriaTicketHistoryEntry[]> {
+  return todasAsPaginas<KyriaTicketHistoryEntry>(`/tickets/${encodeURIComponent(ticketId)}/history`, "listTicketHistory", o.leitura);
+}
+
+// ---------------------------------------------------------------------------
 // GET /reports/hours?groupBy=ticket
 // ---------------------------------------------------------------------------
 //

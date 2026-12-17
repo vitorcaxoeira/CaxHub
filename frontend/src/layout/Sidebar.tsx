@@ -114,6 +114,9 @@ interface NavLeaf {
   // Gestão de Bonificação: mesmo modelo de Descontos (GET /bonificacao/meu-acesso): "ver" = administra, gestor de área ou consultor;
   // "gestao" = administra ou gestor de um departamento-alvo de algum processo; "administrar" = admin/administrativo.
   bonificacao?: "ver" | "gestao" | "administrar";
+  // Análises Kyria › Indicadores de Chamados: o acesso vem do backend (GET /analises-kyria/chamados/meu-acesso). "ver" = admin, administrativo
+  // ou gestor de área com time do Kyria ligado; "administrar" = admin/administrativo (Configuração de SLA).
+  chamados?: "ver" | "administrar";
   // Restringe ESTE item a papéis específicos dentro de um grupo aberto a todos (ex.: Atendimento
   // de viagens). Mantido em sincronia com o RequireRole em App.tsx e o backend.
   roles?: string[];
@@ -237,8 +240,17 @@ const groups: NavGroup[] = [
   },
   {
     // Análises Kyria (02/12/2026): tempo apontado comparado com o tempo no Kyria, por consultor (CLT e PJ). Mesmo acesso da Gestão de Bonificação (o backend recorta).
+    // Os indicadores de chamados (16/12/2026) têm acesso próprio, mais estreito (`chamados`).
     label: "Análises Kyria",
-    items: [{ to: "/analises-kyria/tempos", label: "Análise de Tempos", bonificacao: "ver" }],
+    items: [
+      { to: "/analises-kyria/tempos", label: "Análise de Tempos", bonificacao: "ver" },
+      { to: "/analises-kyria/chamados/abertura", label: "Abertura de Chamados", chamados: "ver" },
+      { to: "/analises-kyria/chamados/sla", label: "SLA de Chamados", chamados: "ver" },
+      { to: "/analises-kyria/chamados/backlog", label: "Backlog e Resolução", chamados: "ver" },
+      { to: "/analises-kyria/chamados/esforco", label: "Esforço em Chamados", chamados: "ver" },
+      { to: "/analises-kyria/chamados/clientes", label: "Chamados por Cliente", chamados: "ver" },
+      { to: "/analises-kyria/chamados/configuracao-sla", label: "Configuração de SLA", chamados: "administrar" },
+    ],
     roles: "*",
   },
   {
@@ -439,6 +451,12 @@ const ICONE_DA_ROTA: Record<string, LucideIcon> = {
   "/bonificacao/horas-kyria": Timer,
   "/bonificacao/processos": Settings2,
   "/analises-kyria/tempos": Timer,
+  "/analises-kyria/chamados/abertura": Inbox,
+  "/analises-kyria/chamados/sla": ShieldCheck,
+  "/analises-kyria/chamados/backlog": ListTodo,
+  "/analises-kyria/chamados/esforco": Clock,
+  "/analises-kyria/chamados/clientes": Users,
+  "/analises-kyria/chamados/configuracao-sla": Settings2,
   "/mercado/pedidos": ClipboardList,
   "/mercado/analise-faturamento": ChartColumn,
   "/rh/quadro": IdCard,
@@ -609,6 +627,21 @@ export function Sidebar({ open, mobileOpen = false, onNavigate, onExpandir }: Si
     };
   }, [user]);
 
+  // Indicadores de chamados do Kyria (GET /analises-kyria/chamados/meu-acesso; quem não usa as Análises Kyria leva 403 e não vê nada).
+  const [acessoChamados, setAcessoChamados] = useState<{ administra: boolean; visualiza: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelado = false;
+    axios
+      .get<{ administra: boolean; visualiza: boolean }>("/api/analises-kyria/chamados/meu-acesso")
+      .then(({ data }) => !cancelado && setAcessoChamados(data))
+      .catch(() => !cancelado && setAcessoChamados(null));
+    return () => {
+      cancelado = true;
+    };
+  }, [user]);
+
   useEffect(() => {
     if (!user) return;
     let cancelado = false;
@@ -692,6 +725,7 @@ export function Sidebar({ open, mobileOpen = false, onNavigate, onExpandir }: Si
       if (!acessoBonificacao) return false;
       return item.bonificacao === "administrar" ? acessoBonificacao.administra : item.bonificacao === "gestao" ? acessoBonificacao.gestao : acessoBonificacao.visualiza;
     }
+    if (item.chamados) return item.chamados === "administrar" ? !!acessoChamados?.administra : !!acessoChamados?.visualiza;
     if (item.gestorDho) return ehGestorDho;
     if (item.gestorComercial) return ehGestorComercial;
     if (item.gestorConsultoria) return ehGestorConsultoria;

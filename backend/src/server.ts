@@ -45,6 +45,9 @@ import { scheduleKyriaTicketHoursSync } from "./kyria/ticketHoursSync";
 import { scheduleKyriaCustomerHoursSync } from "./kyria/customerHoursSync";
 import { scheduleKyriaTimeEntriesSync } from "./kyria/timeEntriesSync";
 import { scheduleKyriaTicketLabelsSync } from "./kyria/ticketLabelsSync";
+import { scheduleKyriaTicketFieldsSync } from "./kyria/ticketFieldsSync";
+import { scheduleKyriaTicketFieldValuesSync } from "./kyria/ticketFieldValuesSync";
+import { scheduleKyriaTicketHistorySync } from "./kyria/ticketHistorySync";
 import { syncSeniorXRouter } from "./routes/syncSeniorX";
 import { agendarSeniorx } from "./seniorx/registry";
 import { seniorxChaveConfigurada, seniorxUsuarioConfigurado } from "./seniorx/client";
@@ -388,6 +391,9 @@ async function iniciar() {
     scheduleKyriaCustomerHoursSync();
     scheduleKyriaTimeEntriesSync();
     scheduleKyriaTicketLabelsSync();
+    scheduleKyriaTicketFieldsSync();
+    scheduleKyriaTicketFieldValuesSync();
+    scheduleKyriaTicketHistorySync();
 
     // Senior X (Recrutamento e Seleção) — só agenda o job cujo login está no .env (ver src/seniorx/).
     agendarSeniorx({
