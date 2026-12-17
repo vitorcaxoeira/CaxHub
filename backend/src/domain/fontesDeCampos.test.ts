@@ -42,3 +42,16 @@ test("a tabela de usuários nunca oferece senha nem dados de convite", () => {
     assert.ok(!campos.some((c) => proibidos.has(c.campo)), f.id);
   }
 });
+
+test("chamados do Kyria: o chamado e as tabelas que ele aponta são oferecidos, a ligação com o chamado é por alias `t`", () => {
+  const ids = F.FONTES_CHAMADOS_KYRIA.map((f) => f.id);
+  assert.deepEqual(ids, ["ticket", "cliente", "status", "time", "responsavel"]);
+  const campos = (id: string) => catalogoDaFonte(F.FONTES_CHAMADOS_KYRIA.find((f) => f.id === id)!).map((c) => c.campo);
+  assert.ok(campos("ticket").includes("description"));
+  assert.ok(campos("cliente").includes("name"));
+  assert.ok(campos("status").includes("category"));
+  assert.ok(campos("time").includes("name"));
+  assert.ok(campos("responsavel").includes("email"));
+  const extras = extrasDaConsulta(F.FONTES_CHAMADOS_KYRIA, { campos: "ticket__description,cliente__name" });
+  assert.deepEqual(extras.colunas.map((c) => c.nome), ["ticket__description", "cliente__name"]);
+});

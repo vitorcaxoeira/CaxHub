@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { abertura, mesesEfetivos, type Chamado, type FiltrosChamados } from "./chamadosKyria";
-import { calcularSla, horasUteisEntre, regraVigente, resumirHistorico, type CatalogoStatus, type HistoricoChamado, type RegraSla } from "./slaKyria";
+import { abertura, chamadosMaisAntigos, mesesEfetivos, type Chamado, type FiltrosChamados } from "./chamadosKyria";
+import { alertaSla, calcularSla, horasUteisEntre, regraVigente, resumirHistorico, type CatalogoStatus, type HistoricoChamado, type RegraSla } from "./slaKyria";
 
 const EXPEDIENTE = [
   { de: "08:00", ate: "12:00" },
@@ -146,5 +146,39 @@ describe("abertura (BI)", () => {
         [0, 0, 2, 1],
       ]
     );
+  });
+});
+
+describe("listas do kit: mais antigos em aberto e alerta de SLA", () => {
+  const filtros: FiltrosChamados = { ano: 2026, meses: [], situacao: [], time: [], modulo: [], processo: [], servico: [], cliente: [], responsavel: [], prioridade: [] };
+  const aberto = (id: string, abertoDia: string, parcial: Partial<Chamado> = {}) => chamado({ id, codigo: `ERP-${id}`, abertoDia, emAberto: true, situacao: "Em atendimento", ...parcial });
+
+  it("mais antigos: só em aberto, do mais velho ao mais novo, com a idade em dias e o limite pedido", () => {
+    const r = chamadosMaisAntigos(
+      [aberto("3", "2026-10-10"), aberto("1", "2026-09-01"), aberto("2", "2026-09-20"), chamado({ id: "9", abertoDia: "2026-01-01" })],
+      filtros,
+      "2026-10-20",
+      2
+    );
+    assert.deepEqual(r.map((l) => [l.id, l.chamado, l.idadeDias]), [["1", "ERP-1", 49], ["2", "ERP-2", 30]]);
+  });
+
+  it("mais antigos: respeita os filtros do topo e desempata pelo id", () => {
+    const r = chamadosMaisAntigos([aberto("b", "2026-09-01", { modulo: "Mercado" }), aberto("a", "2026-09-01", { modulo: "Mercado" }), aberto("c", "2026-08-01", { modulo: "Financeiro" })], { ...filtros, modulo: ["Mercado"] }, "2026-10-20");
+    assert.deepEqual(r.map((l) => l.id), ["a", "b"]);
+  });
+
+  it("alerta: só estourados e em risco, do prazo mais consumido ao menos, com o limite e o filtro do topo", () => {
+    const sla = (status: string, horasUteis: number, prazoHoras = 10) => ({ tipo: "solução", status, horasUteis, prazoHoras, concluido: false, posicionamentoNoPrazo: null }) as never;
+    const itens = [
+      { c: aberto("1", "2026-10-01"), sla: sla("Em aberto — em risco", 8) },
+      { c: aberto("2", "2026-10-01"), sla: sla("Em aberto — estourado", 30) },
+      { c: aberto("3", "2026-10-01"), sla: sla("Em aberto — dentro do prazo", 1) },
+      { c: aberto("4", "2026-10-01", { modulo: "Outro" }), sla: sla("Em aberto — estourado", 50) },
+      { c: chamado({ id: "5" }), sla: sla("No prazo", 2) },
+    ];
+    assert.deepEqual(alertaSla(itens, filtros).map((l) => l.id), ["4", "2", "1"]);
+    assert.deepEqual(alertaSla(itens, filtros, 1).map((l) => l.id), ["4"]);
+    assert.deepEqual(alertaSla(itens, { ...filtros, modulo: ["Mercado"] }).map((l) => [l.id, l.situacao]), [["2", "Em aberto — estourado"], ["1", "Em aberto — em risco"]]);
   });
 });

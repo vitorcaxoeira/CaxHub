@@ -7,6 +7,17 @@ import type { FonteCampos } from "../consultas/camposRelacionados";
 //   - dado sensível sai por `omitir` (ex.: `sencli`, a senha do cliente no Senior);
 //   - o alias tem de bater com o da consulta: um teste (fontesDeCampos.test.ts) confere que cada tabela existe no schema.
 
+// Análises Kyria › Indicadores de Chamados: listas "Mais antigos" (Backlog) e "Estourados e em risco" (SLA), routes/analisesKyriaChamados.ts. As linhas
+// vêm calculadas do TypeScript (jsonb) e a consulta liga o chamado e as tabelas do Kyria que ele aponta. Módulo, Processo e Natureza ficam como colunas
+// comuns: o espelho dos campos do chamado tem várias linhas por chamado.
+export const FONTES_CHAMADOS_KYRIA: FonteCampos[] = [
+  { id: "ticket", titulo: "Chamado", tabela: "kyria_tickets", alias: "t" },
+  { id: "cliente", titulo: "Cliente do Kyria", tabela: "kyria_customers", alias: "cu", opcional: true },
+  { id: "status", titulo: "Status do chamado", tabela: "kyria_ticket_statuses", alias: "st" },
+  { id: "time", titulo: "Time do Kyria", tabela: "kyria_teams", alias: "tm", opcional: true },
+  { id: "responsavel", titulo: "Responsável", tabela: "kyria_members", alias: "m", opcional: true },
+];
+
 const CLIENTE: Omit<FonteCampos, "alias"> = { id: "cliente", titulo: "Cliente", tabela: "clientes", omitir: ["sencli"] };
 
 // Contábil › Resultado Analítico: lançamentos de uma célula da Matriz (routes/contabil.ts "/resultado/lancamentos").

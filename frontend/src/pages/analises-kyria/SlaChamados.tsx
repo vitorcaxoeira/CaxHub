@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useFiltrosChamados } from "../../components/analisesKyria/FiltrosChamados";
-import { CabecalhoChamados, CorpoChamados, useConsultaChamados } from "../../components/analisesKyria/comum";
+import { API_CHAMADOS, CabecalhoChamados, CorpoChamados, useConsultaChamados } from "../../components/analisesKyria/comum";
+import { ListaServidor } from "../../components/colunas/ListaServidor";
+import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
 import { Aviso, GradeKpis, Kpi, Painel, Tabela } from "../../components/rh/blocos";
 import { fmtHoras, fmtInt, fmtPct } from "../../components/rh/formato";
 import { BarrasHEmpilhadas, Colunas, GradeDePaineis } from "../../components/rh/graficos";
@@ -32,19 +34,57 @@ interface Sla {
     estouroMedioHoras: number | null;
   }[];
   porDimensao: { rotulo: string; noPrazo: number; fora: number; noPrazoPct: number }[];
-  alerta: {
-    chamado: string;
-    titulo: string;
-    prioridade: string;
-    mede: string;
-    cliente: string;
-    responsavel: string;
-    horasUteis: number;
-    prazoHoras: number;
-    situacao: string;
-  }[];
   cobertura: { semHistorico: number; semRegra: number };
 }
+
+/** Linha da lista "Estourados e em risco" (GET /sla/alerta, lista do kit com "Mais campos"). */
+interface LinhaAlerta {
+  id: string;
+  chamado: string;
+  titulo: string;
+  prioridade: string;
+  mede: string;
+  modulo: string;
+  cliente: string;
+  responsavel: string;
+  horasUteis: number;
+  prazoHoras: number;
+  situacao: string;
+}
+
+const texto = (nome: keyof LinhaAlerta, titulo: string, extra: Partial<DefColuna<LinhaAlerta>> = {}): DefColuna<LinhaAlerta> => ({
+  nome,
+  titulo,
+  largura: 150,
+  classe: "text-sm",
+  texto: (l) => String(l[nome] ?? ""),
+  render: (l) => String(l[nome] ?? ""),
+  ...extra,
+});
+
+const COLUNAS_ALERTA: DefColuna<LinhaAlerta>[] = [
+  texto("chamado", "Chamado", { fixa: true, largura: 120, classe: "font-mono text-sm" }),
+  {
+    nome: "situacao",
+    titulo: "Situação",
+    largura: 130,
+    classe: "text-sm",
+    texto: (l) => l.situacao,
+    render: (l) => (
+      <span className={cn("font-medium", l.situacao === "Em aberto — estourado" ? "text-destructive" : "text-warning")}>
+        {l.situacao === "Em aberto — estourado" ? "Estourado" : "Em risco"}
+      </span>
+    ),
+  },
+  { nome: "horasUteis", titulo: "Horas úteis", direita: true, largura: 120, classe: "tabular-nums text-sm", formatarResumo: (v) => fmtHoras(v), render: (l) => fmtHoras(l.horasUteis) },
+  { nome: "prazoHoras", titulo: "Prazo", direita: true, largura: 100, classe: "tabular-nums text-sm", formatarResumo: (v) => fmtHoras(v), render: (l) => fmtHoras(l.prazoHoras) },
+  texto("titulo", "Título", { largura: 320 }),
+  texto("cliente", "Cliente"),
+  texto("responsavel", "Responsável"),
+  texto("prioridade", "Prioridade", { largura: 110 }),
+  texto("mede", "Mede", { largura: 110 }),
+  texto("modulo", "Módulo", { ocultaPorPadrao: true }),
+];
 
 const DIMENSOES = [
   { valor: "modulo", rotulo: "Módulo" },
@@ -147,30 +187,19 @@ export function SlaChamados() {
             </GradeDePaineis>
 
             <Painel titulo="Estourados e em risco (até 40)" descricao="Chamados em aberto hoje, do mais atrasado em relação ao prazo para o menos.">
-              <Tabela
+              <ListaServidor<LinhaAlerta>
                 chave="analises-kyria.sla-alerta"
+                url={`${API_CHAMADOS}/sla/alerta`}
+                params={filtros.params}
+                defs={COLUNAS_ALERTA}
+                chaveLinha={(l) => l.id}
+                rotulo="chamados"
                 vazio="Nenhum chamado em aberto estourado ou em risco."
-                linhas={dados.alerta}
-                colunas={[
-                  { titulo: "Chamado", nome: "chamado", tipo: "texto", render: (l) => <span className="font-mono">{l.chamado}</span> },
-                  {
-                    titulo: "Situação",
-                    nome: "situacao",
-                    tipo: "texto",
-                    render: (l) => (
-                      <span className={cn("font-medium", l.situacao === "Em aberto — estourado" ? "text-destructive" : "text-warning")}>
-                        {l.situacao === "Em aberto — estourado" ? "Estourado" : "Em risco"}
-                      </span>
-                    ),
-                  },
-                  { titulo: "Horas úteis", nome: "horasUteis", tipo: "decimal", horas: true, alinhar: "dir", render: (l) => fmtHoras(l.horasUteis) },
-                  { titulo: "Prazo", nome: "prazoHoras", tipo: "decimal", horas: true, alinhar: "dir", render: (l) => fmtHoras(l.prazoHoras) },
-                  { titulo: "Título", nome: "titulo", tipo: "texto", render: (l) => <span title={l.titulo}>{l.titulo}</span> },
-                  { titulo: "Cliente", nome: "cliente", tipo: "texto", render: (l) => l.cliente },
-                  { titulo: "Responsável", nome: "responsavel", tipo: "texto", render: (l) => l.responsavel },
-                  { titulo: "Prioridade", nome: "prioridade", tipo: "texto", render: (l) => l.prioridade },
-                  { titulo: "Mede", nome: "mede", tipo: "texto", render: (l) => l.mede },
-                ]}
+                pageSize={50}
+                camposRelacionados
+                exportavel="chamados-estourados-e-em-risco"
+                imprimir={{ titulo: "Chamados estourados e em risco" }}
+                pdf={{ titulo: "Chamados estourados e em risco", arquivo: "chamados-estourados-e-em-risco" }}
               />
             </Painel>
           </>

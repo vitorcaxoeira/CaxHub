@@ -226,20 +226,26 @@ export function indicadoresSla(itens: ChamadoComSla[], f: FiltrosChamados, hojeD
     porDimensao: [...porDimensao.values()]
       .map((g) => ({ ...g, noPrazoPct: pct(g.noPrazo, g.noPrazo + g.fora) ?? 0 }))
       .sort((a, b) => a.noPrazoPct - b.noPrazoPct || b.noPrazo + b.fora - (a.noPrazo + a.fora)),
-    alerta: filtrados
-      .filter((i) => i.sla.status === "Em aberto — estourado" || i.sla.status === "Em aberto — em risco")
-      .sort((a, b) => b.sla.horasUteis / b.sla.prazoHoras - a.sla.horasUteis / a.sla.prazoHoras)
-      .slice(0, 40)
-      .map(({ c, sla }) => ({
-        chamado: c.codigo ?? c.id,
-        titulo: c.titulo,
-        prioridade: ROTULO_PRIORIDADE[c.prioridade],
-        mede: sla.tipo,
-        cliente: c.cliente,
-        responsavel: c.responsavel,
-        horasUteis: sla.horasUteis,
-        prazoHoras: sla.prazoHoras,
-        situacao: sla.status,
-      })),
   };
+}
+
+/** Os abertos estourados e em risco, do mais consumido do prazo para o menos (lista do kit "Estourados e em risco", 17/12/2026). */
+export function alertaSla(itens: ChamadoComSla[], f: FiltrosChamados, limite = 40) {
+  return itens
+    .filter((i) => passaDimensoes(i.c, f) && (i.sla.status === "Em aberto — estourado" || i.sla.status === "Em aberto — em risco"))
+    .sort((a, b) => b.sla.horasUteis / b.sla.prazoHoras - a.sla.horasUteis / a.sla.prazoHoras || a.c.id.localeCompare(b.c.id))
+    .slice(0, limite)
+    .map(({ c, sla }) => ({
+      id: c.id,
+      chamado: c.codigo ?? c.id,
+      titulo: c.titulo,
+      prioridade: ROTULO_PRIORIDADE[c.prioridade],
+      mede: sla.tipo,
+      modulo: c.modulo,
+      cliente: c.cliente,
+      responsavel: c.responsavel,
+      horasUteis: sla.horasUteis,
+      prazoHoras: sla.prazoHoras,
+      situacao: sla.status,
+    }));
 }

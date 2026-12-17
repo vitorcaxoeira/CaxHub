@@ -1,6 +1,8 @@
 import { useFiltrosChamados } from "../../components/analisesKyria/FiltrosChamados";
-import { CabecalhoChamados, CorpoChamados, useConsultaChamados } from "../../components/analisesKyria/comum";
-import { GradeKpis, Kpi, Painel, Tabela } from "../../components/rh/blocos";
+import { API_CHAMADOS, CabecalhoChamados, CorpoChamados, useConsultaChamados } from "../../components/analisesKyria/comum";
+import { ListaServidor } from "../../components/colunas/ListaServidor";
+import type { DefColuna } from "../../components/colunas/useColunasConfiguraveis";
+import { GradeKpis, Kpi, Painel } from "../../components/rh/blocos";
 import { fmtDec, fmtHoras, fmtInt, fmtPct } from "../../components/rh/formato";
 import { BarrasHEmpilhadas, Colunas, GradeDePaineis, type CorSerie } from "../../components/rh/graficos";
 
@@ -26,8 +28,47 @@ interface Backlog {
   categorias: string[];
   porIdade: { rotulo: string; valores: number[] }[];
   carga: { rotulo: string; ate30: number; mais30: number; urgentesAltas: number }[];
-  antigos: { chamado: string; titulo: string; time: string; situacao: string; prioridade: string; cliente: string; responsavel: string; idadeDias: number }[];
 }
+
+/** Linha da lista "mais antigos" (GET /backlog/antigos, lista do kit com "Mais campos"). */
+interface LinhaAntigo {
+  id: string;
+  chamado: string;
+  titulo: string;
+  time: string;
+  modulo: string;
+  processo: string;
+  servico: string;
+  situacao: string;
+  prioridade: string;
+  cliente: string;
+  responsavel: string;
+  idadeDias: number;
+}
+
+const texto = (nome: keyof LinhaAntigo, titulo: string, extra: Partial<DefColuna<LinhaAntigo>> = {}): DefColuna<LinhaAntigo> => ({
+  nome,
+  titulo,
+  largura: 150,
+  classe: "text-sm",
+  texto: (l) => String(l[nome] ?? ""),
+  render: (l) => String(l[nome] ?? ""),
+  ...extra,
+});
+
+const COLUNAS_ANTIGOS: DefColuna<LinhaAntigo>[] = [
+  texto("chamado", "Chamado", { fixa: true, largura: 120, classe: "font-mono text-sm" }),
+  { nome: "idadeDias", titulo: "Idade (dias)", direita: true, largura: 110, classe: "tabular-nums text-sm", render: (l) => fmtInt(l.idadeDias) },
+  texto("titulo", "Título", { largura: 320 }),
+  texto("situacao", "Situação"),
+  texto("responsavel", "Responsável"),
+  texto("cliente", "Cliente"),
+  texto("time", "Time"),
+  texto("prioridade", "Prioridade", { largura: 110 }),
+  texto("modulo", "Módulo", { ocultaPorPadrao: true }),
+  texto("processo", "Processo", { ocultaPorPadrao: true }),
+  texto("servico", "Natureza", { ocultaPorPadrao: true }),
+];
 
 const CORES_CATEGORIA: CorSerie[] = ["muted", "warning", "primary", "foreground"];
 
@@ -117,21 +158,20 @@ export function BacklogChamados() {
               </Painel>
             </GradeDePaineis>
 
-            <Painel titulo="20 chamados em aberto mais antigos">
-              <Tabela
+            <Painel titulo="20 chamados em aberto mais antigos" corpoJusto>
+              <ListaServidor<LinhaAntigo>
                 chave="analises-kyria.backlog-antigos"
+                url={`${API_CHAMADOS}/backlog/antigos`}
+                params={filtros.params}
+                defs={COLUNAS_ANTIGOS}
+                chaveLinha={(l) => l.id}
+                rotulo="chamados"
                 vazio="Nenhum chamado em aberto."
-                linhas={dados.antigos}
-                colunas={[
-                  { titulo: "Chamado", nome: "chamado", tipo: "texto", render: (l) => <span className="font-mono">{l.chamado}</span> },
-                  { titulo: "Idade (dias)", nome: "idadeDias", tipo: "inteiro", alinhar: "dir", render: (l) => fmtInt(l.idadeDias) },
-                  { titulo: "Título", nome: "titulo", tipo: "texto", render: (l) => <span title={l.titulo}>{l.titulo}</span> },
-                  { titulo: "Situação", nome: "situacao", tipo: "texto", render: (l) => l.situacao },
-                  { titulo: "Responsável", nome: "responsavel", tipo: "texto", render: (l) => l.responsavel },
-                  { titulo: "Cliente", nome: "cliente", tipo: "texto", render: (l) => l.cliente },
-                  { titulo: "Time", nome: "time", tipo: "texto", render: (l) => l.time },
-                  { titulo: "Prioridade", nome: "prioridade", tipo: "texto", render: (l) => l.prioridade },
-                ]}
+                pageSize={25}
+                camposRelacionados
+                exportavel="chamados-mais-antigos"
+                imprimir={{ titulo: "Chamados em aberto mais antigos" }}
+                pdf={{ titulo: "Chamados em aberto mais antigos", arquivo: "chamados-mais-antigos" }}
               />
             </Painel>
           </>

@@ -6,6 +6,7 @@ import { hojeBrasil } from "../domain/descontosDados";
 import {
   abertura,
   backlog,
+  chamadosMaisAntigos,
   clientes,
   esforco,
   DIMENSOES_FILTRO,
@@ -29,8 +30,10 @@ import {
   escopoDosChamados,
   type EscopoChamados,
 } from "../domain/chamadosKyriaDados";
-import { calcularSla, indicadoresSla, regraVigente, resumirHistorico, DIMENSOES_SLA, type ChamadoComSla, type DimensaoSla } from "../domain/slaKyria";
+import { alertaSla, calcularSla, indicadoresSla, regraVigente, resumirHistorico, DIMENSOES_SLA, type ChamadoComSla, type DimensaoSla } from "../domain/slaKyria";
 import { NATIVOS_DESDE } from "../kyria/leituraPorChamado";
+import { extrasDaConsulta } from "../consultas/camposRelacionados";
+import { FONTES_CHAMADOS_KYRIA } from "../domain/fontesDeCampos";
 import { col, registrarListaConsultavel } from "./listaConsultavel";
 import { configSlaKyriaRouter } from "./analisesKyriaSlaConfig";
 
@@ -154,36 +157,42 @@ analisesKyriaChamadosRouter.get("/backlog", async (req, res) => {
   }
 });
 
+/** SLA de cada chamado nativo do escopo + quantos ficaram de fora (sem histórico lido, sem regra de SLA na vigência). Base do /sla e da lista de alerta. */
+async function itensDeSla(req: Request, f: FiltrosChamados, hoje: string) {
+  const chamados = await carregarChamados(escopoDe(req));
+  const [{ candidatos, historicos }, catalogo, regras] = await Promise.all([historicosDosNativos(chamados), carregarCatalogoStatus(), carregarRegrasSla()]);
+  const anoAtual = Number(hoje.slice(0, 4));
+  const feriados = await carregarFeriados(Array.from({ length: anoAtual - 2025 }, (_, i) => 2026 + i));
+
+  const agora = new Date();
+  const itens: ChamadoComSla[] = [];
+  let semHistorico = 0;
+  let semRegra = 0;
+  const meses = new Set(mesesEfetivos(f, hoje));
+  const noPeriodo = (c: Chamado) => passaDimensoes(c, f) && periodoDe(c.abertoDia, f.ano, meses) === "atual";
+  for (const c of candidatos) {
+    const h = historicos.get(c.id);
+    if (!h) {
+      if (noPeriodo(c)) semHistorico++;
+      continue;
+    }
+    if (!h.nativo) continue;
+    const regra = regraVigente(regras, c.abertoDia);
+    if (!regra) {
+      if (noPeriodo(c)) semRegra++;
+      continue;
+    }
+    itens.push({ c, sla: calcularSla(c, h, regra, catalogo, feriados, agora) });
+  }
+  return { itens, semHistorico, semRegra, regras };
+}
+
 analisesKyriaChamadosRouter.get("/sla", async (req, res) => {
   try {
     const f = lerFiltros(req.query);
     const hoje = hojeDia();
     const dimensao = (DIMENSOES_SLA as readonly string[]).includes(String(req.query.dimensao)) ? (req.query.dimensao as DimensaoSla) : "modulo";
-    const chamados = await carregarChamados(escopoDe(req));
-    const [{ candidatos, historicos }, catalogo, regras] = await Promise.all([historicosDosNativos(chamados), carregarCatalogoStatus(), carregarRegrasSla()]);
-    const anoAtual = Number(hoje.slice(0, 4));
-    const feriados = await carregarFeriados(Array.from({ length: anoAtual - 2025 }, (_, i) => 2026 + i));
-
-    const agora = new Date();
-    const itens: ChamadoComSla[] = [];
-    let semHistorico = 0;
-    let semRegra = 0;
-    const meses = new Set(mesesEfetivos(f, hoje));
-    const noPeriodo = (c: Chamado) => passaDimensoes(c, f) && periodoDe(c.abertoDia, f.ano, meses) === "atual";
-    for (const c of candidatos) {
-      const h = historicos.get(c.id);
-      if (!h) {
-        if (noPeriodo(c)) semHistorico++;
-        continue;
-      }
-      if (!h.nativo) continue;
-      const regra = regraVigente(regras, c.abertoDia);
-      if (!regra) {
-        if (noPeriodo(c)) semRegra++;
-        continue;
-      }
-      itens.push({ c, sla: calcularSla(c, h, regra, catalogo, feriados, agora) });
-    }
+    const { itens, semHistorico, semRegra, regras } = await itensDeSla(req, f, hoje);
     res.json({ ...indicadoresSla(itens, f, hoje, dimensao, regraVigente(regras, hoje)), cobertura: { semHistorico, semRegra } });
   } catch (error) {
     falha(res, error, "sla");
@@ -225,4 +234,105 @@ registrarListaConsultavel(
     };
   },
   "analises-kyria-clientes"
+);
+
+// Memória curta das linhas calculadas: o kit chama a consulta várias vezes por tela (lista, resumo, valores, catálogo, exportação) e o SLA refaz
+// histórico e dias úteis de cada chamado. Chave: usuário + filtros do topo; vale 30 segundos.
+const VALIDADE_LINHAS_MS = 30_000;
+const linhasEmMemoria = new Map<string, { ate: number; linhas: Promise<unknown[]> }>();
+export function limparMemoriaDasListas() {
+  linhasEmMemoria.clear();
+}
+function linhasComMemoria<T>(req: Request, lista: string, f: FiltrosChamados, calcular: () => Promise<T[]>): Promise<T[]> {
+  const agora = Date.now();
+  for (const [k, v] of linhasEmMemoria) if (v.ate <= agora) linhasEmMemoria.delete(k);
+  const chave = JSON.stringify([lista, (req as AuthenticatedRequest).user!.userId, f]);
+  const guardado = linhasEmMemoria.get(chave);
+  if (guardado) return guardado.linhas as Promise<T[]>;
+  const linhas = calcular();
+  linhasEmMemoria.set(chave, { ate: agora + VALIDADE_LINHAS_MS, linhas });
+  // Falha não fica guardada: a próxima chamada tenta de novo.
+  linhas.catch(() => linhasEmMemoria.delete(chave));
+  return linhas;
+}
+
+// As mesmas junções para as duas listas: o chamado do Kyria e as tabelas que ele aponta ("Mais campos (tabela e relacionadas)").
+const JUNCOES_CHAMADO = Prisma.sql`JOIN kyria_tickets t ON t.id = j.id
+  JOIN kyria_ticket_statuses st ON st.key = t.status_key
+  LEFT JOIN kyria_customers cu ON cu.id = t.customer_id
+  LEFT JOIN kyria_teams tm ON tm.id = t.team_id
+  LEFT JOIN kyria_members m ON m.id = t.responsible_user_id`;
+
+// Backlog: "mais antigos em aberto" (até 20). O recorte Top N e os filtros do topo são do TypeScript; filtro, ordem e campos por coluna são do kit.
+registrarListaConsultavel(
+  analisesKyriaChamadosRouter,
+  "/backlog/antigos",
+  async (req) => {
+    const f = lerFiltros(req.query);
+    const hoje = hojeDia();
+    const linhas = await linhasComMemoria(req, "antigos", f, async () => chamadosMaisAntigos(await carregarChamados(escopoDe(req)), f, hoje));
+    const extras = extrasDaConsulta(FONTES_CHAMADOS_KYRIA, req.query as Record<string, unknown>);
+    return {
+      fontes: FONTES_CHAMADOS_KYRIA,
+      interna: Prisma.sql`SELECT j.id, j.chamado, j.titulo, j."time", j.modulo, j.processo, j.servico, j.situacao, j.prioridade, j.cliente, j.responsavel,
+          j."idadeDias"${extras.selecao}
+        FROM jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb)
+          AS j(id text, chamado text, titulo text, "time" text, modulo text, processo text, servico text, situacao text, prioridade text, cliente text,
+               responsavel text, "idadeDias" int)
+        ${JUNCOES_CHAMADO}`,
+      colunas: [
+        col.texto("chamado", { obrigatoria: true }),
+        col.texto("titulo", { obrigatoria: true, semValores: true }),
+        col.texto("time"),
+        col.texto("modulo"),
+        col.texto("processo"),
+        col.texto("servico"),
+        col.texto("situacao"),
+        col.texto("prioridade"),
+        col.texto("cliente"),
+        col.texto("responsavel"),
+        col.inteiro("idadeDias"),
+        ...extras.colunas,
+      ],
+      ordemPadrao: Prisma.sql`x."idadeDias" DESC, x."chamado" ASC`,
+      pageSizePadrao: 20,
+    };
+  },
+  "analises-kyria-backlog-antigos"
+);
+
+// SLA: abertos estourados e em risco (até 40), do mais consumido do prazo para o menos.
+registrarListaConsultavel(
+  analisesKyriaChamadosRouter,
+  "/sla/alerta",
+  async (req) => {
+    const f = lerFiltros(req.query);
+    const hoje = hojeDia();
+    const linhas = await linhasComMemoria(req, "alerta", f, async () => alertaSla((await itensDeSla(req, f, hoje)).itens, f));
+    const extras = extrasDaConsulta(FONTES_CHAMADOS_KYRIA, req.query as Record<string, unknown>);
+    return {
+      fontes: FONTES_CHAMADOS_KYRIA,
+      interna: Prisma.sql`SELECT j.id, j.chamado, j.titulo, j.prioridade, j.mede, j.modulo, j.cliente, j.responsavel, j."horasUteis", j."prazoHoras", j.situacao${extras.selecao}
+        FROM jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb)
+          AS j(id text, chamado text, titulo text, prioridade text, mede text, modulo text, cliente text, responsavel text,
+               "horasUteis" float8, "prazoHoras" float8, situacao text)
+        ${JUNCOES_CHAMADO}`,
+      colunas: [
+        col.texto("chamado", { obrigatoria: true }),
+        col.texto("titulo", { obrigatoria: true, semValores: true }),
+        col.texto("prioridade"),
+        col.texto("mede"),
+        col.texto("modulo"),
+        col.texto("cliente"),
+        col.texto("responsavel"),
+        col.decimal("horasUteis"),
+        col.decimal("prazoHoras"),
+        col.texto("situacao", { obrigatoria: true }),
+        ...extras.colunas,
+      ],
+      ordemPadrao: Prisma.sql`x."horasUteis" / NULLIF(x."prazoHoras", 0) DESC NULLS LAST, x."chamado" ASC`,
+      pageSizePadrao: 40,
+    };
+  },
+  "analises-kyria-sla-alerta"
 );

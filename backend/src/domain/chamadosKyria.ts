@@ -269,11 +269,29 @@ export function backlog(chamados: Chamado[], f: FiltrosChamados, hojeDia: string
     categorias: CATEGORIAS_BACKLOG.map((c) => c.rotulo),
     porIdade,
     carga: [...carga.values()].sort((a, b) => b.ate30 + b.mais30 - (a.ate30 + a.mais30)),
-    antigos: [...abertos]
-      .sort((a, b) => a.abertoDia.localeCompare(b.abertoDia))
-      .slice(0, 20)
-      .map((c) => ({ chamado: c.codigo ?? c.id, titulo: c.titulo, time: c.time, situacao: c.situacao, prioridade: ROTULO_PRIORIDADE[c.prioridade], cliente: c.cliente, responsavel: c.responsavel, idadeDias: idade(c) })),
   };
+}
+
+/** Os chamados em aberto mais antigos (lista do kit "Mais antigos", 17/12/2026): o recorte "Top N" é daqui; o resto da lista (filtro, ordem, campos) é do kit. */
+export function chamadosMaisAntigos(chamados: Chamado[], f: FiltrosChamados, hojeDia: string, limite = 20) {
+  return chamados
+    .filter((c) => passaDimensoes(c, f) && c.emAberto)
+    .sort((a, b) => a.abertoDia.localeCompare(b.abertoDia) || a.id.localeCompare(b.id))
+    .slice(0, limite)
+    .map((c) => ({
+      id: c.id,
+      chamado: c.codigo ?? c.id,
+      titulo: c.titulo,
+      time: c.time,
+      modulo: c.modulo,
+      processo: c.processo,
+      servico: c.servico,
+      situacao: c.situacao,
+      prioridade: ROTULO_PRIORIDADE[c.prioridade],
+      cliente: c.cliente,
+      responsavel: c.responsavel,
+      idadeDias: diasEntreDias(c.abertoDia, hojeDia),
+    }));
 }
 
 // ---------------------------------------------------------------------------------------------
